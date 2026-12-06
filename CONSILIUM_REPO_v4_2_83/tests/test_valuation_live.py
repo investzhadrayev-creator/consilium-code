@@ -598,11 +598,301 @@ class TestWriteOrder(unittest.TestCase):
 
     def test_refused_result_is_written_as_not_computed_in_both_files(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(self.run_main(d, "IONQ"), 0)
+            self.assertEqual(self.run_main(d, "IONQ"), V.EXIT_NOT_COMPUTED)
             J = json.load(open(os.path.join(d, "IONQ_2026-12-06_valuation.json"), encoding="utf-8"))
             self.assertEqual(J["answer"], "NOT_COMPUTED")
             self.assertIsNone(J["buy_prices"])
             self.assertTrue(open(os.path.join(d, "IONQ_2026-12-06_valuation.txt"), encoding="utf-8").read().startswith("Не рассчитано"))
+
+
+# ----------------------------------------------------------------------------- аудит #563: лазейка допущений, свежесть цены, коды, единственный путь
+
+def uber_with_both_assumptions():
+    """UBER без всех фактов о дивидендах: оба допущения (DIVIDEND_ZERO_NO_FACTS и DIVIDEND_GROWTH_ZERO) в выходе."""
+    def strip(sec):
+        for k in ("dps", "dps_audit", "dps_series", "dividends_paid", "dividends_paid_audit"):
+            sec["out"].pop(k, None)
+    return V.compute(gather("UBER", mutate_sec=strip))
+
+
+def assumption_entry(code):
+    return {"code": code, "text": "допущение, названное словами"}
+
+
+class TestAssumptionLoophole(unittest.TestCase):
+    """Допущение допустимо ровно для двух входов и только под их точным кодом; всё остальное из отчётности требует номер документа."""
+    FOREIGN = ("base_per_share", "growth_rate", "exit_multiple", "shares_change")
+
+    def test_each_of_the_two_pairs_passes_with_its_exact_code(self):
+        R = uber_with_both_assumptions()
+        self.assertEqual(R["status"], "OK")
+        self.assertEqual(R["inputs"]["dividend_per_share"]["origin"], "assumption")
+        self.assertEqual(R["inputs"]["dividend_growth"]["origin"], "assumption")
+        self.assertEqual(V.can_publish(R), (True, []))
+        I, R1 = gathered("UBER")                       # только рост дивиденда -- допущение (дивиденд -- факт с документом)
+        self.assertEqual(R1["inputs"]["dividend_growth"]["origin"], "assumption")
+        self.assertEqual(V.can_publish(R1), (True, []))
+
+    def test_every_other_report_input_marked_assumption_is_never_accepted(self):
+        """Ни с каким кодом из закона, ни с номером документа, ни без, ни с нулевым значением: пометка «допущение» на чужом входе не принимается."""
+        for t in ("UBER", "ORCL"):
+            I, R = gathered(t)
+            for k in self.FOREIGN:
+                for keep_accn in (True, False):
+                    for zero in (True, False):
+                        for code in ("DIVIDEND_GROWTH_ZERO", "DIVIDEND_ZERO_NO_FACTS", "ANY_CODE"):
+                            R2 = copy.deepcopy(R)
+                            R2["inputs"][k]["origin"] = "assumption"
+                            R2["inputs"][k]["note"] = "названо словами"
+                            if zero:
+                                R2["inputs"][k]["value"] = 0.0      # чтобы запрет держала именно проверка входа и кода, а не значение
+                            if not keep_accn:
+                                R2["inputs"][k]["accn"] = []
+                            R2["assumptions"] = [assumption_entry(code)]
+                            ok, why = V.can_publish(R2)
+                            self.assertFalse(ok, (t, k, keep_accn, zero, code))
+                            if zero and k != "exit_multiple":       # у exit_multiple значение ещё и не сходится с медианами точек
+                                self.assertTrue(any("допущение разрешено только" in w for w in why), (t, k, why))
+
+    def test_inputs_outside_the_report_list_cannot_be_assumptions_either(self):
+        I, R = gathered("UBER")
+        for k in ("price", "hurdle"):
+            R2 = copy.deepcopy(R)
+            R2["inputs"][k]["origin"] = "assumption"
+            R2["inputs"][k]["note"] = "названо словами"
+            R2["assumptions"] = [assumption_entry("DIVIDEND_GROWTH_ZERO"), assumption_entry("DIVIDEND_ZERO_NO_FACTS")]
+            self.assertFalse(V.can_publish(R2)[0], k)
+
+    def test_the_other_pairs_code_does_not_unlock_an_input(self):
+        R = uber_with_both_assumptions()
+        for k, only in (("dividend_per_share", "DIVIDEND_GROWTH_ZERO"), ("dividend_growth", "DIVIDEND_ZERO_NO_FACTS")):
+            self.assertEqual(R["inputs"][k]["origin"], "assumption")
+            R2 = copy.deepcopy(R)
+            R2["assumptions"] = [assumption_entry(only)]      # коды записаны буквами, а не из V.ALLOWED_ASSUMPTIONS: карта не проверяет сама себя
+            ok, why = V.can_publish(R2)
+            self.assertFalse(ok, k)
+            self.assertTrue(any("допущение во входе %s" % k in w for w in why), (k, why))
+
+    def test_an_assumption_without_its_code_text_or_note_or_with_a_nonzero_value_is_blocked(self):
+        R = uber_with_both_assumptions()
+        for k in ("dividend_per_share", "dividend_growth"):
+            for mut in (lambda r: r["assumptions"].clear(),
+                        lambda r: [a.update(code="") for a in r["assumptions"]],
+                        lambda r: [a.update(text="") for a in r["assumptions"]],
+                        lambda r: r["inputs"][k].update(note=""),
+                        lambda r: r["inputs"][k].update(value=0.5)):
+                R2 = copy.deepcopy(R)
+                mut(R2)
+                self.assertFalse(V.can_publish(R2)[0], k)
+
+    def test_foreign_assumption_cannot_reach_the_json_through_compute_or_render(self):
+        I, R = gathered("ORCL")
+        R["inputs"]["growth_rate"].update(origin="assumption", accn=[], note="допущение")
+        R["assumptions"] = [assumption_entry("DIVIDEND_GROWTH_ZERO")]
+        J = json.loads(V.render_outputs(R)[0])
+        self.assertEqual(J["answer"], "NOT_COMPUTED")
+        self.assertIsNone(J["buy_prices"])
+
+
+class TestPriceFreshnessGuard(unittest.TestCase):
+    """Цена точки P/E: не позже конца ФГ и не раньше чем за 5 календарных дней до него -- проверяет защита, а не сбор."""
+
+    def with_age(self, days):
+        I, R = gathered("NVDA")
+        pt = R["pe_points"]["detail"][0]
+        end = V.dt.date.fromisoformat(pt["fy_end"])
+        pt["price_date"] = (end - V.dt.timedelta(days=days)).isoformat()
+        return R
+
+    def test_ages_0_to_5_days_pass_6_and_after_the_year_end_do_not(self):
+        for age in (0, 1, 5):
+            self.assertTrue(V.can_publish(self.with_age(age))[0], age)
+        for age in (6, 30, -1, -400):
+            ok, why = V.can_publish(self.with_age(age))
+            self.assertFalse(ok, age)
+            self.assertTrue(any("не свежая" in w for w in why), (age, why))
+
+    def test_unreadable_dates_are_blocked_not_treated_as_fresh(self):
+        for bad in ("вчера", "2026-13-45", 20261231):
+            R = self.with_age(0)
+            R["pe_points"]["detail"][0]["price_date"] = bad
+            self.assertFalse(V.can_publish(R)[0], bad)
+
+    def test_a_stale_point_cannot_reach_the_json_with_an_answer(self):
+        J = json.loads(V.render_outputs(self.with_age(6))[0])
+        self.assertEqual(J["answer"], "NOT_COMPUTED")
+        self.assertTrue(any(x["refused"] == "PUBLISH_GUARD_BLOCKED" for x in J["refusals"]))
+
+    def test_all_recorded_points_of_the_four_tickers_satisfy_the_rule(self):
+        for t in ("NVDA", "UBER", "ORCL", "IONQ"):
+            I, _ = gathered(t)
+            for pt in I["pe_points"]:
+                age = (V.dt.date.fromisoformat(pt["fy_end"]) - V.dt.date.fromisoformat(pt["price_date"])).days
+                self.assertTrue(0 <= age <= 5, (t, pt["fy_end"], age))
+
+
+class TestExitCodesAndHelp(unittest.TestCase):
+    def test_not_computed_has_its_own_code_distinct_from_launch_errors(self):
+        launch_errors = {V.EXIT_NO_ENV, V.EXIT_PAIR_EXISTS, 2}       # 2 -- и ошибка аргументов argparse
+        self.assertNotIn(V.EXIT_NOT_COMPUTED, launch_errors)
+        self.assertNotEqual(V.EXIT_NOT_COMPUTED, V.EXIT_OK)
+        self.assertEqual(len({V.EXIT_OK, V.EXIT_NOT_COMPUTED, V.EXIT_NO_ENV, V.EXIT_PAIR_EXISTS}), 4)
+
+    def test_main_returns_that_code_for_not_computed_and_ok_for_computed(self):
+        t = TestWriteOrder()
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(t.run_main(d, "IONQ"), V.EXIT_NOT_COMPUTED)
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(t.run_main(d, "UBER"), V.EXIT_OK)
+            self.assertEqual(t.run_main(d, "UBER"), V.EXIT_PAIR_EXISTS)
+        with mock.patch.dict(os.environ, {"TIINGO_TOKEN": "", "SEC_USER_AGENT": ""}), tempfile.TemporaryDirectory() as d:
+            self.assertEqual(V.main(["UBER", "--as-of", AS_OF, "--out-dir", d]), V.EXIT_NO_ENV)
+            self.assertEqual(os.listdir(d), [])
+
+    def test_help_describes_every_exit_code(self):
+        p = subprocess.run([sys.executable, os.path.join(REPO, "tools", "valuation.py"), "--help"], capture_output=True, text=True,
+                           cwd=tempfile.gettempdir(), timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr[-300:])
+        for code in (V.EXIT_OK, V.EXIT_NOT_COMPUTED, V.EXIT_NO_ENV, V.EXIT_PAIR_EXISTS):
+            self.assertRegex(p.stdout, r"(?m)^\s+%d\s" % code)
+        self.assertIn("НЕ РАССЧИТАНО", p.stdout)
+        self.assertIn("не ошибка запуска", p.stdout)
+
+    def test_failure_to_place_the_second_file_leaves_neither(self):
+        with tempfile.TemporaryDirectory() as d:
+            jp, tp = os.path.join(d, "a.json"), os.path.join(d, "a.txt")
+            real, calls = os.replace, []
+
+            def flaky(src, dst):
+                calls.append(dst)
+                if len(calls) == 2:
+                    raise OSError("диск")
+                return real(src, dst)
+            with mock.patch.object(V.os, "replace", side_effect=flaky):
+                with self.assertRaises(OSError):
+                    V.write_pair(jp, tp, "{}", "текст")
+            self.assertEqual(os.listdir(d), [])
+
+
+class TestOnlyPublicationPath(unittest.TestCase):
+    """JSON с ответом и ценами нельзя получить в обход compute() и защиты (аудит #563, п. 10)."""
+
+    def test_json_text_is_built_in_exactly_one_function_and_compute_returns_only_guarded_results(self):
+        import ast
+        with open(os.path.join(REPO, "tools", "valuation.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        callers = {}
+        for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef)]:
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("dumps", "dump"):
+                    callers.setdefault(fn.name, []).append(n)
+        self.assertEqual(sorted(callers), ["_hash", "compute", "render_outputs"], sorted(callers))
+        for n in callers["compute"]:      # в compute json.dumps только собирает пометки к фактам (gd, md), не сам результат R
+            self.assertTrue(isinstance(n.args[0], ast.Name) and n.args[0].id in ("gd", "md"), ast.dump(n)[:100])
+        self.assertTrue(all(n.func.attr == "dumps" for v in callers.values() for n in v))
+        comp = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "compute")
+        for r in [n for n in ast.walk(comp) if isinstance(n, ast.Return)]:
+            self.assertTrue(isinstance(r.value, ast.Call) and r.value.func.id in ("guarded", "_finish_refused"), ast.dump(r)[:120])
+        ro = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "render_outputs")
+        self.assertIn("guarded", [n.func.id for n in ast.walk(ro) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)])
+
+    def test_every_tampering_of_a_good_result_either_stays_blocked_or_passes_the_guard_itself(self):
+        """Свойство: если в JSON есть ответ и цены -- результат, прочитанный из этого JSON, проходит can_publish."""
+        I, R0 = gathered("NVDA")
+        tamperings = [lambda r: r["inputs"].pop(k) for k in V.REQUIRED_INPUTS]
+        tamperings += [lambda r, k=k: r["inputs"][k].update(accn=[]) for k in V.REPORT_INPUTS]
+        tamperings += [lambda r: r.update(refusals=[V.refusal("X", "y")]), lambda r: r.update(law={}), lambda r: r.update(answer="BUY"),
+                       lambda r: r.update(buy_prices={"10": 1.0, "20": 1.0, "30": 1.0}), lambda r: r["pe_points"].update(detail=[]),
+                       lambda r: r["pe_points"]["detail"][1].update(price_date="2000-01-01"),
+                       lambda r: r["inputs"]["shares_change"].update(origin="assumption"),
+                       lambda r: r["inputs"]["growth_rate"].update(origin="assumption")]
+        blocked = 0
+        for mut in tamperings:
+            R = copy.deepcopy(R0)
+            mut(R)
+            J = json.loads(V.render_outputs(R)[0])
+            if J["answer"] != "NOT_COMPUTED" or J["buy_prices"] is not None:
+                self.assertTrue(V.can_publish(J)[0])
+            else:
+                blocked += 1
+                self.assertIsNone(J["intrinsic_value"])
+                self.assertIsNone(J["thresholds"])
+        self.assertGreater(blocked, len(V.REQUIRED_INPUTS))     # проверка не вырождена: большинство подделок действительно заблокировано
+
+    def test_main_writes_not_computed_when_compute_returns_an_unguarded_looking_result(self):
+        """Что бы ни вернул расчёт, файл на диск идёт только через render_outputs: ответ без документов в JSON не попадёт."""
+        I, R = gathered("UBER")
+        R["inputs"]["base_per_share"]["accn"] = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(V, "compute", return_value=R):
+            code = TestWriteOrder().run_main(d, "UBER")
+            J = json.load(open(os.path.join(d, "UBER_2026-12-06_valuation.json"), encoding="utf-8"))
+            T = open(os.path.join(d, "UBER_2026-12-06_valuation.txt"), encoding="utf-8").read()
+        self.assertEqual(code, V.EXIT_NOT_COMPUTED)
+        self.assertEqual(J["answer"], "NOT_COMPUTED")
+        self.assertIsNone(J["buy_prices"])
+        self.assertTrue(T.startswith("Не рассчитано"))
+
+    def test_guard_that_says_no_leaves_no_answer_anywhere(self):
+        I, R = gathered("UBER")
+        with mock.patch.object(V, "can_publish", return_value=(False, ["запрет"])):
+            R2 = V.compute(copy.deepcopy(I))
+            J = json.loads(V.render_outputs(copy.deepcopy(R))[0])
+        for X in (R2, J):
+            self.assertEqual(X["answer"], "NOT_COMPUTED")
+            self.assertIsNone(X["buy_prices"])
+
+
+class TestFixtureRecorder(unittest.TestCase):
+    """tests/fixtures/valuation/record_fixtures.py лежит рядом с фикстурами и проверяет их офлайн (аудит #563, п. 3)."""
+    SCRIPT = os.path.join(FIX, "record_fixtures.py")
+
+    def run_script(self, *args, env=None):
+        e = {k: v for k, v in os.environ.items() if k not in ("TIINGO_TOKEN", "SEC_USER_AGENT")}
+        e.update(env or {})
+        return subprocess.run([sys.executable, self.SCRIPT] + list(args), capture_output=True, text=True, env=e, cwd=tempfile.gettempdir(), timeout=300)
+
+    def test_the_committed_fixtures_pass_the_offline_check(self):
+        p = self.run_script("--check")
+        self.assertEqual(p.returncode, 0, p.stderr[-600:])
+        for t in ("IONQ", "NVDA", "ORCL", "UBER"):
+            self.assertIn("%s_20261206: прошёл" % t, p.stdout)
+        self.assertIn("комплектов проверено: 4", p.stdout)
+
+    def test_a_directory_without_fixtures_is_a_refusal_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.run_script("--check", "--dir", d)
+        self.assertEqual(p.returncode, 2)
+        self.assertNotIn("прошёл", p.stdout)
+
+    def test_a_broken_price_row_fails_the_check_by_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            for k in ("sec", "px"):
+                with open(os.path.join(FIX, "UBER_20261206_%s.json" % k), encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if k == "px":
+                    data["rows"]["2019-05-10"] = [None, 1.0]
+                with open(os.path.join(d, "UBER_20261206_%s.json" % k), "w", encoding="utf-8") as fh:
+                    json.dump(data, fh, ensure_ascii=False)
+            p = self.run_script("--check", "--dir", d)
+        self.assertEqual(p.returncode, 1)
+        self.assertIn("2019-05-10", p.stderr)
+
+    def test_trim_keeps_tags_named_in_the_code_and_drops_the_rest(self):
+        sys.path.insert(0, FIX)
+        try:
+            import record_fixtures as RF
+        finally:
+            sys.path.remove(FIX)
+        facts = {"cik": 1, "facts": {"us-gaap": {"NetIncomeLoss": {"units": {}}, "TagNobodyReads": {"units": {}}}, "dei": {}}}
+        out = RF.trim(facts)
+        self.assertEqual(sorted(out["facts"]["us-gaap"]), ["NetIncomeLoss"])
+        self.assertIn("TagNobodyReads", facts["facts"]["us-gaap"], "исходный объект не меняется")
+
+    def test_recording_without_credentials_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = self.run_script("NVDA", "--as-of", AS_OF, "--out-dir", d)
+            self.assertEqual(os.listdir(d), [])
+        self.assertEqual(p.returncode, 2)
 
 
 # ----------------------------------------------------------------------------- ИИ не вызывается

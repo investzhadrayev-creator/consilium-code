@@ -58,6 +58,11 @@ ASSUMPTION_TEXT = {
     "DIVIDEND_GROWTH_ZERO": "Рост дивиденда принят нулевым, потому что истории дивидендов для расчёта роста нет. Это не измерено и занижает оценку.",
     "DIVIDEND_ZERO_NO_FACTS": "Дивиденд принят нулевым, потому что в отчётности нет ни одного факта о дивидендах. Это не измерено: нельзя отличить «не платит» от «данные не прочитаны».",
 }
+# допущение (число принято за отсутствием данных) разрешено ТОЛЬКО для этих двух входов и ТОЛЬКО с этим кодом (аудит #563, п. 6a);
+# для любого другого входа пометка «допущение» не принимается никогда: нет номера документа SEC -- защита не пропускает
+ALLOWED_ASSUMPTIONS = {"dividend_per_share": "DIVIDEND_ZERO_NO_FACTS", "dividend_growth": "DIVIDEND_GROWTH_ZERO"}
+PE_PRICE_MAX_AGE_DAYS = 5          # аудит #563, п. 6c: цена точки P/E -- не позже конца ФГ и не раньше чем за 5 календарных дней до него
+EXIT_OK, EXIT_NOT_COMPUTED, EXIT_NO_ENV, EXIT_PAIR_EXISTS = 0, 4, 2, 3
 REQUIRED_INPUTS = ("price", "base_per_share", "growth_rate", "exit_multiple", "shares_change", "dividend_per_share",
                    "dividend_growth", "hurdle")
 
@@ -390,12 +395,10 @@ def can_publish(R):
             why.append("нет входа раздела 1: %s" % k)
         elif not x.get("source") or not x.get("period"):
             why.append("у входа %s нет источника или периода" % k)
-        elif k in REPORT_INPUTS:
-            if x.get("origin") == "assumption":      # допущение: не из отчётности, но обязано быть названо словами и перечислено
-                if not x.get("note") or not any(a.get("code") for a in R.get("assumptions") or []):
-                    why.append("допущение во входе %s не названо словами или не перечислено в assumptions" % k)
-            elif not _has_accn(x):
-                why.append("у входа %s нет номера документа SEC (accession)" % k)
+        elif x.get("origin") == "assumption":
+            why += _assumption_problems(R, k, x)
+        elif k in REPORT_INPUTS and not _has_accn(x):
+            why.append("у входа %s нет номера документа SEC (accession)" % k)
     pe_why = _pe_points_problems(R)
     why += pe_why
     iv = R.get("intrinsic_value")
@@ -408,9 +411,33 @@ def can_publish(R):
     return (not why), why
 
 
+def _assumption_problems(R, k, x):
+    """Допущение допустимо только для входа из ALLOWED_ASSUMPTIONS и только под его точным кодом в R["assumptions"] (с текстом)."""
+    code = ALLOWED_ASSUMPTIONS.get(k)
+    if code is None:
+        return ["вход %s помечен допущением, но допущение разрешено только для %s: нужен номер документа SEC" % (k, ", ".join(sorted(ALLOWED_ASSUMPTIONS)))]
+    listed = [a for a in R.get("assumptions") or [] if isinstance(a, dict) and a.get("code") == code and str(a.get("text") or "").strip()]
+    out = []
+    if not listed:
+        out.append("допущение во входе %s: в assumptions нет записи с кодом %s и текстом" % (k, code))
+    if not str(x.get("note") or "").strip():
+        out.append("допущение во входе %s не названо словами" % k)
+    if x.get("value") != 0:
+        out.append("допущение во входе %s должно быть нулевым, а не %r" % (k, x.get("value")))
+    return out
+
+
 def _has_accn(x):
     a = x.get("accn")
     return isinstance(a, list) and bool(a) and all(isinstance(i, str) and i.strip() for i in a)
+
+
+def _price_age_days(pt):
+    """Календарных дней от даты цены до конца ФГ (отрицательно -- цена позже конца ФГ). Не читается -> None."""
+    try:
+        return (dt.date.fromisoformat(str(pt["fy_end"])) - dt.date.fromisoformat(str(pt["price_date"]))).days
+    except (ValueError, TypeError):
+        return None
 
 
 PE_POINT_KEYS = ("fy_end", "price_date", "price_close", "split_factor_after", "price_adjusted", "eps_per_share", "pe", "accn", "in_5y")
@@ -433,6 +460,11 @@ def _pe_points_problems(R):
             continue
         if not _has_accn(pt):
             why.append("точка P/E %s: нет номера документа" % pt["fy_end"])
+        age = _price_age_days(pt)
+        if age is None:
+            why.append("точка P/E %s: даты ФГ или цены не читаются" % pt["fy_end"])
+        elif not 0 <= age <= PE_PRICE_MAX_AGE_DAYS:
+            why.append("точка P/E %s: цена от %s не свежая (возраст %d дн., допуск 0..%d от конца ФГ)" % (pt["fy_end"], pt["price_date"], age, PE_PRICE_MAX_AGE_DAYS))
         if not (pt["price_adjusted"] > 0 and pt["eps_per_share"] > 0) or abs(pt["price_adjusted"] / pt["eps_per_share"] - pt["pe"]) > 1e-3 * pt["pe"] + 1e-4:
             why.append("точка P/E %s: P/E не равен цене / прибыли на акцию" % pt["fy_end"])
     if not why:
@@ -461,7 +493,9 @@ def render_outputs(R):
 def render_text(R):
     ok, why = can_publish(R)
     L = []
-    law_line = "Закон: %s (sha256 %s)." % (R["law"]["file"], R["law"]["sha256"][:12])
+    law = R.get("law") or {}
+    law_line = ("Закон: %s (sha256 %s)." % (law["file"], law["sha256"][:12]) if isinstance(law.get("file"), str) and isinstance(law.get("sha256"), str)
+                else "Версия закона в расчёте не указана.")
     if not ok:
         L.append("Не рассчитано: %s." % "; ".join(x["reason"] for x in R["refusals"]) if R.get("refusals") else
                  "Не рассчитано: расчёт не прошёл проверку (%s)." % "; ".join(why))
@@ -724,13 +758,32 @@ def write_pair(json_path, txt_path, json_text, txt_text):
             if os.path.exists(tmp):
                 os.remove(tmp)
         raise
-    for tmp, path in tmps:
-        os.replace(tmp, path)
+    placed = []
+    try:
+        for tmp, path in tmps:
+            os.replace(tmp, path)
+            placed.append(path)
+    except BaseException:       # второй файл не встал на место: первый новый убирается, остаются «оба или ни одного»
+        for path in placed:
+            if os.path.exists(path):
+                os.remove(path)
+        for tmp, _ in tmps:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        raise
     return present
 
 
+EXIT_HELP = """Коды возврата:
+  0  рассчитано: записаны оба файла (.json и .txt), в них ответ и цены покупки
+  4  НЕ РАССЧИТАНО (названный отказ): оба файла записаны, в них причина, ответа и цен нет. Это не ошибка запуска
+  2  ошибка запуска: нет env TIINGO_TOKEN или SEC_USER_AGENT, либо неверные аргументы (файлы не записаны)
+  3  готовая пара файлов уже есть и не перезаписывается (файлы не тронуты)
+Файлы пишутся парой: оба или ни одного (временные имена и переименование)."""
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EXIT_HELP)
     ap.add_argument("ticker")
     ap.add_argument("--as-of", required=True)
     ap.add_argument("--out-dir", required=True)
@@ -738,7 +791,7 @@ def main(argv=None):
     token = os.environ.get("TIINGO_TOKEN") or ""
     if not token or not (os.environ.get("SEC_USER_AGENT") or "").strip():
         print("ОТКАЗ: нужны env TIINGO_TOKEN и SEC_USER_AGENT; расчёт НЕ записан.", file=sys.stderr)
-        return 2
+        return EXIT_NO_ENV
     t = a.ticker.upper()
     try:
         rows, exch = tiingo_rows(t, token, a.as_of), tiingo_exchange(t, token)
@@ -754,11 +807,11 @@ def main(argv=None):
         orphans = write_pair(base + ".json", base + ".txt", jtext, ttext)
     except FileExistsError as e:
         print("ОТКАЗ: %s" % e, file=sys.stderr)
-        return 3
+        return EXIT_PAIR_EXISTS
     if orphans:
         print("Заменён остаток сорванного прогона: %s" % ", ".join(orphans), file=sys.stderr)
     print("%s: %s" % (base, ANSWER_RU[R["answer"]]))
-    return 0
+    return EXIT_OK if R["status"] == "OK" else EXIT_NOT_COMPUTED
 
 
 if __name__ == "__main__":
