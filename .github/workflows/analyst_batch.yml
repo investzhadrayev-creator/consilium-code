@@ -1,0 +1,169 @@
+name: analyst-batch
+
+# Пакет отчётов: по очереди запускает workflow «analyst» для списка компаний.
+# Основание: mailbox/DECISION_2026-12-06_PRODUCT_REQUIREMENTS.md, §2.1 (база по всем компаниям).
+#
+# Сам ничего не пишет и ИИ не вызывает: только запускает «analyst» по одному тикеру,
+# ждёт окончания, делает паузу и идёт дальше. Пауза нужна из-за часового лимита источника цен.
+# Запуск ТОЛЬКО вручную. Компании, у которых в Reports/base уже есть свежий отчёт того же
+# вида, пропускаются — повторный запуск продолжает с места остановки.
+# Два сбоя подряд — остановка с тревогой (обычно это исчерпанный лимит подписки или цен).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Тикеры через запятую или ALL (все из config/watchlist.csv, кроме эталонов)"
+        default: "ALL"
+        required: true
+      kind:
+        description: "Вид отчёта"
+        type: choice
+        options: [deep, situation]
+        default: deep
+      question:
+        description: "Пожелание к отчётам (одной строкой)"
+        default: "глубокий отчёт для решения о покупке"
+        required: true
+      pause_seconds:
+        description: "Пауза между компаниями, секунд"
+        default: "240"
+        required: true
+      skip_fresh_days:
+        description: "Пропускать компании, у которых отчёт этого вида моложе N дней (0 — не пропускать)"
+        default: "60"
+        required: true
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency: { group: analyst-batch, cancel-in-progress: false }
+
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      IN_TICKERS: ${{ inputs.tickers }}
+      IN_KIND: ${{ inputs.kind }}
+      IN_QUESTION: ${{ inputs.question }}
+      IN_PAUSE: ${{ inputs.pause_seconds }}
+      IN_FRESH: ${{ inputs.skip_fresh_days }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Пакет отчётов
+        run: |
+          python3 - <<'PY'
+          import csv, datetime as dt, json, os, re, subprocess, sys, time
+          sys.path.insert(0, "tools")
+          import llm_clients as L
+
+          REPO = os.environ["GITHUB_REPOSITORY"]
+          kind = os.environ["IN_KIND"]
+          question = os.environ["IN_QUESTION"].strip()
+          pause = max(0, int(os.environ["IN_PAUSE"]))
+          fresh_days = max(0, int(os.environ["IN_FRESH"]))
+          RUN_TIMEOUT = 50 * 60        # одна компания: не дольше 50 минут
+          BUDGET = 330 * 60            # весь пакет: остановиться до предела работы (350 минут)
+          t0 = time.time()
+
+          with open("config/watchlist.csv", encoding="utf-8", newline="") as f:
+              rows = [(r["ticker"].strip(), (r.get("role") or "").strip()) for r in csv.DictReader(f)]
+          known = {t for t, _ in rows}
+          raw = os.environ["IN_TICKERS"].strip()
+          if raw.upper() == "ALL":
+              tickers = [t for t, role in rows if role != "benchmark"]
+          else:
+              tickers = [x.strip().upper() for x in raw.split(",") if x.strip()]
+              bad = [t for t in tickers if t not in known]
+              if bad:
+                  sys.exit("нет в config/watchlist.csv: " + ", ".join(bad))
+
+          def gh(*args):
+              r = subprocess.run(["gh", *args], capture_output=True, text=True)
+              if r.returncode:
+                  raise RuntimeError("gh %s: %s" % (" ".join(args[:3]), r.stderr.strip()[:300]))
+              return r.stdout
+
+          def fresh(t):
+              """Есть ли в базе отчёт этого вида моложе fresh_days (по дате в имени файла)."""
+              if not fresh_days:
+                  return False
+              d = os.path.join("Reports", "base", t)
+              if not os.path.isdir(d):
+                  return False
+              today = dt.datetime.now(dt.timezone.utc).date()
+              for fn in os.listdir(d):
+                  m = re.fullmatch(r"%s_(\d{4}-\d{2}-\d{2})_\d{4}_%s\.md" % (re.escape(t), kind), fn)
+                  if m and (today - dt.date.fromisoformat(m.group(1))).days < fresh_days:
+                      return True
+              return False
+
+          def last_run_id():
+              out = gh("run", "list", "-R", REPO, "--workflow", "analyst.yml", "--limit", "1",
+                       "--json", "databaseId")
+              runs = json.loads(out)
+              return runs[0]["databaseId"] if runs else 0
+
+          def run_one(t):
+              before = last_run_id()
+              gh("workflow", "run", "analyst.yml", "-R", REPO, "--ref", "main",
+                 "-f", "ticker=" + t, "-f", "kind=" + kind, "-f", "question=" + question)
+              rid, start = None, time.time()
+              while time.time() - start < 180 and rid is None:      # ждём, пока запуск появится
+                  time.sleep(10)
+                  cur = last_run_id()
+                  if cur and cur != before:
+                      rid = cur
+              if rid is None:
+                  return "запуск не появился"
+              while time.time() - start < RUN_TIMEOUT:
+                  time.sleep(20)
+                  j = json.loads(gh("run", "view", str(rid), "-R", REPO, "--json", "status,conclusion"))
+                  if j["status"] == "completed":
+                      return "ok" if j["conclusion"] == "success" else "сбой (%s), прогон %s" % (j["conclusion"], rid)
+              return "не закончился за %d минут, прогон %s" % (RUN_TIMEOUT // 60, rid)
+
+          done, skipped, failed, left = [], [], [], []
+          streak = 0
+          stop_reason = ""
+          for i, t in enumerate(tickers):
+              if fresh(t):
+                  skipped.append(t)
+                  continue
+              if time.time() - t0 > BUDGET - RUN_TIMEOUT:
+                  stop_reason = "кончилось время пакета"
+              if stop_reason:
+                  left.append(t)
+                  continue
+              try:
+                  res = run_one(t)
+              except Exception as e:
+                  res = "ошибка запуска: %s" % str(e)[:200]
+              print("%s: %s" % (t, res), flush=True)
+              if res == "ok":
+                  done.append(t)
+                  streak = 0
+              else:
+                  failed.append("%s — %s" % (t, res))
+                  streak += 1
+                  if streak >= 2:
+                      stop_reason = "два сбоя подряд"
+                      continue
+              time.sleep(pause)
+
+          summary = "пакет отчётов (%s): готово %d, пропущено как свежие %d, сбоев %d, не дошли %d" % (
+              kind, len(done), len(skipped), len(failed), len(left))
+          if failed:
+              summary += ". Сбои: " + "; ".join(failed)
+          if left:
+              summary += ". Остановлен (%s); не дошли: %s" % (stop_reason, ", ".join(left))
+          print(summary)
+          L.notify(summary, L.ALARM if (failed or left) else L.INFO)
+          sys.exit(1 if (failed or left) else 0)
+          PY
