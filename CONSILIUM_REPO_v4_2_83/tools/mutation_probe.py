@@ -1829,6 +1829,12 @@ CASES = [
     ('ic-01', '../tools/investor_channel.py', '        _alarm("не задан секрет "', '        L._post("x", {}, {"text": text}); _alarm("не задан секрет "', 'test_price_watch.TestInvestorChannel.test_missing_secrets_alarm_technical_and_text_not_leaked', 'no secrets => investor text never goes to the technical channel'),
     ('ic-02', '../tools/investor_channel.py', '        if len(cur) + len(line) > limit:', '        if len(cur) + len(line) > 10**9:', 'test_price_watch.TestInvestorChannel.test_long_text_split_by_lines_nothing_lost', 'long text is split, every part within the Telegram limit'),
     ('ic-03', '../tools/investor_channel.py', '            return False\n    return True', '            continue\n    return True', 'test_price_watch.TestInvestorChannel.test_failure_on_later_part_returns_false', 'a failed part makes send_investor return False'),
+    ('brief-cli-01', '../tools/brief_render.js', "const REQUIRED_NODES = ['Run Code', 'Eligibility'];", 'const REQUIRED_NODES = [];', 'test_brief_render_cli.js', "a missing Run Code is not an empty success: the node would print a 'Нет' verdict over dashes"),
+    ('brief-cli-02', '../tools/brief_render.js', '    if (!known.has(k)) throw new UsageError(', '    if (false) throw new UsageError(', 'test_brief_render_cli.js', 'an unknown CLI argument is an error, not ignored'),
+    ('brief-cli-03', '../tools/brief_render.js', 'if (opts.now != null) {', 'if (false) {', 'test_brief_render_cli.js', 'the clock is pinned by --now, so the fixture render is byte-stable'),
+    ('brief-cli-04', '../tools/brief_render.js', "|| (typeof v === 'object' && Object.keys(v).length === 0);", ';', 'test_brief_render_cli.js', 'an EMPTY Run Code object is as absent as a missing one'),
+    ('brief-cli-05', '../tools/brief_render.js', "json.brief_ok !== true || typeof json.brief_md !== 'string' || !json.brief_md.trim()", 'false', 'test_brief_render_cli.js', 'exit 0 only when a brief was assembled'),
+    ('brief-cli-06', '../tools/brief_render.js', "    fs.writeFileSync(args.out, md, 'utf8');\n", "    fs.writeFileSync(args.out, md + '\\n', 'utf8');\n", 'test_brief_render_cli.js', "the written file is exactly the node's text"),
 ]
 
 
