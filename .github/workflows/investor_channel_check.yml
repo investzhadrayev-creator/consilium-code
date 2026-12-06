@@ -1,0 +1,18 @@
+name: investor-channel-check
+# Ручная проверка канала инвестора после заведения секретов: шлёт одну строку «Канал инвестора работает.»
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Отправить проверочную строку инвестору
+        env:
+          TELEGRAM_INVESTOR_BOT_TOKEN: ${{ secrets.TELEGRAM_INVESTOR_BOT_TOKEN }}
+          TELEGRAM_INVESTOR_CHAT_ID: ${{ secrets.TELEGRAM_INVESTOR_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 tools/investor_channel.py

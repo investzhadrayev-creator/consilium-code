@@ -1,0 +1,40 @@
+name: price-watch
+on:
+  schedule:
+    - cron: '7 1 * * 2-6'   # основной слот, вт-сб 01:07 UTC (06:07 Астана) = после закрытия торгов США пн-пт
+    - cron: '7 3 * * 2-6'   # резерв: GitHub пропускает запуски под нагрузкой
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read             # tools/price_watch.py ищет артефакт-метку «за день отправлено» через gh api
+concurrency: { group: price-watch, cancel-in-progress: false }
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка цен (сама пропускает день, если метка уже есть)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIINGO_TOKEN: ${{ secrets.TIINGO_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_INVESTOR_BOT_TOKEN: ${{ secrets.TELEGRAM_INVESTOR_BOT_TOKEN }}
+          TELEGRAM_INVESTOR_CHAT_ID: ${{ secrets.TELEGRAM_INVESTOR_CHAT_ID }}
+        run: python3 tools/price_watch.py --out price_watch_result.json
+      - name: Результат прогона (JSON)
+        if: always() && hashFiles('price_watch_result.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-watch-result-${{ github.run_id }}
+          path: price_watch_result.json
+      - name: Метка «сообщение за день отправлено» (только после успеха скрипта)
+        id: day
+        if: hashFiles('price_watch_result.json') != ''
+        run: echo "d=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - if: hashFiles('price_watch_result.json') != ''   # резерв при уже отправленном дне файла не создаёт: метку не дублируем
+        uses: actions/upload-artifact@v4
+        with:
+          name: price-watch-${{ steps.day.outputs.d }}
+          path: price_watch_result.json
+          if-no-files-found: error
