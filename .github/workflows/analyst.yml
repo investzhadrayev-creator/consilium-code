@@ -34,6 +34,11 @@ on:
       question:
         description: "О чём отчёт, одной строкой (для deep можно: «глубокий отчёт»)"
         required: true
+      delivery:
+        description: "Что слать инвестору: full — весь текст, link — одну строку со ссылкой, без звука"
+        type: choice
+        options: [full, link]
+        default: full
 
 concurrency: { group: analyst, cancel-in-progress: false }
 
@@ -254,6 +259,7 @@ jobs:
     env:
       TICKER: ${{ inputs.ticker }}
       KIND: ${{ inputs.kind }}
+      DELIVERY: ${{ inputs.delivery }}
       GH_TOKEN: ${{ github.token }}
       TIINGO_TOKEN: ${{ secrets.TIINGO_TOKEN }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -357,13 +363,20 @@ jobs:
           text = open("analyst_work/report.md", encoding="utf-8").read().strip()
           repo = os.environ.get("GITHUB_REPOSITORY") or ""
           path = os.environ.get("REPORT_PATH") or ""
-          if os.environ.get("BASE_OUTCOME") == "success" and path and repo:
+          saved = os.environ.get("BASE_OUTCOME") == "success" and bool(path) and bool(repo)
+          silent = False
+          if saved and os.environ.get("DELIVERY") == "link":
+              # Пакетный режим: одна строка со ссылкой, без звука. Полный текст — в базе.
+              text = "%s\nОткрыть: https://github.com/%s/blob/main/%s" % (text.splitlines()[0], repo, path)
+              silent = True
+          elif saved:
               text += "\n\nОтчёт сохранён в базе: https://github.com/%s/blob/main/%s" % (repo, path)
               text += "\nВсе отчёты: https://github.com/%s/blob/main/Reports/base/INDEX.md" % repo
           else:
+              # В базу не попал — инвестор получает полный текст в любом режиме, иначе отчёт пропал бы.
               L.notify("аналитик: отчёт (%s) по %s отправлен инвестору, но в базу НЕ сохранён" % (kind, t), L.ALARM)
               text += "\n\nВ базу отчётов этот отчёт сохранить не удалось."
-          ok = IC.send_investor(text)
+          ok = IC.send_investor(text, silent=silent)
           print("отправлено" if ok else "НЕ отправлено (см. тревогу в техническом канале)")
           sys.exit(0 if ok else 1)
           PY

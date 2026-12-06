@@ -48,6 +48,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_INVESTOR_BOT_TOKEN: ${{ secrets.TELEGRAM_INVESTOR_BOT_TOKEN }}
+      TELEGRAM_INVESTOR_CHAT_ID: ${{ secrets.TELEGRAM_INVESTOR_CHAT_ID }}
       IN_TICKERS: ${{ inputs.tickers }}
       IN_KIND: ${{ inputs.kind }}
       IN_QUESTION: ${{ inputs.question }}
@@ -113,7 +115,8 @@ jobs:
           def run_one(t):
               before = last_run_id()
               gh("workflow", "run", "analyst.yml", "-R", REPO, "--ref", "main",
-                 "-f", "ticker=" + t, "-f", "kind=" + kind, "-f", "question=" + question)
+                 "-f", "ticker=" + t, "-f", "kind=" + kind, "-f", "question=" + question,
+                 "-f", "delivery=link")
               rid, start = None, time.time()
               while time.time() - start < 180 and rid is None:      # ждём, пока запуск появится
                   time.sleep(10)
@@ -165,5 +168,12 @@ jobs:
               summary += ". Остановлен (%s); не дошли: %s" % (stop_reason, ", ".join(left))
           print(summary)
           L.notify(summary, L.ALARM if (failed or left) else L.INFO)
+          # Инвестору — одна итоговая строка со ссылкой на оглавление базы, без звука (пакет может закончиться ночью).
+          try:
+              import investor_channel as IC
+              IC.send_investor("Пакет отчётов готов: %d новых, всего в очереди было %d. Оглавление: https://github.com/%s/blob/main/Reports/base/INDEX.md"
+                               % (len(done), len(tickers), REPO), silent=True)
+          except Exception as e:
+              print("WARN: итог инвестору не отправлен:", repr(e)[:200])
           sys.exit(1 if (failed or left) else 0)
           PY
