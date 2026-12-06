@@ -29,13 +29,27 @@ def pe_pts(v, n=5):
     return [float(v)] * n
 
 
+def pe_detail(pe5, pe10):
+    """Точки P/E с провенансом, согласованные со списками окон: первые len(pe5) -- окно 5 лет, остальные до len(pe10) -- старше."""
+    pts = []
+    for i, v in enumerate(pe10 if len(pe10) >= len(pe5) else pe5):
+        in5 = i < len(pe5)
+        pe = float(pe5[i] if in5 else pe10[i])
+        pts.append({"fy_end": "%d-12-31" % (2025 - i), "price_date": "%d-12-30" % (2025 - i), "price_close": pe * 2.0,
+                    "split_factor_after": 1.0, "price_adjusted": pe * 2.0, "eps_per_share": 2.0, "pe": pe,
+                    "accn": ["0000000000-26-0000%02d" % i], "in_5y": in5})
+    return pts
+
+
 def base(**over):
     I = {"ticker": "TST", "as_of": "2026-12-04", "law": dict(LAW),
          "price": V.fact(100.0, "Tiingo", "2026-12-04"), "price_currency": "USD", "report_currency": "USD",
          "eps": F(5.0), "fcf_per_share": F(4.0), "rev_cagr_3y": F(0.10), "rev_cagr_5y": F(0.12),
          "shares_change": F(-0.01), "dps0": F(0.0), "dps_g3": V.refusal("INSUFFICIENT_HISTORY", "нет"),
-         "dps_g5": V.refusal("INSUFFICIENT_HISTORY", "нет"), "pe_5y": pe_pts(20), "pe_10y": pe_pts(20, 8)}
+         "dps_g5": V.refusal("INSUFFICIENT_HISTORY", "нет"), "pe_5y": pe_pts(20), "pe_10y": pe_pts(20, 8), "pe_price_freshness_days": 10}
     I.update(over)
+    if "pe_points" not in I:
+        I["pe_points"] = pe_detail(I["pe_5y"], I["pe_10y"])
     return I
 
 
@@ -126,7 +140,8 @@ class TestMultiple(unittest.TestCase):
         ends = ["%d-12-31" % y for y in range(2016, 2026)]
         eps = [{"end": e, "val": (-2.0 if e[:4] in ("2020", "2021") else 2.0)} for e in ends]
         rows = {e: (40.0, 1.0) for e in ends}
-        p5, p10 = V._pe_windows(eps, rows, "2026-01-15", 1.0)
+        pts = V._pe_points(eps, rows, "2026-01-15", 1.0)
+        p5, p10 = [p["pe"] for p in pts if p["in_5y"]], [p["pe"] for p in pts]
         self.assertEqual(len(p10), 8)
         self.assertTrue(all(x > 0 for x in p10))
         self.assertEqual(len(p5), 4)      # окно 5 лет: 2025..2021, 2021 с убытком не входит
@@ -203,11 +218,12 @@ class TestDividends(unittest.TestCase):
         self.assertEqual(V.dividend_growth(F(0.30), F(0.40), 0.10)[0], 0.10)
 
     def test_no_history_means_zero_growth_with_note(self):
-        g, notes = V.dividend_growth(V.refusal("INSUFFICIENT_HISTORY", "x"), V.refusal("INSUFFICIENT_HISTORY", "x"), 0.10)
+        g, used = V.dividend_growth(V.refusal("INSUFFICIENT_HISTORY", "x"), V.refusal("INSUFFICIENT_HISTORY", "x"), 0.10)
         self.assertEqual(g, 0.0)
-        self.assertTrue(notes)
+        self.assertEqual(used, [])
         R = run(dps0=F(2.0))
-        self.assertTrue(any("нулевым" in n for n in R["notes"]))
+        self.assertEqual([a["code"] for a in R["assumptions"]], ["DIVIDEND_GROWTH_ZERO"])
+        self.assertEqual(R["inputs"]["dividend_growth"]["origin"], "assumption")
 
     def test_no_dividend_is_stated(self):
         self.assertIn("дивидендов нет", run(dps0=F(0.0))["notes"])

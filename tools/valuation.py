@@ -50,6 +50,14 @@ NO_CROSS_CHECK = "перекрёстной проверки не было"
 SECTION2 = ("Не рассчитано по закону (раздел 2): требуемая доходность 20 % для рисковых бумаг и список рисковых бумаг; "
             "сравнение с VOO; оценка компаний без прибыли; проверка правил на истории")
 ANSWER_RU = {"BUY": "Покупать", "WAIT": "Ждать", "DONT_BUY": "Не покупать", "NOT_COMPUTED": "Не рассчитано"}
+SHARES_WINDOW = 5                  # п. 5 задачи #556: 5 последних ФГ
+SHARES_MIN_YEARS = 3               # меньше 3 лет истории числа акций -> отказ
+# числа из отчётности: у каждого обязан быть номер документа SEC (правило 4 CLAUDE.md), кроме явных допущений
+REPORT_INPUTS = ("base_per_share", "growth_rate", "exit_multiple", "shares_change", "dividend_per_share", "dividend_growth")
+ASSUMPTION_TEXT = {
+    "DIVIDEND_GROWTH_ZERO": "Рост дивиденда принят нулевым, потому что истории дивидендов для расчёта роста нет. Это не измерено и занижает оценку.",
+    "DIVIDEND_ZERO_NO_FACTS": "Дивиденд принят нулевым, потому что в отчётности нет ни одного факта о дивидендах. Это не измерено: нельзя отличить «не платит» от «данные не прочитаны».",
+}
 REQUIRED_INPUTS = ("price", "base_per_share", "growth_rate", "exit_multiple", "shares_change", "dividend_per_share",
                    "dividend_growth", "hurdle")
 
@@ -62,10 +70,14 @@ def is_ref(x):
     return isinstance(x, dict) and "refused" in x
 
 
-def fact(value, source, period, accn=None, note=None, unit=None):
+def fact(value, source, period, accn=None, note=None, unit=None, origin=None):
+    """origin: None -- обычный факт; "assumption" -- число принято за отсутствием данных (не измерено, п. 6 задачи #556);
+    "derived" -- получено из других фактов (accn -- их документы)."""
     d = {"value": value, "source": source, "period": period, "accn": accn or [], "unit": unit}
     if note:
         d["note"] = note
+    if origin:
+        d["origin"] = origin
     return d
 
 
@@ -110,6 +122,8 @@ def exit_multiple(pe5, pe10):
 
 def shares_change_check(chg):
     """п. 1.5. chg -- факт{value: среднегодовое изменение} | отказ. -> отказ | None."""
+    if is_ref(chg) and chg.get("refused") == "SHARES_HISTORY_SHORT":
+        return chg
     if is_ref(chg) or chg is None or not num(chg.get("value")):
         return refusal("NO_SHARES_HISTORY", "нет истории числа акций" + (": " + chg["reason"] if is_ref(chg) else ""))
     if abs(chg["value"]) > SHARES_MAX:
@@ -118,11 +132,12 @@ def shares_change_check(chg):
 
 
 def dividend_growth(d3, d5, g):
-    """п. 1.5. -> (рост, [пометки]). Нет истории -> 0 с пометкой (занижает оценку)."""
-    have = [x["value"] for x in (d3, d5) if not is_ref(x) and x is not None and num(x.get("value"))]
-    if not have:
-        return 0.0, ["истории роста дивиденда нет: рост принят нулевым (это занижает оценку)"]
-    return min(min(have), g), []
+    """п. 1.5. -> (рост, использованные факты). Нет истории -> (0.0, []): это ДОПУЩЕНИЕ (занижает оценку), его
+    оформляет compute: origin=assumption + строка в R["assumptions"], а не пометка в заметках."""
+    used = [x for x in (d3, d5) if not is_ref(x) and x is not None and num(x.get("value"))]
+    if not used:
+        return 0.0, []
+    return min(min(x["value"] for x in used), g), used
 
 
 def choose_base(eps, fcfps):
@@ -184,7 +199,7 @@ def compute(I, ivc=None):
     """I -- входы (см. gather). -> dict результата. Любой отказ -> status NOT_COMPUTED, без ответа, цен и порогов."""
     ivc = ivc or dos.load_ivc()
     R = {"ticker": I["ticker"], "as_of": I["as_of"], "law": I["law"], "inputs": {}, "steps": {}, "notes": [], "refusals": [],
-         "cross_check": NO_CROSS_CHECK}
+         "assumptions": [], "cross_check": NO_CROSS_CHECK}
     ref = R["refusals"]
     notes = R["notes"]
     price = I["price"]
@@ -195,7 +210,7 @@ def compute(I, ivc=None):
     # 0.4: валюта
     rc, pc = I.get("report_currency"), I.get("price_currency")
     if is_ref(rc) or is_ref(pc) or rc is None or pc is None:
-        ref.append(refusal("CURRENCY_UNKNOWN", "не определена валюта: " + "; ".join(x["reason"] for x in (rc, pc) if is_ref(x))))
+        ref.append(refusal("CURRENCY_UNKNOWN", "не определена валюта: " + _currency_why(rc, pc)))
     elif rc != pc:
         ref.append(refusal("DIFFERENT_CURRENCIES", "разные валюты: отчётность в %s, цена в %s" % (rc, pc)))
     if is_ref(price):
@@ -233,13 +248,12 @@ def compute(I, ivc=None):
                  ("dividend_per_share", dps0), ("dividend_growth_3y", I["dps_g3"]), ("dividend_growth_5y", I["dps_g5"])):
         R["inputs"][k] = v
     R["inputs"]["hurdle"] = fact(HURDLE, "закон п. 1.1", "горизонт %d лет" % YEARS)
-    R["pe_points"] = {"5y": I["pe_5y"], "10y": I["pe_10y"]}
+    R["pe_points"] = {"5y": I["pe_5y"], "10y": I["pe_10y"], "detail": I.get("pe_points"),
+                      "price_freshness_days": I.get("pe_price_freshness_days")}
     if ref:
         return _finish_refused(R, I)
 
-    dg, n = dividend_growth(I["dps_g3"], I["dps_g5"], g)
-    if dps0["value"] > 0:
-        notes += n
+    dg, dg_used = dividend_growth(I["dps_g3"], I["dps_g5"], g)
     dil = I["shares_change"]["value"]
     vals = {}
     for leg, base in legs:
@@ -259,10 +273,26 @@ def compute(I, ivc=None):
     if abs(iv - (pv_fv + pvd)) > 0.02:       # самопроверка: итог = дисконтированный выход + дисконтированные дивиденды
         ref.append(refusal("SELFTEST_FAILED", "итог %.2f не сходится с суммой %.2f" % (iv, pv_fv + pvd)))
         return _finish_refused(R, I)
-    R["inputs"]["base_per_share"] = fact(pick["base"], "см. eps_per_share / fcf_per_share", "последний ФГ", note="отправная точка: " + leg)
-    R["inputs"]["growth_rate"] = fact(g, "закон п. 1.3", "min(3 года, 5 лет), потолок 20 %", note=json.dumps(gd, ensure_ascii=False))
-    R["inputs"]["exit_multiple"] = fact(mult, "закон п. 1.4", "медианы P/E по годам, предел 30", note=json.dumps(md, ensure_ascii=False))
-    R["inputs"]["dividend_growth"] = fact(dg, "закон п. 1.5", "min(3 года, 5 лет) не выше темпа выручки")
+    # производные входы несут номера документов SEC тех фактов, из которых получены (правило 4 CLAUDE.md)
+    leg_fact = I["eps"] if leg == "eps" else I["fcf_per_share"]
+    g_used = [x for x in (I["rev_cagr_3y"], I["rev_cagr_5y"]) if not is_ref(x) and x is not None and num(x.get("value"))]
+    R["inputs"]["base_per_share"] = fact(pick["base"], leg_fact.get("source"), leg_fact.get("period"), _accn_union(leg_fact),
+                                         note="отправная точка: " + leg, unit=leg_fact.get("unit"), origin="derived")
+    R["inputs"]["growth_rate"] = fact(g, "закон п. 1.3 по выручке SEC", "min(3 года, 5 лет), потолок 20 %", _accn_union(*g_used),
+                                      note=json.dumps(gd, ensure_ascii=False), origin="derived")
+    pe_used = [p for p in (I.get("pe_points") or []) if _in_used_window(p, md["medians"])]
+    R["inputs"]["exit_multiple"] = fact(mult, "закон п. 1.4: цена Tiingo / прибыль на акцию SEC", "медианы P/E по годам, предел 30",
+                                        _accn_union(*pe_used), note=json.dumps(md, ensure_ascii=False), origin="derived")
+    if dg_used:
+        R["inputs"]["dividend_growth"] = fact(dg, "закон п. 1.5 по дивиденду SEC", "min(3 года, 5 лет) не выше темпа выручки",
+                                              _accn_union(*dg_used), origin="derived")
+    else:
+        R["inputs"]["dividend_growth"] = fact(dg, "допущение (закон п. 1.5 истории роста не даёт)", "нет истории", note=ASSUMPTION_TEXT["DIVIDEND_GROWTH_ZERO"],
+                                              origin="assumption")
+        R["assumptions"].append({"code": "DIVIDEND_GROWTH_ZERO", "text": ASSUMPTION_TEXT["DIVIDEND_GROWTH_ZERO"] +
+                                 (" На оценку не влияет: дивидендов нет." if dps0["value"] == 0 else "")})
+    if dps0.get("origin") == "assumption":
+        R["assumptions"].append({"code": "DIVIDEND_ZERO_NO_FACTS", "text": ASSUMPTION_TEXT["DIVIDEND_ZERO_NO_FACTS"]})
     fade = [g if y <= 5 else g + (min(TERMINAL_G, g) - g) * (y - 5) / (YEARS - 5) for y in range(1, YEARS + 1)]
     R["steps"] = {"base_leg": leg, "base_per_share": pick["base"], "growth_by_year": fade, "exit_multiple": mult, "pe_medians": md["medians"],
                   "shares_change_per_year": dil, "eps_year10": pick["eps_terminal"], "eps_year10_share_adj": pick["eps_terminal_dilution_adj"],
@@ -277,18 +307,62 @@ def compute(I, ivc=None):
     R["thresholds"] = {"buy_10": R["buy_prices"]["10"], "buy_20": R["buy_prices"]["20"], "buy_30": R["buy_prices"]["30"],
                        "expensive": R["levels"]["expensive"], "very_expensive": R["levels"]["very_expensive"]}
     R["input_hash"] = _hash(I)
-    return R
+    return guarded(R)       # п. 0.5: защита стоит на самом результате, а значит и на JSON, и на .txt
 
 
-def _finish_refused(R, I):
+def _blank(R):
     R["status"] = "NOT_COMPUTED"
     R["answer"] = "NOT_COMPUTED"
     R["intrinsic_value"] = None
     R["buy_prices"] = None
     R["levels"] = None
     R["thresholds"] = None
+    R["active_step_pct"] = None
+    return R
+
+
+def _finish_refused(R, I):
+    _blank(R)
     R["input_hash"] = _hash(I)
     return R
+
+
+def guarded(R):
+    """Защита п. 0.5 на машинном выходе. OK-результат, не прошедший can_publish, превращается в «не рассчитано» с причиной
+    (отказ PUBLISH_GUARD_BLOCKED); любой не-OK результат очищается от ответа, цен и порогов. Прошедший защиту -- как есть."""
+    if R.get("status") == "OK":
+        ok, why = can_publish(R)
+        if ok:
+            return R
+        R.setdefault("refusals", []).append(refusal("PUBLISH_GUARD_BLOCKED", "защита п. 0.5 не пропустила результат: " + "; ".join(why)))
+        return _blank(R)
+    clean = (R.get("answer") == "NOT_COMPUTED" and R.get("intrinsic_value") is None and R.get("buy_prices") is None and
+             R.get("levels") is None and R.get("thresholds") is None and R.get("status") == "NOT_COMPUTED")
+    if not clean:
+        if not R.get("refusals"):
+            R["refusals"] = [refusal("PUBLISH_GUARD_BLOCKED", "статус расчёта не OK и причин отказа нет")]
+        _blank(R)
+    return R
+
+
+def _accn_union(*facts):
+    out = []
+    for f in facts:
+        for a in (f.get("accn") or []):
+            if a and a not in out:
+                out.append(a)
+    return out
+
+
+def _in_used_window(point, medians):
+    return ("5 лет" in medians and point.get("in_5y")) or "10 лет" in medians
+
+
+def _currency_why(rc, pc):
+    parts = []
+    for name, x in (("отчётности", rc), ("цены", pc)):
+        parts.append("валюта %s: %s" % (name, x["reason"] if is_ref(x) else "не получена"))
+    return "; ".join(p for p, x in zip(parts, (rc, pc)) if x is None or is_ref(x))
 
 
 def _hash(I):
@@ -316,6 +390,14 @@ def can_publish(R):
             why.append("нет входа раздела 1: %s" % k)
         elif not x.get("source") or not x.get("period"):
             why.append("у входа %s нет источника или периода" % k)
+        elif k in REPORT_INPUTS:
+            if x.get("origin") == "assumption":      # допущение: не из отчётности, но обязано быть названо словами и перечислено
+                if not x.get("note") or not any(a.get("code") for a in R.get("assumptions") or []):
+                    why.append("допущение во входе %s не названо словами или не перечислено в assumptions" % k)
+            elif not _has_accn(x):
+                why.append("у входа %s нет номера документа SEC (accession)" % k)
+    pe_why = _pe_points_problems(R)
+    why += pe_why
     iv = R.get("intrinsic_value")
     if not num(iv) or iv <= 0:
         why.append("нет положительной оценки")
@@ -326,10 +408,54 @@ def can_publish(R):
     return (not why), why
 
 
+def _has_accn(x):
+    a = x.get("accn")
+    return isinstance(a, list) and bool(a) and all(isinstance(i, str) and i.strip() for i in a)
+
+
+PE_POINT_KEYS = ("fy_end", "price_date", "price_close", "split_factor_after", "price_adjusted", "eps_per_share", "pe", "accn", "in_5y")
+
+
+def _pe_points_problems(R):
+    """Каждая точка P/E, из которой взята медиана, прослеживаема: конец ФГ, цена и её дата, прибыль на акцию, документ;
+    допуск свежести цены -- в выходе; медианы и выходной множитель пересчитываются из точек."""
+    why = []
+    pp = R.get("pe_points") or {}
+    det = pp.get("detail")
+    if not isinstance(det, list) or not det:
+        return ["нет точек P/E с провенансом (pe_points.detail)"]
+    if not num(pp.get("price_freshness_days")):
+        why.append("в выходе нет допуска свежести цены для P/E")
+    for i, pt in enumerate(det):
+        miss = [k for k in PE_POINT_KEYS if pt.get(k) in (None, "", [])]
+        if miss:
+            why.append("точка P/E №%d: нет %s" % (i, ", ".join(miss)))
+            continue
+        if not _has_accn(pt):
+            why.append("точка P/E %s: нет номера документа" % pt["fy_end"])
+        if not (pt["price_adjusted"] > 0 and pt["eps_per_share"] > 0) or abs(pt["price_adjusted"] / pt["eps_per_share"] - pt["pe"]) > 1e-3 * pt["pe"] + 1e-4:
+            why.append("точка P/E %s: P/E не равен цене / прибыли на акцию" % pt["fy_end"])
+    if not why:
+        win = {"5 лет": [p["pe"] for p in det if p["in_5y"]], "10 лет": [p["pe"] for p in det]}
+        meds = [statistics.median(v) for v in win.values() if len(v) >= 3]
+        mult = (R.get("inputs", {}).get("exit_multiple") or {}).get("value")
+        if not meds or not num(mult) or abs(min(meds + [PE_CAP]) - mult) > 1e-6:
+            why.append("выходной множитель не сходится с медианами точек P/E")
+    return why
+
+
 # ----------------------------------------------------------------------------- блок для человека
 
 def money(x):
     return "%.2f" % x
+
+
+def render_outputs(R):
+    """-> (json_text, txt_text). Защита стоит на ОБЕИХ поверхностях: оба текста строятся из одного R, прошедшего guarded();
+    если текст не собрался (ValueError) -- не записано ничего."""
+    R = guarded(R)
+    txt = render_text(R)
+    return json.dumps(R, ensure_ascii=False, indent=1, sort_keys=True, default=str) + "\n", txt
 
 
 def render_text(R):
@@ -372,6 +498,8 @@ def render_text(R):
     L.append("7) итог: выход %s приведён по 12%% в год плюс дивиденды %s = %s." % (money(S["pv_exit"]), money(S["pv_dividends"]), money(iv)))
     if R["notes"]:
         L.append("Пометки: " + "; ".join(R["notes"]) + ".")
+    if R.get("assumptions"):
+        L.append("Допущения (не измерены): " + " ".join(a["text"] for a in R["assumptions"]))
     L.append(SECTION2 + ".")
     L.append(law_line)
     if len(L) > 25:
@@ -465,11 +593,11 @@ def gather(ticker, as_of, src, rows, exchange):
         if filed < d <= as_of and sf != 1.0 and not any(abs(e["factor"] - sf) < 1e-9 and e["pre"] <= d <= e["post"] for e in events):
             extra *= sf
 
-    def basis(x, name, period):
+    def basis(x, period):
         return fact(x["value"] / extra, "SEC (адаптер К2, карточка)", period, x.get("prov"),
                     note=(x["basis"] + ("; пересчёт на сплит после отчёта, коэффициент %g" % extra if extra != 1.0 else "")), unit="USD/sh")
     if fc.is_ok(F["eps_latest"]):
-        I["eps"] = basis(F["eps_latest"], "eps", "ФГ %s" % fy)
+        I["eps"] = basis(F["eps_latest"], "ФГ %s" % fy)
     else:
         I["eps"] = F["eps_latest"]
     if fc.is_ok(F["fcf_latest"]) and shares and raw.get("fcf") and raw["fcf"][-1]["end"] == shares[-1]["end"]:
@@ -481,26 +609,34 @@ def gather(ticker, as_of, src, rows, exchange):
     for k in ("rev_cagr_3y", "rev_cagr_5y"):
         f = F[k]
         I[k] = fact(f["value"], "SEC (адаптер К2, карточка)", f["basis"], f.get("prov"), unit="ratio") if fc.is_ok(f) else f
-    # изменение числа акций (п. 1.5): среднегодовое, split-очищенное, за самое длинное окно до 5 ФГ (период законом не задан)
+    # изменение числа акций (п. 1.5): среднегодовое, split-очищенное; окно -- 5 последних ФГ, при меньшей истории самое длинное >= 3 лет
     I["shares_change"] = _shares_change(shares, out, F)
     units = {r.get("unit") for k in ("revenue", "net_income") for r in ((out.get(k + "_audit") or out.get(k) or [])[-1:])}
     I["report_currency"] = (units.pop() if len(units) == 1 else refusal("CURRENCY_UNKNOWN", "единицы отчётности не определены или различаются: %s" % sorted(map(str, units))))
     I["dps0"], I["dps_g3"], I["dps_g5"] = _dividends(out, fy, events, extra)
-    I["pe_5y"], I["pe_10y"] = _pe_windows(eps_pts, rows, as_of, extra)
+    pts = _pe_points(eps_pts, rows, as_of, extra)
+    I["pe_points"] = pts
+    I["pe_price_freshness_days"] = fc.PRICE_FRESH_DAYS
+    I["pe_5y"], I["pe_10y"] = [p["pe"] for p in pts if p["in_5y"]], [p["pe"] for p in pts]
     return I
 
 
 def _shares_change(shares, out, F):
+    """Окно: 5 последних ФГ; истории меньше -- самое длинное доступное, но не меньше 3 лет; меньше 3 -- отказ."""
     if not shares:
         return F["shares_chg_1y"] if is_ref(F["shares_chg_1y"]) else refusal("MISSING_INPUT", "нет ряда акций")
     b = shares[-1]
-    for n in (5, 4, 3, 2, 1):
+    for n in range(SHARES_WINDOW, SHARES_MIN_YEARS - 1, -1):
         a = fc.at_offset(shares, n)
-        if a and a["val"] > 0:
-            return fact((b["val"] / a["val"]) ** (1.0 / n) - 1, "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
-                        "ФГ %s..%s (%d лет)" % (a["end"], b["end"], n), fc.accns(a, b), unit="ratio",
-                        note="окно %d ФГ: закон период не задаёт, взято самое длинное окно до 5 лет (как в старом конвейере)" % n)
-    return refusal("NO_SHARES_HISTORY", "нет двух годовых точек акций")
+        if a is None:
+            continue
+        if a["val"] <= 0 or b["val"] <= 0:
+            return refusal("NO_SHARES_HISTORY", "число акций не положительно в окне %s..%s: данные не годны" % (a["end"], b["end"]))
+        return fact((b["val"] / a["val"]) ** (1.0 / n) - 1, "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
+                    "ФГ %s..%s (%d лет)" % (a["end"], b["end"], n), fc.accns(a, b), unit="ratio",
+                    note=("окно 5 последних ФГ" if n == SHARES_WINDOW else
+                          "истории меньше 5 ФГ: взято самое длинное доступное окно, %d ФГ (не меньше 3)" % n))
+    return refusal("SHARES_HISTORY_SHORT", "мало истории числа акций: нужно не меньше %d финансовых лет, есть меньше" % SHARES_MIN_YEARS)
 
 
 def per_share_adjust(rows, events):
@@ -532,8 +668,8 @@ def _dividends(out, fy, events, extra):
         d0 = refusal("DIVIDEND_PER_SHARE_UNREAD", "компания платила дивиденды (выплата %s за ФГ %s), но дивиденд на акцию не прочитан: ноль не подставляется" % (paid_fy["val"], fy))
     elif paid_fy is not None or (not dps and not paid):
         d0 = fact(0.0, "SEC", "ФГ %s" % fy, fc.accns(paid_fy) if paid_fy else [], unit="USD/sh",
-                  note=("выплата дивидендов за ФГ %s равна нулю" % fy) if paid_fy else
-                  "в отчётности нет ни одного факта о дивидендах за всю историю (вывод по отсутствию -- закон способ не задаёт)")
+                  note=("выплата дивидендов за ФГ %s равна нулю" % fy) if paid_fy else ASSUMPTION_TEXT["DIVIDEND_ZERO_NO_FACTS"],
+                  origin=None if paid_fy else "assumption")
     else:
         d0 = refusal("DIVIDEND_UNCLEAR", "дивиденды в прошлом были, за последний ФГ %s фактов нет: неясно, платила ли компания" % fy)
     series = adj      # свой пересчёт на сплиты: dps_series адаптера сплит в окне НЕ ловит (NVDA: 0,16 -> 0,016 читалось как спад)
@@ -547,8 +683,9 @@ def _dividends(out, fy, events, extra):
     return d0, g[3], g[5]
 
 
-def _pe_windows(eps_pts, rows, as_of, extra):
-    """P/E по годам: close на конец ФГ / EPS ФГ, оба на сегодняшней базе акций. Только годы с EPS > 0 и ценой."""
+def _pe_points(eps_pts, rows, as_of, extra):
+    """P/E по годам: close на конец ФГ / EPS ФГ, оба на сегодняшней базе акций. Только годы с EPS > 0 и свежей ценой.
+    Каждая точка несёт всё, что нужно для проверки: конец ФГ, цену и её дату, коэффициент сплитов после, прибыль на акцию, документ."""
     px = {d: v[0] for d, v in rows.items() if v[0] is not None}
     pts = []
     for k in range(10):
@@ -560,17 +697,36 @@ def _pe_windows(eps_pts, rows, as_of, extra):
             continue
         eps = e["val"] / extra
         if eps > 0:
-            pts.append((k, (p / _cum_split_after(rows, d, as_of)) / eps, e["end"]))
-    return [round(x[1], 4) for x in pts if x[0] < 5], [round(x[1], 4) for x in pts]
+            cum = _cum_split_after(rows, d, as_of)
+            pts.append({"fy_end": e["end"], "price_date": d, "price_close": p, "split_factor_after": cum, "price_adjusted": p / cum,
+                        "eps_per_share": eps, "pe": round((p / cum) / eps, 4), "accn": fc.accns(e), "in_5y": k < 5})
+    return pts
 
 
 # ----------------------------------------------------------------------------- вывод
 
-def write_new(path, text):
-    if os.path.exists(path):
-        raise FileExistsError(path)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(text)
+def write_pair(json_path, txt_path, json_text, txt_text):
+    """Оба файла или ни одного. Оба уже есть -> FileExistsError (готовый расчёт не перезаписывается). Остался один из двух
+    (сорванный прогон) -> повторный запуск его заменяет. Сначала пишутся оба временных файла и лишь потом ставятся на место:
+    сбой записи не оставляет ни одного нового файла. -> список заменённых «сирот»."""
+    present = [p for p in (json_path, txt_path) if os.path.exists(p)]
+    if len(present) == 2:
+        raise FileExistsError("%s и %s уже есть: готовый расчёт не перезаписывается" % (json_path, txt_path))
+    tmps = []
+    try:
+        for path, text in ((json_path, json_text), (txt_path, txt_text)):
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            tmps.append((tmp, path))
+    except BaseException:
+        for tmp, _ in tmps:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        raise
+    for tmp, path in tmps:
+        os.replace(tmp, path)
+    return present
 
 
 def main(argv=None):
@@ -591,10 +747,16 @@ def main(argv=None):
         print("Tiingo недоступен: %s" % e, file=sys.stderr)
     I = gather(t, a.as_of, fc.LiveSource(a.as_of), rows, exch)
     R = compute(I)
+    jtext, ttext = render_outputs(R)      # оба текста готовы до записи любого файла
     os.makedirs(a.out_dir, exist_ok=True)
     base = os.path.join(a.out_dir, "%s_%s_valuation" % (t, a.as_of))
-    write_new(base + ".json", json.dumps(R, ensure_ascii=False, indent=1, sort_keys=True, default=str) + "\n")
-    write_new(base + ".txt", render_text(R))
+    try:
+        orphans = write_pair(base + ".json", base + ".txt", jtext, ttext)
+    except FileExistsError as e:
+        print("ОТКАЗ: %s" % e, file=sys.stderr)
+        return 3
+    if orphans:
+        print("Заменён остаток сорванного прогона: %s" % ", ".join(orphans), file=sys.stderr)
     print("%s: %s" % (base, ANSWER_RU[R["answer"]]))
     return 0
 
