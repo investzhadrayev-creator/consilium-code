@@ -127,14 +127,29 @@ class TestPeWindows(unittest.TestCase):
         self.assertEqual(got, {"2023-12-31", "2024-12-31", "2025-12-31"})
         self.assertTrue(all(p["eps_per_share"] > 0 and p["pe"] > 0 for p in I["pe_points"]))
 
+    def test_collection_boundary_is_exactly_the_constant(self):
+        """Сбор: цена за 5 дней до конца ФГ годна, за 6 -- точка отброшена (граница задаёт константа, не fc.PRICE_FRESH_DAYS)."""
+        end = "2025-12-31"
+        def only_at(age):
+            def f(rows):
+                out = {d: v for d, v in rows.items() if not ("2025-06-01" <= d <= end)}
+                src = rows[max(d for d in rows if d <= end)]
+                out[(V.dt.date.fromisoformat(end) - V.dt.timedelta(days=age)).isoformat()] = src
+                return out
+            return f
+        for age, kept in ((5, True), (6, False)):
+            I = gather("UBER", mutate_rows=only_at(age))
+            self.assertEqual(end in [p["fy_end"] for p in I["pe_points"]], kept, age)
+
     def test_stale_price_point_is_dropped_and_tolerance_is_published(self):
         def cut(rows):      # нет цен за 60 дней до конца ФГ 2025-12-31 -> точка без свежей цены
             return {d: v for d, v in rows.items() if not ("2025-11-01" <= d <= "2025-12-31")}
         I = gather("UBER", mutate_rows=cut)
         self.assertNotIn("2025-12-31", [p["fy_end"] for p in I["pe_points"]])
-        self.assertEqual(I["pe_price_freshness_days"], fc.PRICE_FRESH_DAYS)
+        self.assertEqual(I["pe_price_freshness_days"], 5)            # закон доп. 1 п. 4, число из задачи #569
+        self.assertEqual(I["pe_price_freshness_days"], V.PE_PRICE_MAX_AGE_DAYS)
         for p in gathered("UBER")[0]["pe_points"]:
-            self.assertLessEqual((fc._d(p["fy_end"]) - fc._d(p["price_date"])).days, fc.PRICE_FRESH_DAYS)
+            self.assertLessEqual((fc._d(p["fy_end"]) - fc._d(p["price_date"])).days, V.PE_PRICE_MAX_AGE_DAYS)
 
     def test_every_point_carries_provenance(self):
         for t in ("NVDA", "ORCL", "UBER"):
@@ -143,7 +158,8 @@ class TestPeWindows(unittest.TestCase):
                 for k in V.PE_POINT_KEYS:
                     self.assertNotIn(p.get(k), (None, "", []), (t, p["fy_end"], k))
                 self.assertAlmostEqual(p["price_adjusted"] / p["eps_per_share"], p["pe"], delta=1e-3 * p["pe"])
-            self.assertEqual(R["pe_points"]["price_freshness_days"], fc.PRICE_FRESH_DAYS)
+            self.assertEqual(R["pe_points"]["price_freshness_days"], 5)
+            self.assertEqual(R["pe_points"]["price_freshness_days"], V.PE_PRICE_MAX_AGE_DAYS)
             self.assertEqual(len(R["pe_points"]["detail"]), len(I["pe_points"]))
 
     def test_no_profit_gives_no_points_and_named_refusal(self):
@@ -531,6 +547,22 @@ class TestJsonGuardAndProvenance(unittest.TestCase):
             R2 = copy.deepcopy(R)
             mut(R2)
             self.assertFalse(V.can_publish(R2)[0])
+        R2 = copy.deepcopy(R)       # отсутствие допуска -- своя причина, а не только «не равен закону»
+        R2["pe_points"]["price_freshness_days"] = None
+        self.assertTrue(any("нет допуска свежести" in w for w in V.can_publish(R2)[1]))
+
+    def test_published_tolerance_differing_from_the_constant_blocks_publication(self):
+        """В выходе 10 при константе 5 (и любое другое число, и строка) -- защита не пропускает."""
+        I, R = gathered("NVDA")
+        self.assertTrue(V.can_publish(R)[0])
+        for bad in (10, 4, 6, 0, V.PE_PRICE_MAX_AGE_DAYS + 1):
+            R2 = copy.deepcopy(R)
+            R2["pe_points"]["price_freshness_days"] = bad
+            ok, why = V.can_publish(R2)
+            self.assertFalse(ok, bad)
+            self.assertTrue(any("не равен закону" in w for w in why), (bad, why))
+        J = json.loads(V.render_outputs(R)[0])
+        self.assertEqual(J["pe_points"]["price_freshness_days"], 5)
 
     def test_guard_recomputes_exit_multiple_from_points(self):
         I, R = gathered("ORCL")

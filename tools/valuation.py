@@ -61,7 +61,7 @@ ASSUMPTION_TEXT = {
 # допущение (число принято за отсутствием данных) разрешено ТОЛЬКО для этих двух входов и ТОЛЬКО с этим кодом (аудит #563, п. 6a);
 # для любого другого входа пометка «допущение» не принимается никогда: нет номера документа SEC -- защита не пропускает
 ALLOWED_ASSUMPTIONS = {"dividend_per_share": "DIVIDEND_ZERO_NO_FACTS", "dividend_growth": "DIVIDEND_GROWTH_ZERO"}
-PE_PRICE_MAX_AGE_DAYS = 5          # аудит #563, п. 6c: цена точки P/E -- не позже конца ФГ и не раньше чем за 5 календарных дней до него
+PE_PRICE_MAX_AGE_DAYS = 5          # ЕДИНСТВЕННЫЙ источник допуска (задача #569; fc.PRICE_FRESH_DAYS для P/E не использовать): сбор, публикация, защита. аудит #563, п. 6c: цена точки P/E -- не позже конца ФГ и не раньше чем за 5 календарных дней до него
 EXIT_OK, EXIT_NOT_COMPUTED, EXIT_NO_ENV, EXIT_PAIR_EXISTS = 0, 4, 2, 3
 REQUIRED_INPUTS = ("price", "base_per_share", "growth_rate", "exit_multiple", "shares_change", "dividend_per_share",
                    "dividend_growth", "hurdle")
@@ -453,6 +453,8 @@ def _pe_points_problems(R):
         return ["нет точек P/E с провенансом (pe_points.detail)"]
     if not num(pp.get("price_freshness_days")):
         why.append("в выходе нет допуска свежести цены для P/E")
+    elif pp["price_freshness_days"] != PE_PRICE_MAX_AGE_DAYS:
+        why.append("допуск свежести цены P/E в выходе (%s) не равен закону (%d дн.)" % (pp["price_freshness_days"], PE_PRICE_MAX_AGE_DAYS))
     for i, pt in enumerate(det):
         miss = [k for k in PE_POINT_KEYS if pt.get(k) in (None, "", [])]
         if miss:
@@ -650,7 +652,7 @@ def gather(ticker, as_of, src, rows, exchange):
     I["dps0"], I["dps_g3"], I["dps_g5"] = _dividends(out, fy, events, extra)
     pts = _pe_points(eps_pts, rows, as_of, extra)
     I["pe_points"] = pts
-    I["pe_price_freshness_days"] = fc.PRICE_FRESH_DAYS
+    I["pe_price_freshness_days"] = PE_PRICE_MAX_AGE_DAYS
     I["pe_5y"], I["pe_10y"] = [p["pe"] for p in pts if p["in_5y"]], [p["pe"] for p in pts]
     return I
 
@@ -727,7 +729,7 @@ def _pe_points(eps_pts, rows, as_of, extra):
         if e is None:
             continue
         d, p = fc._at_or_before(px, e["end"])
-        if d is None or (fc._d(e["end"]) - fc._d(d)).days > fc.PRICE_FRESH_DAYS:
+        if d is None or (fc._d(e["end"]) - fc._d(d)).days > PE_PRICE_MAX_AGE_DAYS:
             continue
         eps = e["val"] / extra
         if eps > 0:
