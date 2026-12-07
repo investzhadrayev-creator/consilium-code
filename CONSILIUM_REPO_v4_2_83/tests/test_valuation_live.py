@@ -27,6 +27,28 @@ import valuation as V    # noqa: E402
 import floor1_card as fc  # noqa: E402
 
 
+_REAL_ROOT = V.ROOT
+_LAW_TMP = []
+
+
+def setUpModule():
+    """Файла закона редакции 3 в ветке с кодом может не быть: V.ROOT -> временный каталог с пробным файлом закона."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import test_valuation as T
+    T.LAW.update(T.install_test_law())
+    _LAW_TMP.append(V.ROOT)
+    _CACHE.clear()
+
+
+def tearDownModule():
+    import shutil
+    V.ROOT = _REAL_ROOT
+    for d in _LAW_TMP:
+        shutil.rmtree(d, ignore_errors=True)
+    del _LAW_TMP[:]
+    _CACHE.clear()
+
+
 class Replay:
     """Источник с интерфейсом fc.LiveSource, но из записанных данных: сети нет."""
 
@@ -194,7 +216,8 @@ class TestSplitAfterReport(unittest.TestCase):
         self.assertEqual(R1["answer"], R0["answer"])
         self.assertAlmostEqual(R1["intrinsic_value"], R0["intrinsic_value"] / self.FACTOR, delta=0.011)
         self.assertAlmostEqual(I1["eps"]["value"], I0["eps"]["value"] / self.FACTOR, places=9)
-        self.assertAlmostEqual(I1["fcf_per_share"]["value"], I0["fcf_per_share"]["value"] / self.FACTOR, places=9)
+        self.assertEqual(I1["fcf"]["value"], I0["fcf"]["value"])      # суммы в долларах от сплита не зависят
+        self.assertEqual(I1["ni"]["value"], I0["ni"]["value"])
         self.assertAlmostEqual(I1["dps0"]["value"], I0["dps0"]["value"] / self.FACTOR, places=9)
         for a, b in zip(I0["pe_points"], I1["pe_points"]):
             self.assertEqual(a["fy_end"], b["fy_end"])
@@ -225,7 +248,7 @@ class TestSharesWindow(unittest.TestCase):
         rows = {r["end"]: r["val"] for r in sec["out"]["shares_diluted_audit"]}
         first = rows["2021-01-31"] * 10          # 2 510 000 000 (в отчёте после 4:1) -> на базе после 10:1
         want = (rows["2026-01-25"] / first) ** (1 / 5) - 1
-        got = I["shares_change"]
+        got = I["shares_window"]
         self.assertAlmostEqual(got["value"], want, places=9)
         self.assertLess(abs(got["value"]), 0.02)
         self.assertIn("2021-01-31..2026-01-25", got["period"])
@@ -233,31 +256,132 @@ class TestSharesWindow(unittest.TestCase):
 
     def test_window_is_five_latest_fiscal_years_when_history_allows(self):
         s = shares_series([(2018, 90.0), (2019, 95.0), (2020, 100.0), (2021, 110.0), (2022, 130.0), (2023, 120.0), (2024, 118.0), (2025, 121.0)])
-        f = V._shares_change(s, {}, {})
+        f = V._shares_change(s, {})
         self.assertAlmostEqual(f["value"], (121.0 / 100.0) ** (1 / 5) - 1, places=12)
         self.assertIn("2020-12-31..2025-12-31 (5 лет)", f["period"])
         self.assertEqual(f["note"], "окно 5 последних ФГ")
 
     def test_shorter_history_takes_longest_available_not_below_3_years(self):
         s = shares_series([(2022, 100.0), (2023, 104.0), (2024, 109.0), (2025, 112.0)])    # ровно 3 интервала
-        f = V._shares_change(s, {}, {})
+        f = V._shares_change(s, {})
         self.assertAlmostEqual(f["value"], (112.0 / 100.0) ** (1 / 3) - 1, places=12)
         self.assertIn("(3 лет)", f["period"])
         s4 = shares_series([(2021, 90.0)] + [(2022, 100.0), (2023, 104.0), (2024, 109.0), (2025, 112.0)])
-        self.assertIn("(4 лет)", V._shares_change(s4, {}, {})["period"])
+        self.assertIn("(4 лет)", V._shares_change(s4, {})["period"])
 
     def test_less_than_3_years_is_a_named_refusal_through_compute(self):
         for s in (shares_series([(2023, 100.0), (2024, 104.0), (2025, 112.0)]), shares_series([(2024, 100.0), (2025, 112.0)])):
-            f = V._shares_change(s, {}, {})
+            f = V._shares_change(s, {})
             self.assertEqual(f["refused"], "SHARES_HISTORY_SHORT")
             self.assertIn("мало истории числа акций", f["reason"])
-            R = V.compute(base_for_tests(shares_change=f))
+            R = V.compute(base_for_tests(shares_window=f))
             self.assertEqual(codes(R), ["SHARES_HISTORY_SHORT"])
             assert_nothing_published(self, R)
 
     def test_nonpositive_count_is_refusal_not_a_number(self):
-        f = V._shares_change(shares_series([(2020, 0.0), (2021, 100.0), (2022, 100.0), (2023, 100.0), (2024, 100.0), (2025, 100.0)]), {}, {})
+        f = V._shares_change(shares_series([(2020, 0.0), (2021, 100.0), (2022, 100.0), (2023, 100.0), (2024, 100.0), (2025, 100.0)]), {})
         self.assertTrue(V.is_ref(f))
+
+
+class ReplayWithListing(Replay):
+    """Replay со списком документов SEC: 10-K с номером годового отчёта карточки и заданные 10-Q."""
+
+    def __init__(self, sec, extra, with_annual=True):
+        super().__init__(sec)
+        self.extra, self.with_annual = extra, with_annual
+
+    def listing(self, cik):
+        accn = self._s["out"]["net_income_audit"][-1]["accn"]
+        base = [{"accession": accn, "form": "10-K", "filing_date": self._s["out"]["net_income_audit"][-1]["filed"], "period_of_report": "x"}] if self.with_annual else []
+        return base + [{"accession": a, "form": f, "filing_date": d, "period_of_report": "x"} for a, f, d in self.extra]
+
+
+class TestQuarterlyCount(unittest.TestCase):
+    """п. 2.1: число 10-Q после годового отчёта и не позже дня расчёта; не определить -- именованная строка, а не ноль."""
+
+    def gather_with(self, extra, with_annual=True):
+        sec, rows, ex = load("UBER")
+        return V.gather("UBER", AS_OF, ReplayWithListing(sec, extra, with_annual), rows, ex)
+
+    def test_counts_only_10q_between_the_annual_filing_and_the_calculation_day(self):
+        sec, _, _ = load("UBER")
+        filed = sec["out"]["net_income_audit"][-1]["filed"]
+        extra = [("q-before", "10-Q", "2025-11-01"), ("q-same-day-as-annual", "10-Q", filed), ("q1", "10-Q", "2026-05-06"),
+                 ("q2", "10-Q", "2026-08-06"), ("q-after-asof", "10-Q", "2026-12-07"), ("8k", "8-K", "2026-09-01"), ("amend", "10-K/A", "2026-06-01")]
+        q = self.gather_with(extra)["quarterlies"]
+        self.assertEqual(q["count"], 2)
+        self.assertEqual(q["accn"], ["q1", "q2"])
+
+    def test_zero_after_the_annual_report_is_a_determined_zero(self):
+        q = self.gather_with([])["quarterlies"]
+        self.assertEqual(q["count"], 0)
+        R = V.compute(self.gather_with([]))
+        self.assertIsNone(R["data_age"]["quarterly_line"])
+
+    def test_a_listing_that_lacks_the_annual_report_is_not_a_zero(self):
+        q = self.gather_with([("q1", "10-Q", "2026-05-06")], with_annual=False)["quarterlies"]
+        self.assertEqual(q["refused"], "QUARTERS_UNKNOWN")
+        R = V.compute(self.gather_with([("q1", "10-Q", "2026-05-06")], with_annual=False))
+        self.assertEqual(R["status"], "OK")
+        self.assertIsNone(R["data_age"]["quarterlies"])
+        self.assertIn("число квартальных отчётов после годового определить не удалось", V.render_text(R).lower())
+
+    def test_no_network_listing_is_not_a_zero(self):
+        I = gather("UBER")        # Replay.listing бросает «сети нет»
+        self.assertEqual(I["quarterlies"]["refused"], "QUARTERS_UNKNOWN")
+
+    def test_the_count_reaches_the_machine_output_and_the_text(self):
+        R = V.compute(self.gather_with([("q1", "10-Q", "2026-05-06"), ("q2", "10-Q", "2026-08-06")]))
+        self.assertEqual(R["data_age"]["quarterlies"], 2)
+        self.assertEqual(R["data_age"]["quarterly_accn"], ["q1", "q2"])
+        self.assertIn("после годового отчёта вышло 2 квартальных; в оценке они не учтены", V.render_text(R).replace("После", "после"))
+
+
+class TestSharesLastYearAndOperatingIncome(unittest.TestCase):
+    def test_last_year_change_is_the_last_two_split_adjusted_counts(self):
+        I, R = gathered("UBER")
+        sec, _, _ = load("UBER")
+        rows = sec["out"]["shares_diluted_audit"]
+        want = rows[-1]["val"] / rows[-2]["val"] - 1
+        self.assertAlmostEqual(I["shares_last_year"]["value"], want, places=12)
+        self.assertTrue(I["shares_last_year"]["accn"])
+
+    def test_the_taken_value_is_the_one_with_more_shares_on_every_recorded_name(self):
+        for t in ("UBER", "NVDA"):
+            I, R = gathered(t)
+            w, l = I["shares_window"]["value"], I["shares_last_year"]["value"]
+            self.assertEqual(R["steps"]["shares_change_per_year"], max(w, l), t)
+
+    def test_operating_income_of_another_year_is_unread_not_used(self):
+        def stale(sec):
+            sec["out"]["operating_income_audit"] = sec["out"]["operating_income_audit"][:-1]
+            sec["out"]["operating_income"] = sec["out"]["operating_income"][:-1]
+        I = gather("UBER", mutate_sec=stale)
+        self.assertTrue(V.is_ref(I["op_income"]))
+        R = V.compute(I)
+        self.assertEqual(R["one_offs"]["status"], "not_checked")
+
+    def test_uber_net_income_above_1_3_operating_income_gives_the_warning_as_first_line_after_the_answer(self):
+        I, R = gathered("UBER")
+        self.assertGreater(I["ni"]["value"], 1.3 * I["op_income"]["value"])
+        self.assertEqual(R["one_offs"]["status"], "warning")
+        self.assertIn("разовые статьи", V.render_text(R).split("\n")[1])
+
+
+class TestLawFileThroughGather(unittest.TestCase):
+    def test_without_the_law_file_gather_does_not_crash_and_compute_refuses_by_name(self):
+        import tempfile as _t
+        old = V.ROOT
+        try:
+            V.ROOT = _t.mkdtemp()
+            I = gather("UBER")
+            self.assertIsNone(I["law"]["sha256"])
+            R = V.compute(I)
+            self.assertEqual(R["status"], "NOT_COMPUTED")
+            self.assertIn("LAW_NOT_ACCEPTED", codes(R))
+            assert_nothing_published(self, R)
+        finally:
+            V.ROOT = old
 
 
 def base_for_tests(**over):
@@ -361,20 +485,33 @@ class TestCurrency(unittest.TestCase):
 # ----------------------------------------------------------------------------- профили тикеров
 
 class TestTickerProfiles(unittest.TestCase):
-    def test_orcl_negative_fcf_uses_only_earnings_leg_with_its_documents(self):
+    def test_orcl_negative_fcf_is_refused_by_the_cash_check_with_both_sums_and_their_documents(self):
+        """ORCL: прибыль положительна, свободный денежный поток отрицателен -> «не рассчитано: прибыль не подтверждена деньгами»."""
         I, R = gathered("ORCL")
-        self.assertLess(I["fcf_per_share"]["value"], 0)
-        self.assertEqual(R["status"], "OK")
-        self.assertEqual(R["steps"]["base_leg"], "eps")
-        self.assertEqual(list(R["steps"]["both_legs"]), ["eps"])
-        self.assertEqual(R["inputs"]["base_per_share"]["accn"], I["eps"]["accn"])
-        self.assertTrue(any("положительна только одна" in n for n in R["notes"]))
+        self.assertLess(I["fcf"]["value"], 0)
+        self.assertGreater(I["ni"]["value"], 0)
+        self.assertEqual(codes(R), ["CASH_NOT_CONFIRMED"])
+        reason = R["refusals"][0]["reason"]
+        self.assertIn(V.usd_big(I["fcf"]["value"]), reason)
+        self.assertIn(V.usd_big(I["ni"]["value"]), reason)
+        self.assertTrue(I["fcf"]["accn"] and I["ni"]["accn"])
+        assert_nothing_published(self, R)
+        self.assertTrue(V.render_text(R).startswith("Не рассчитано: прибыль не подтверждена деньгами"))
 
-    def test_uber_has_both_legs_and_uses_the_smaller(self):
+    def test_uber_is_valued_from_earnings_only_and_the_cash_flow_is_a_check(self):
         I, R = gathered("UBER")
-        legs = R["steps"]["both_legs"]
-        self.assertEqual(sorted(legs), ["eps", "fcf_per_share"])
-        self.assertEqual(R["steps"]["base_leg"], min(legs, key=legs.get))
+        self.assertEqual(R["status"], "OK", R["refusals"])
+        self.assertNotIn("both_legs", R["steps"])
+        self.assertGreaterEqual(R["steps"]["free_cash_flow"] * 2, R["steps"]["net_income"])
+        self.assertEqual(R["inputs"]["base_per_share"]["value"], I["eps"]["value"])
+        self.assertEqual(R["inputs"]["base_per_share"]["accn"], I["eps"]["accn"])
+
+    def test_nvda_and_uber_read_operating_income_from_the_filing(self):
+        for t in ("UBER", "NVDA"):
+            I, R = gathered(t)
+            sec, _, _ = load(t)
+            self.assertEqual(I["op_income"]["value"], sec["out"]["operating_income"][-1]["val"])
+            self.assertTrue(I["op_income"]["accn"], t)
 
     def test_ionq_without_profit_is_named_refusals_no_answer_no_prices(self):
         I, R = gathered("IONQ")
@@ -448,7 +585,7 @@ class TestEachRefusalRemovesAnswer(unittest.TestCase):
 
     def test_sec_refusal_is_one_reason_not_one_per_input(self):
         bad = V.refusal("SEC_UNAVAILABLE", "SEC не прочитан")
-        I = base_for_tests(sec_refusal=bad, eps=bad, fcf_per_share=bad, rev_cagr_3y=bad, rev_cagr_5y=bad, shares_change=bad, dps0=bad,
+        I = base_for_tests(sec_refusal=bad, eps=bad, ni=bad, fcf=bad, rev_cagr_3y=bad, rev_cagr_5y=bad, shares_window=bad, shares_last_year=bad, dps0=bad,
                            dps_g3=bad, dps_g5=bad, report_currency=bad, pe_5y=[], pe_10y=[])
         R = V.compute(I)
         self.assertEqual(codes(R), ["SEC_UNAVAILABLE"])
@@ -465,17 +602,17 @@ class TestEachRefusalRemovesAnswer(unittest.TestCase):
         assert_nothing_published(self, R)
 
     def test_no_shares_history(self):
-        self.check("NO_SHARES_HISTORY", shares_change=V.refusal("MISSING_INPUT", "нет ряда"))
+        self.check("NO_SHARES_HISTORY", shares_window=V.refusal("MISSING_INPUT", "нет ряда"))
 
     def test_short_shares_history_keeps_its_own_code(self):
-        self.check("SHARES_HISTORY_SHORT", shares_change=V.refusal("SHARES_HISTORY_SHORT", "мало истории числа акций"))
+        self.check("SHARES_HISTORY_SHORT", shares_window=V.refusal("SHARES_HISTORY_SHORT", "мало истории числа акций"))
 
 
 # ----------------------------------------------------------------------------- защита п. 0.5 на JSON и провенанс
 
 class TestJsonGuardAndProvenance(unittest.TestCase):
     def test_output_without_document_numbers_is_blocked_in_compute_itself(self):
-        R = V.compute(base_for_tests(eps=V.fact(5.0, "SEC", "ФГ 2025-12-31", []), fcf_per_share=V.fact(9.0, "SEC", "ФГ 2025-12-31", [])))
+        R = V.compute(base_for_tests(eps=V.fact(5.0, "SEC", "ФГ 2025-12-31", [])))
         self.assertIn("PUBLISH_GUARD_BLOCKED", codes(R))
         assert_nothing_published(self, R)
 
@@ -499,12 +636,12 @@ class TestJsonGuardAndProvenance(unittest.TestCase):
         self.assertIsNone(J["thresholds"])
 
     def test_derived_inputs_carry_the_documents_of_their_source_facts(self):
-        for t in ("NVDA", "ORCL", "UBER"):
+        for t in ("NVDA", "UBER"):
             I, R = gathered(t)
             inp = R["inputs"]
-            leg = R["steps"]["base_leg"]
-            leg_fact = I["eps"] if leg == "eps" else I["fcf_per_share"]
-            self.assertEqual(inp["base_per_share"]["accn"], leg_fact["accn"], t)
+            self.assertEqual(inp["base_per_share"]["accn"], I["eps"]["accn"], t)
+            self.assertEqual(inp["net_income"]["accn"], I["ni"]["accn"], t)
+            self.assertEqual(inp["free_cash_flow"]["accn"], I["fcf"]["accn"], t)
             self.assertEqual(set(inp["growth_rate"]["accn"]), set(I["rev_cagr_3y"]["accn"]) | set(I["rev_cagr_5y"]["accn"]), t)
             pe_acc = set()
             for p in I["pe_points"]:
@@ -515,7 +652,7 @@ class TestJsonGuardAndProvenance(unittest.TestCase):
                 self.assertTrue(x["accn"] or x.get("origin") == "assumption", (t, k))
 
     def test_dividend_growth_documents_come_from_the_dividend_facts(self):
-        I, R = gathered("ORCL")
+        I, R = gathered("NVDA")
         want = set(I["dps_g3"]["accn"]) | set(I["dps_g5"]["accn"])
         self.assertEqual(set(R["inputs"]["dividend_growth"]["accn"]), want)
         self.assertEqual(R["inputs"]["dividend_growth"]["origin"], "derived")
@@ -532,7 +669,7 @@ class TestJsonGuardAndProvenance(unittest.TestCase):
         self.assertFalse(V.can_publish(R)[0])
 
     def test_guard_requires_a_document_for_every_reported_number(self):
-        I, R = gathered("ORCL")
+        I, R = gathered("NVDA")
         for k in V.REPORT_INPUTS:
             R2 = copy.deepcopy(R)
             R2["inputs"][k]["accn"] = []
@@ -565,7 +702,7 @@ class TestJsonGuardAndProvenance(unittest.TestCase):
         self.assertEqual(J["pe_points"]["price_freshness_days"], 5)
 
     def test_guard_recomputes_exit_multiple_from_points(self):
-        I, R = gathered("ORCL")
+        I, R = gathered("NVDA")
         self.assertTrue(V.can_publish(R)[0])
         R["inputs"]["exit_multiple"]["value"] = 25.0       # множитель не из медиан точек
         self.assertFalse(V.can_publish(R)[0])
@@ -592,7 +729,7 @@ class TestWriteOrder(unittest.TestCase):
             J = json.load(open(os.path.join(d, "UBER_2026-12-06_valuation.json"), encoding="utf-8"))
             T = open(os.path.join(d, "UBER_2026-12-06_valuation.txt"), encoding="utf-8").read()
             self.assertEqual(J["status"], "OK")
-            self.assertIn("%.2f" % J["intrinsic_value"], T)
+            self.assertIn(V.usd(J["intrinsic_value"]), T)
 
     def test_finished_pair_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as d:
@@ -667,7 +804,7 @@ class TestAssumptionLoophole(unittest.TestCase):
 
     def test_every_other_report_input_marked_assumption_is_never_accepted(self):
         """Ни с каким кодом из закона, ни с номером документа, ни без, ни с нулевым значением: пометка «допущение» на чужом входе не принимается."""
-        for t in ("UBER", "ORCL"):
+        for t in ("UBER", "NVDA"):
             I, R = gathered(t)
             for k in self.FOREIGN:
                 for keep_accn in (True, False):
@@ -718,7 +855,7 @@ class TestAssumptionLoophole(unittest.TestCase):
                 self.assertFalse(V.can_publish(R2)[0], k)
 
     def test_foreign_assumption_cannot_reach_the_json_through_compute_or_render(self):
-        I, R = gathered("ORCL")
+        I, R = gathered("NVDA")
         R["inputs"]["growth_rate"].update(origin="assumption", accn=[], note="допущение")
         R["assumptions"] = [assumption_entry("DIVIDEND_GROWTH_ZERO")]
         J = json.loads(V.render_outputs(R)[0])
