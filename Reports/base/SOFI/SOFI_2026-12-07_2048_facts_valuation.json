@@ -1,0 +1,195 @@
+{
+ "active_step": null,
+ "answer": "NOT_COMPUTED",
+ "as_of": "2026-12-07",
+ "assumptions": [],
+ "buy_prices": null,
+ "cross_check": "перекрёстной проверки каждого отчёта другими ИИ пока нет",
+ "data_age": {
+  "days": 341,
+  "fy_end": "2025-12-31",
+  "quarterlies": 3,
+  "quarterly_accn": [
+   "0001818874-26-000037",
+   "0001818874-26-000054",
+   "0001818874-26-000070"
+  ],
+  "quarterly_line": "после годового отчёта вышло 3 квартальных; в оценке они не учтены",
+  "stale": true,
+  "stale_line": "данным почти год: скоро выйдет новый годовой отчёт, оценка может устареть"
+ },
+ "input_hash": "1b9fe908b9cd6d5d0a98d5203287f6e4f29556cb9c47cb823a9366fcf70cc12b",
+ "inputs": {
+  "dividend_growth_3y": {
+   "reason": "dps: CAGR не определён, неположительная граница (2022-12-31=0.0, 2025-12-31=0.0)",
+   "refused": "NOT_APPLICABLE"
+  },
+  "dividend_growth_5y": {
+   "reason": "dps: нет точки за 5 ФГ до 2025-12-31",
+   "refused": "INSUFFICIENT_HISTORY"
+  },
+  "dividend_per_share": {
+   "accn": [
+    "0001818874-26-000013"
+   ],
+   "note": "дивиденд на акцию из отчётности, в деньгах; тег CommonStockDividendsPerShareDeclared",
+   "period": "ФГ 2025-12-31",
+   "source": "SEC",
+   "unit": "USD/sh",
+   "value": 0.0
+  },
+  "eps_per_share": {
+   "accn": [
+    "0001818874-26-000013"
+   ],
+   "note": "вычислено: NI / средневзв. разводнённые акции, ФГ 2025-12-31 (НЕ отчётный EPS)",
+   "period": "ФГ 2025-12-31",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD/sh",
+   "value": 0.3845124531961619
+  },
+  "free_cash_flow": {
+   "accn": [
+    "0001818874-26-000013"
+   ],
+   "note": "деньги от основной деятельности минус вложения в основные средства; OCF - capex(PP&E) ФГ 2025-12-31",
+   "period": "ФГ 2025-12-31",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD",
+   "value": -3984902000
+  },
+  "hurdle": {
+   "accn": [],
+   "period": "горизонт 10 лет",
+   "source": "закон п. 1.1",
+   "unit": null,
+   "value": 0.12
+  },
+  "net_income": {
+   "accn": [
+    "0001818874-26-000013"
+   ],
+   "note": "чистая прибыль за ФГ",
+   "period": "ФГ 2025-12-31",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD",
+   "value": 481320000
+  },
+  "price": {
+   "accn": [],
+   "period": "2026-12-04",
+   "source": "Tiingo",
+   "unit": "USD",
+   "value": 12.94
+  },
+  "rev_cagr_3y": {
+   "accn": [
+    "0001818874-25-000016",
+    "0001818874-26-000013"
+   ],
+   "period": "CAGR 3л ФГ 2022-12-31..2025-12-31",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "ratio",
+   "value": 0.17985536934222757
+  },
+  "rev_cagr_5y": {
+   "accn": [
+    "0001818874-23-000018",
+    "0001818874-26-000013"
+   ],
+   "period": "CAGR 5л ФГ 2020-12-31..2025-12-31",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "ratio",
+   "value": 0.4306767604457882
+  },
+  "shares_change_last_year": {
+   "accn": [
+    "0001818874-26-000013"
+   ],
+   "note": "последний финансовый год",
+   "period": "ФГ 2024-12-31..2025-12-31 (1 год)",
+   "source": "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
+   "unit": "ratio",
+   "value": 0.13653383451819967
+  },
+  "shares_change_window": {
+   "accn": [
+    "0001818874-23-000018",
+    "0001818874-26-000013"
+   ],
+   "note": "окно 5 последних ФГ",
+   "period": "ФГ 2020-12-31..2025-12-31 (5 лет)",
+   "source": "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
+   "unit": "ratio",
+   "value": 0.7612998436225666
+  }
+ },
+ "intrinsic_value": null,
+ "law": {
+  "file": "mailbox/DECISION_2026-12-07_VALUATION_RULES_v3.md",
+  "sha256": "f9f11c5f34fd77e5ce67c76add7b762f5b169e29795fde3267df44b32abfb9b6"
+ },
+ "levels": null,
+ "notes": [
+  "дивидендов нет"
+ ],
+ "pe_points": {
+  "10y": [
+   68.0862,
+   34.0136
+  ],
+  "5y": [
+   68.0862,
+   34.0136
+  ],
+  "detail": [
+   {
+    "accn": [
+     "0001818874-26-000013"
+    ],
+    "eps_per_share": 0.3845124531961619,
+    "fy_end": "2025-12-31",
+    "in_5y": true,
+    "pe": 68.0862,
+    "price_adjusted": 26.18,
+    "price_close": 26.18,
+    "price_date": "2025-12-31",
+    "split_factor_after": 1.0
+   },
+   {
+    "accn": [
+     "0001818874-26-000013"
+    ],
+    "eps_per_share": 0.45275969456777343,
+    "fy_end": "2024-12-31",
+    "in_5y": true,
+    "pe": 34.0136,
+    "price_adjusted": 15.4,
+    "price_close": 15.4,
+    "price_date": "2024-12-31",
+    "split_factor_after": 1.0
+   }
+  ],
+  "price_freshness_days": 5
+ },
+ "permanent_line": "Модель не проверена на истории. Ответ верен только при выполнении её допущений",
+ "portfolio_state": null,
+ "refusals": [
+  {
+   "reason": "прибыль не подтверждена деньгами: свободный денежный поток -$3,98 млрд, чистая прибыль $481,32 млн",
+   "refused": "CASH_NOT_CONFIRMED"
+  },
+  {
+   "reason": "мало истории P/E: нет трёх точек ни за 5, ни за 10 лет (точек за 5 лет: 2, за 10 лет: 2)",
+   "refused": "PE_HISTORY_SHORT"
+  },
+  {
+   "reason": "изменение числа акций неправдоподобно: 76,1 % в год за окно до 5 лет (больше 20 %)",
+   "refused": "SHARES_IMPLAUSIBLE"
+  }
+ ],
+ "status": "NOT_COMPUTED",
+ "steps": {},
+ "thresholds": null,
+ "ticker": "SOFI"
+}
