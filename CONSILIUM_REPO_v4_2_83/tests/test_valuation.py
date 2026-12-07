@@ -46,7 +46,7 @@ def base(**over):
          "price": V.fact(100.0, "Tiingo", "2026-12-04"), "price_currency": "USD", "report_currency": "USD",
          "eps": F(5.0), "fcf_per_share": F(4.0), "rev_cagr_3y": F(0.10), "rev_cagr_5y": F(0.12),
          "shares_change": F(-0.01), "dps0": F(0.0), "dps_g3": V.refusal("INSUFFICIENT_HISTORY", "нет"),
-         "dps_g5": V.refusal("INSUFFICIENT_HISTORY", "нет"), "pe_5y": pe_pts(20), "pe_10y": pe_pts(20, 8), "pe_price_freshness_days": 10}
+         "dps_g5": V.refusal("INSUFFICIENT_HISTORY", "нет"), "pe_5y": pe_pts(20), "pe_10y": pe_pts(20, 8), "pe_price_freshness_days": V.PE_PRICE_MAX_AGE_DAYS}
     I.update(over)
     if "pe_points" not in I:
         I["pe_points"] = pe_detail(I["pe_5y"], I["pe_10y"])
