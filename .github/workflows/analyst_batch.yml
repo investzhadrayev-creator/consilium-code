@@ -26,8 +26,8 @@ on:
         default: "глубокий отчёт для решения о покупке"
         required: true
       pause_seconds:
-        description: "Пауза между компаниями, секунд"
-        default: "240"
+        description: "Пауза между компаниями, секунд (600 — под часовой лимит источника цен)"
+        default: "600"
         required: true
       skip_fresh_days:
         description: "Пропускать компании, у которых отчёт этого вида моложе N дней (0 — не пропускать)"
