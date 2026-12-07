@@ -282,6 +282,41 @@ jobs:
             ЧЕГО МЫ НЕ ЗНАЕМ — честный список.
             ИСТОЧНИКИ — список: издание или документ, дата, ссылка (https://...).
 
+      - name: Итог сессии агента в журнал (для разбора прогонов без отчёта)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          p = "/home/runner/work/_temp/claude-execution-output.json"
+          if not os.path.exists(p):
+              print("протокола сессии нет")
+              raise SystemExit(0)
+          try:
+              data = json.load(open(p, encoding="utf-8"))
+          except Exception as e:
+              print("протокол сессии не разобран:", repr(e)[:200])
+              raise SystemExit(0)
+          msgs = data if isinstance(data, list) else [data]
+          res = [m for m in msgs if isinstance(m, dict) and m.get("type") == "result"]
+          if not res:
+              print("в протоколе нет итоговой записи")
+              raise SystemExit(0)
+          r = res[-1]
+          den = r.get("permission_denials") or []
+          print("ходов:", r.get("num_turns"), "| отказов в разрешении:", len(den))
+          for d in den[:10]:
+              if isinstance(d, dict):
+                  print("ОТКАЗ В РАЗРЕШЕНИИ:", d.get("tool_name"),
+                        json.dumps(d.get("tool_input"), ensure_ascii=False)[:300])
+          print("=== ПОСЛЕДНИЙ ОТВЕТ АГЕНТА ===")
+          print(str(r.get("result") or "(пусто)")[:4000])
+          print("файл отчёта:", "есть" if os.path.exists("analyst_work/report.md") else "НЕТ")
+          PY
+
+      - name: Нет файла отчёта — красный прогон (до публикации)
+        run: |
+          test -s analyst_work/report.md || { echo "::error::Агент закончил работу, но файла analyst_work/report.md нет. Причина — в шаге «Итог сессии агента»."; exit 1; }
+
       - name: Передать отчёт и факты на публикацию
         if: always()
         uses: actions/upload-artifact@v4
