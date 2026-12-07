@@ -110,6 +110,12 @@ jobs:
           with open("analyst_work/facts/price.json", "w", encoding="utf-8") as f:
               json.dump(out, f, ensure_ascii=False, indent=1)
           PY
+          # Глубокий отчёт без цен не выпускаем: источник цен отказал (обычно часовой лимит) — стоп до ИИ,
+          # чтобы не тратить подписку на отчёт без оценки. Очередь увидит сбой и остановится после двух подряд.
+          if [ "$KIND" = "deep" ] && grep -q '"refusal"' analyst_work/facts/price.json; then
+            echo "::error::Источник цен отказал: $(tr -d '\n' < analyst_work/facts/price.json | cut -c1-300). Глубокий отчёт не выпускается."
+            exit 1
+          fi
           # Оценка и цены покупки — только кодом, по закону. Условие: дополнение к закону принято оператором.
           LAW_ADD="mailbox/DECISION_2026-12-07_VALUATION_RULES_v2_ADDENDUM_1.md"
           if [ ! -f "$LAW_ADD" ]; then
@@ -143,6 +149,10 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Пакет отчётов (analyst_batch.yml) запускает этот workflow от имени github-actions[bot];
+          # без этой строки действие отказывается работать «от нечеловека». Запустить workflow
+          # по-прежнему могут только люди с правом записи и workflow этого же репозитория.
+          allowed_bots: "github-actions[bot]"
           claude_args: >-
             --allowed-tools "Read,Write,Glob,Grep,WebSearch,WebFetch" --max-turns 60
           prompt: |
@@ -192,6 +202,10 @@ jobs:
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Пакет отчётов (analyst_batch.yml) запускает этот workflow от имени github-actions[bot];
+          # без этой строки действие отказывается работать «от нечеловека». Запустить workflow
+          # по-прежнему могут только люди с правом записи и workflow этого же репозитория.
+          allowed_bots: "github-actions[bot]"
           claude_args: >-
             --allowed-tools "Read,Write,Glob,Grep,WebSearch,WebFetch" --max-turns 120
           prompt: |
