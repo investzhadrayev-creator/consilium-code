@@ -57,8 +57,9 @@ NO_CROSS_CHECK = "перекрёстной проверки каждого от�
 PERMANENT_LINE = "Модель не проверена на истории. Ответ верен только при выполнении её допущений"   # п. 2.6
 ONLY_NEW_BUY = "Ответ относится только к новой покупке и не является указанием продавать"            # п. 1.10
 STALE_LINE = "данным почти год: скоро выйдет новый годовой отчёт, оценка может устареть"              # п. 2.1
-ONE_OFF_WARNING = "чистая прибыль больше прибыли от основной деятельности более чем в 1,3 раза — в прибыли могут быть разовые статьи"
-ONE_OFF_NOT_DONE = "проверка на разовые статьи не выполнена"
+ONE_OFF_WARNING = "чистая прибыль намного больше операционной — в ней могут быть разовые статьи"                  # п. 2.5, дословно
+ONE_OFF_NOT_DONE = "проверка на разовые статьи не выполнена: операционная прибыль не прочитана"                  # п. 2.5, дословно
+AGE_UNKNOWN = "возраст данных определить не удалось"                                                    # п. 1.10 / 2.1
 QUARTERS_UNKNOWN = "число квартальных отчётов после годового определить не удалось"
 LAW_NOT_ACCEPTED = "редакция 3 правил не принята"
 SECTION3 = ("Не рассчитывается (раздел 3 закона): компании без прибыли и с прибылью, не подтверждённой деньгами; "
@@ -172,9 +173,12 @@ def earnings_check(eps, ni, fcf):
         why = (": " + eps["reason"]) if is_ref(eps) else ""
         return [refusal("EARNINGS_UNREAD", "прибыль не прочитана" + why)], {}
     if eps["value"] <= 0:
-        return [refusal("NO_EARNINGS", "у компании нет прибыли")], {}
+        return [refusal("NO_EARNINGS", "у компании нет прибыли: прибыль на акцию %s" % usd(eps["value"]))], {}
     if not ok_fact(ni):
         return [refusal("EARNINGS_UNREAD", "прибыль не прочитана: нет чистой прибыли в долларах для денежной проверки")], {}
+    if ni["value"] <= 0:       # до деления: чистая прибыль не положительна при положительной прибыли на акцию (аудит 2, п. 6)
+        return [refusal("EARNINGS_UNREAD", "прибыль не прочитана: чистая прибыль не положительна при положительной прибыли на акцию — "
+                        "данные не согласованы (чистая прибыль %s, прибыль на акцию %s)" % (usd_big(ni["value"]), usd(eps["value"])))], {}
     if not ok_fact(fcf):
         why = (": " + fcf["reason"]) if is_ref(fcf) else ""
         return [refusal("FCF_UNREAD", "денежный поток не прочитан" + why)], {}
@@ -189,7 +193,8 @@ def growth_rate(g3, g5):
     """п. 1.4. g3, g5 -- факт{value} | отказ. -> (g, [пометки], [отказы], детали)."""
     have = [(n, g) for n, g in (("3 года", g3), ("5 лет", g5)) if not is_ref(g) and g is not None and num(g.get("value"))]
     if not have:
-        return None, [], [refusal("NO_REVENUE_HISTORY", "нет истории выручки: ни темпа за 3 года, ни за 5 лет")], {}
+        return None, [], [refusal("NO_REVENUE_HISTORY", "нет истории выручки: ни темпа за 3 года, ни за 5 лет" +
+                          "".join("; за %s: %s" % (n, g["reason"]) for n, g in (("3 года", g3), ("5 лет", g5)) if is_ref(g) and g.get("reason")))], {}
     notes = []
     if len(have) == 1:
         notes.append("доступен только темп выручки за %s: взят он" % have[0][0])
@@ -210,7 +215,8 @@ def exit_multiple(pe5, pe10):
         if pts is not None and len(pts) >= 3:
             meds[name] = statistics.median(pts)
     if not meds:
-        return None, [], [refusal("PE_HISTORY_SHORT", "мало истории P/E: нет трёх точек ни за 5, ни за 10 лет")], {}
+        return None, [], [refusal("PE_HISTORY_SHORT", "мало истории P/E: нет трёх точек ни за 5, ни за 10 лет (точек за 5 лет: %d, за 10 лет: %d)" %
+                          (len(pe5 or []), len(pe10 or [])))], {}
     notes = []
     if len(meds) == 1:
         notes.append("три точки P/E есть только за %s: взята медиана этого окна и предел %d" % (next(iter(meds)), PE_CAP))
@@ -293,13 +299,15 @@ def one_off_check(ni, opi):
     return {"status": "ok", "line": None}
 
 
-def age_block(fy_end, as_of, quarterlies):
-    """п. 2.1. quarterlies -- {"count": N, "accn": [...]} | отказ | None. -> блок «возраст данных»."""
+def age_block(fy_end, as_of, quarterlies, why=None):
+    """п. 2.1. quarterlies -- {"count": N, "accn": [...]} | отказ | None. -> блок «возраст данных».
+    Конец ФГ неизвестен или не читается -- именованная строка «возраст данных определить не удалось: <причина>», а не пропуск."""
     try:
         days = (dt.date.fromisoformat(as_of) - dt.date.fromisoformat(fy_end)).days
     except (ValueError, TypeError):
-        return {"fy_end": fy_end, "days": None, "stale": None, "stale_line": None,
-                "quarterlies": None, "quarterly_line": QUARTERS_UNKNOWN, "unreadable": True}
+        reason = why or ("конец финансового года не определён" if not fy_end else "конец финансового года %r не читается как дата" % (fy_end,))
+        return {"fy_end": fy_end, "days": None, "stale": None, "stale_line": None, "quarterlies": None,
+                "quarterly_line": QUARTERS_UNKNOWN, "unreadable": True, "unreadable_line": "%s: %s" % (AGE_UNKNOWN, reason)}
     B = {"fy_end": fy_end, "days": days, "stale": days > STALE_DAYS, "stale_line": STALE_LINE if days > STALE_DAYS else None}
     if isinstance(quarterlies, dict) and isinstance(quarterlies.get("count"), int) and not isinstance(quarterlies.get("count"), bool):
         B["quarterlies"] = quarterlies["count"]
@@ -470,6 +478,7 @@ def _sensitivity(ivc, I, g, mult, dil, dps0, price):
 
 
 def _blank(R):
+    """«Не рассчитано» (п. 1.10): оценки, цен, уровней, порогов и чувствительности нет; возраст данных и строка п. 2.6 остаются."""
     R["status"] = "NOT_COMPUTED"
     R["answer"] = "NOT_COMPUTED"
     R["intrinsic_value"] = None
@@ -478,12 +487,17 @@ def _blank(R):
     R["thresholds"] = None
     R["active_step"] = None
     R["portfolio_state"] = None
-    for k in ("data_age", "sensitivity", "pe_table", "one_offs", "permanent_line"):
+    for k in ("sensitivity", "pe_table", "one_offs"):
         R.pop(k, None)
+    if not isinstance(R.get("data_age"), dict):
+        R["data_age"] = age_block(None, R.get("as_of"), None, "расчёт остановлен до чтения конца финансового года")
+    R["permanent_line"] = PERMANENT_LINE
     return R
 
 
 def _finish_refused(R, I):
+    R["data_age"] = age_block(I.get("fy_end"), I["as_of"], I.get("quarterlies"),
+                              (I.get("sec_refusal") or {}).get("reason") and "отчётность не прочитана: " + I["sec_refusal"]["reason"])
     _blank(R)
     R["input_hash"] = _hash(I)
     return R
@@ -499,7 +513,9 @@ def guarded(R):
         R.setdefault("refusals", []).append(refusal("PUBLISH_GUARD_BLOCKED", "защита п. 0.5 не пропустила результат: " + "; ".join(why)))
         return _blank(R)
     clean = (R.get("answer") == "NOT_COMPUTED" and R.get("intrinsic_value") is None and R.get("buy_prices") is None and
-             R.get("levels") is None and R.get("thresholds") is None and R.get("status") == "NOT_COMPUTED")
+             R.get("levels") is None and R.get("thresholds") is None and R.get("status") == "NOT_COMPUTED" and
+             not any(k in R for k in ("sensitivity", "pe_table", "one_offs")) and R.get("portfolio_state") is None and
+             isinstance(R.get("data_age"), dict) and R.get("permanent_line") == PERMANENT_LINE)
     if not clean:
         if not R.get("refusals"):
             R["refusals"] = [refusal("PUBLISH_GUARD_BLOCKED", "статус расчёта не OK и причин отказа нет")]
@@ -589,7 +605,7 @@ def _section2_problems(R):
         why.append("нет расчёта по шагам (п. 2.4): %s" % ", ".join(miss))
     else:
         ni, fcf = S["net_income"], S["free_cash_flow"]
-        if not (num(ni) and num(fcf) and Fraction(repr(float(fcf))) >= Fraction(repr(float(ni))) * CASH_RATIO):
+        if not (num(ni) and num(fcf) and ni > 0 and Fraction(repr(float(fcf))) >= Fraction(repr(float(ni))) * CASH_RATIO):
             why.append("денежная проверка (п. 1.3) в выходе не пройдена или не читается")
     A = R.get("data_age")
     if not isinstance(A, dict) or not A.get("fy_end") or not isinstance(A.get("days"), int):
@@ -614,7 +630,9 @@ def _section2_problems(R):
                     why.append("чувствительность %s: отказ не назван" % x["id"])
             elif not (num(x.get("intrinsic_value")) and num(x.get("buy_price")) and x.get("answer") in ("BUY", "WAIT", "DONT_BUY")):
                 why.append("чувствительность %s: нет оценки, цены покупки или ответа" % x["id"])
-            elif num(p) and (x["answer"] != decide(p, x["intrinsic_value"]) or x["buy_price"] != ladder(x["intrinsic_value"])[LADDER_KEYS[2]]):
+            elif not num(p):
+                why.append("чувствительность %s: цена во входах не число, сверку с ответом провести нельзя" % x["id"])
+            elif x["answer"] != decide(p, x["intrinsic_value"]) or x["buy_price"] != ladder(x["intrinsic_value"])[LADDER_KEYS[2]]:
                 why.append("чувствительность %s: ответ или цена покупки не сходятся с оценкой" % x["id"])
     T = R.get("pe_table")
     det = (R.get("pe_points") or {}).get("detail")
@@ -720,6 +738,8 @@ def render_text(R):
         L.append("Ответа «покупать / ждать / не покупать», оценки, цен покупки и порогов цены нет: частичной оценки закон не допускает.")
         L.append("Что нужно, чтобы рассчитать: " + _needs(R))
         L.append("Тикер %s, дата расчёта %s." % (R["ticker"], ru_date(R["as_of"])))
+        L += _age_lines(R.get("data_age"))
+        L.append(PERMANENT_LINE + ".")
         L.append(SECTION3 + ".")
         return "\n".join(L) + "\n"
     S, I = R["steps"], R["inputs"]
@@ -728,7 +748,7 @@ def render_text(R):
     act = bp[LADDER_KEYS[2]]
     L.append("Ответ: %s. %s на %s." % (ANSWER_RU[R["answer"]], R["ticker"], ru_date(R["as_of"])))
     if R["one_offs"]["line"]:
-        L.append("Внимание: " + R["one_offs"]["line"] + ".")
+        L.append(R["one_offs"]["line"][0].upper() + R["one_offs"]["line"][1:] + ".")
     L.append(ONLY_NEW_BUY + ".")
     L.append("Оценка на акцию: %s. Цена закрытия на %s (%s): %s." % (usd(iv), ru_date(I["price"]["period"]), I["price"]["source"], usd(price)))
     L.append("Цена покупки (оценка, делённая на 1,3): %s. Для справки: делённая на 1,1 — %s; делённая на 1,2 — %s." %
@@ -738,11 +758,7 @@ def render_text(R):
               {"VERY_EXPENSIVE": "Сейчас — очень дорого.", "EXPENSIVE": "Сейчас — дорого."}.get(R["portfolio_state"], "Сейчас — не дорого.")))
     L.append("Пороги цены для ежедневной проверки: цена покупки %s, оценка %s, «дорого» %s, «очень дорого» %s." %
              (usd(R["thresholds"]["buy"]), usd(R["thresholds"]["valuation"]), usd(R["thresholds"]["expensive"]), usd(R["thresholds"]["very_expensive"])))
-    A = R["data_age"]
-    L.append("Возраст данных: оценка стоит на годовом отчёте за год, закончившийся %s; со дня его окончания прошло %d дн." % (ru_date(A["fy_end"]), A["days"]))
-    for k in ("stale_line", "quarterly_line"):
-        if A.get(k):
-            L.append(A[k][0].upper() + A[k][1:] + ".")
+    L += _age_lines(R["data_age"], True)
     L.append("Что будет, если одно допущение изменить (цена покупки — оценка, делённая на 1,3):")
     for x in R["sensitivity"]:
         if x.get("refusal"):
@@ -776,6 +792,21 @@ def render_text(R):
     L.append(PERMANENT_LINE + ".")
     L.append(SECTION3 + ".")
     return "\n".join(L) + "\n"
+
+
+def _age_lines(A, priced=False):
+    """п. 2.1 для блока для человека. priced -- оценка есть (формулировка «оценка стоит на ...»); иначе «не рассчитано»."""
+    if not isinstance(A, dict) or A.get("unreadable") or not A.get("fy_end") or not isinstance(A.get("days"), int):
+        line = (A or {}).get("unreadable_line") or "%s: нет данных о возрасте" % AGE_UNKNOWN
+        return [line[0].upper() + line[1:] + "."]
+    if priced:
+        L = ["Возраст данных: оценка стоит на годовом отчёте за год, закончившийся %s; со дня его окончания прошло %d дн." % (ru_date(A["fy_end"]), A["days"])]
+    else:
+        L = ["Возраст данных: последний годовой отчёт — за год, закончившийся %s; со дня его окончания прошло %d дн." % (ru_date(A["fy_end"]), A["days"])]
+    for k in ("stale_line", "quarterly_line"):
+        if A.get(k):
+            L.append(A[k][0].upper() + A[k][1:] + ".")
+    return L
 
 
 def _needs(R):
@@ -911,7 +942,7 @@ def _shares_change(shares, F):
                     "ФГ %s..%s (%d лет)" % (a["end"], b["end"], n), fc.accns(a, b), unit="ratio",
                     note=("окно 5 последних ФГ" if n == SHARES_WINDOW else
                           "истории меньше 5 ФГ: взято самое длинное доступное окно, %d ФГ (не меньше 3)" % n))
-    return refusal("SHARES_HISTORY_SHORT", "мало истории числа акций: нужно не меньше %d финансовых лет, есть меньше" % SHARES_MIN_YEARS)
+    return refusal("SHARES_HISTORY_SHORT", "мало истории числа акций: нужно не меньше %d финансовых лет, в ряду %d значений" % (SHARES_MIN_YEARS + 0, len(shares)))
 
 
 def _shares_last_year(shares, F):
@@ -920,7 +951,7 @@ def _shares_last_year(shares, F):
         return F["shares_chg_1y"] if is_ref(F["shares_chg_1y"]) else refusal("MISSING_INPUT", "нет ряда акций")
     b, a = shares[-1], fc.at_offset(shares, 1)
     if a is None:
-        return refusal("SHARES_HISTORY_SHORT", "мало истории числа акций: нет точки за предыдущий ФГ")
+        return refusal("SHARES_HISTORY_SHORT", "мало истории числа акций: нет точки за предыдущий ФГ (в ряду %d значений)" % len(shares))
     if a["val"] <= 0 or b["val"] <= 0:
         return refusal("NO_SHARES_HISTORY", "число акций не положительно в окне %s..%s: данные не годны" % (a["end"], b["end"]))
     return fact(b["val"] / a["val"] - 1, "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты", "ФГ %s..%s (1 год)" % (a["end"], b["end"]),

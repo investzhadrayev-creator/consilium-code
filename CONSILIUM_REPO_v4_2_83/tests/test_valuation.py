@@ -507,6 +507,7 @@ class TestDataAge(unittest.TestCase):
         txt = V.render_text(run(fy_end="2025-01-01", as_of="2026-12-04"))
         self.assertIn("01.01.2025", txt)
         self.assertIn("прошло 702 дн.", txt)
+        self.assertIn("оценка стоит на годовом отчёте за год, закончившийся 01.01.2025", txt)
         self.assertIn("Данным почти год", txt)
         self.assertIn("вышло 2 квартальных", txt)
         txt2 = V.render_text(run(quarterlies=V.refusal("QUARTERS_UNKNOWN", "x")))
@@ -550,23 +551,149 @@ class TestOneOffs(unittest.TestCase):
     def test_unreadable_operating_income_is_a_named_line_not_a_pass(self):
         o = V.one_off_check(F(100.0, unit="USD"), V.refusal("MISSING_INPUT", "нет"))
         self.assertEqual(o["status"], "not_checked")
-        self.assertEqual(o["line"], "проверка на разовые статьи не выполнена")
+        self.assertEqual(o["line"], "проверка на разовые статьи не выполнена: операционная прибыль не прочитана")   # п. 2.5 дословно
         R = run(op_income=V.refusal("MISSING_INPUT", "нет"))
         self.assertEqual(R["status"], "OK")
-        self.assertIn("проверка на разовые статьи не выполнена", V.render_text(R))
+        self.assertIn("Проверка на разовые статьи не выполнена: операционная прибыль не прочитана.", V.render_text(R))
 
     def test_warning_is_the_first_line_after_the_answer_and_does_not_change_the_valuation(self):
         a, b = run(op_income=F(500.0, unit="USD")), run(op_income=F(990.0, unit="USD"))
         self.assertEqual(a["intrinsic_value"], b["intrinsic_value"])
         lines = V.render_text(a).split("\n")
         self.assertTrue(lines[0].startswith("Ответ:"))
-        self.assertIn("в прибыли могут быть разовые статьи", lines[1])
+        self.assertEqual(lines[1], "Чистая прибыль намного больше операционной — в ней могут быть разовые статьи.")   # п. 2.5 дословно
         self.assertNotIn("разовые статьи", V.render_text(b))
 
     def test_a_forged_status_is_blocked(self):
         R = run(op_income=F(500.0, unit="USD"))
         R["one_offs"] = {"status": "ok", "line": None}
         self.assertFalse(V.can_publish(R)[0])
+
+
+class TestNotComputedBlock(unittest.TestCase):
+    """п. 1.10: при «не рассчитано» печатаются причина, величины остановки, возраст данных (п. 2.1) и строка п. 2.6;
+    оценки, цен, уровней, порогов и чувствительности нет ни в блоке, ни в JSON."""
+
+    CASES = {
+        "CASH_NOT_CONFIRMED": dict(fcf=F(100.0, unit="USD")),
+        "NO_EARNINGS": dict(eps=F(-1.5)),
+        "PE_HISTORY_SHORT": dict(pe_5y=[20.0, 20.0], pe_10y=[20.0, 20.0]),
+        "SHARES_IMPLAUSIBLE": dict(shares_window=F(0.25)),
+        "NO_REVENUE_HISTORY": dict(rev_cagr_3y=V.refusal("INSUFFICIENT_HISTORY", "нет 3 лет"), rev_cagr_5y=V.refusal("INSUFFICIENT_HISTORY", "нет 5 лет")),
+        "SHARES_HISTORY_SHORT": dict(shares_window=V.refusal("SHARES_HISTORY_SHORT", "мало истории числа акций: в ряду 2 значений")),
+    }
+
+    def test_json_keeps_data_age_and_permanent_line_and_nothing_priced(self):
+        for code, kw in self.CASES.items():
+            R = run(**kw)
+            self.assertEqual(R["status"], "NOT_COMPUTED", code)
+            self.assertEqual(R["data_age"]["fy_end"], "2025-12-31", code)
+            self.assertEqual(R["data_age"]["days"], 338, code)
+            self.assertEqual(R["permanent_line"], V.PERMANENT_LINE, code)
+            for k in ("sensitivity", "pe_table", "one_offs"):
+                self.assertNotIn(k, R, (code, k))
+            for k in ("intrinsic_value", "buy_prices", "levels", "thresholds", "portfolio_state"):
+                self.assertIsNone(R[k], (code, k))
+
+    def test_human_block_has_age_and_permanent_line_and_no_valuation(self):
+        txt = V.render_text(run(fcf=F(100.0, unit="USD"), fy_end="2025-01-01", as_of="2026-12-04"))
+        self.assertIn("Возраст данных:", txt)
+        self.assertIn("01.01.2025", txt)
+        self.assertIn("прошло 702 дн.", txt)
+        self.assertIn("Данным почти год", txt)                      # строка про 300 дней
+        self.assertIn("вышло 2 квартальных", txt)
+        self.assertIn(V.PERMANENT_LINE + ".", txt)                  # п. 2.6
+        for bad in ("Оценка на акцию", "Цена покупки", "Цена закрытия", "дорого", "Что будет, если", "История множителя", "Расчёт по шагам"):
+            self.assertNotIn(bad, txt)
+
+    def test_unknown_quarterlies_are_named_in_the_refused_block(self):
+        txt = V.render_text(run(fcf=F(100.0, unit="USD"), quarterlies=V.refusal("QUARTERS_UNKNOWN", "нет списка")))
+        self.assertIn("Число квартальных отчётов после годового определить не удалось.", txt)
+
+    def test_unknown_fiscal_year_end_is_a_named_line_not_a_gap(self):
+        bad = V.refusal("SEC_READ_FAILED", "адаптер не ответил")
+        I = base(sec_refusal=bad, fy_end=None, quarterlies=None)
+        R = V.compute(I)
+        self.assertEqual(R["status"], "NOT_COMPUTED")
+        self.assertTrue(R["data_age"]["unreadable"])
+        self.assertTrue(R["data_age"]["unreadable_line"].startswith("возраст данных определить не удалось: "))
+        self.assertIn("адаптер не ответил", R["data_age"]["unreadable_line"])
+        txt = V.render_text(R)
+        self.assertIn("Возраст данных определить не удалось: отчётность не прочитана: адаптер не ответил.", txt)
+        self.assertIn(V.PERMANENT_LINE + ".", txt)
+        R2 = run(fcf=F(100.0, unit="USD"), fy_end=None)         # конец ФГ не определён, хотя отчётность прочитана
+        self.assertIn("возраст данных определить не удалось: конец финансового года не определён", V.render_text(R2).lower())
+
+    def test_guard_strips_priced_parts_from_a_not_computed_result(self):
+        R = run(fcf=F(100.0, unit="USD"))
+        R["sensitivity"] = [{"id": "x"}]
+        R["one_offs"] = {"status": "ok", "line": None}
+        R["pe_table"] = {"points": []}
+        G = V.guarded(R)
+        for k in ("sensitivity", "pe_table", "one_offs"):
+            self.assertNotIn(k, G)
+        self.assertEqual(G["permanent_line"], V.PERMANENT_LINE)
+        R = run(fcf=F(100.0, unit="USD"))
+        del R["permanent_line"]
+        self.assertEqual(V.guarded(R)["permanent_line"], V.PERMANENT_LINE)
+        R = run(fcf=F(100.0, unit="USD"))
+        del R["data_age"]
+        self.assertTrue(V.guarded(R)["data_age"]["unreadable"])
+
+    def test_every_section_1_refusal_names_the_stopping_numbers(self):
+        want = {"CASH_NOT_CONFIRMED": ["$100,00", "$1000,00"], "NO_EARNINGS": ["-$1,50"], "PE_HISTORY_SHORT": ["за 5 лет: 2", "за 10 лет: 2"],
+                "SHARES_IMPLAUSIBLE": ["25,0 %"], "NO_REVENUE_HISTORY": ["нет 3 лет", "нет 5 лет"], "SHARES_HISTORY_SHORT": ["2 значений"]}
+        for code, kw in self.CASES.items():
+            R = run(**kw)
+            self.assertTrue(refused(R, code), code)
+            reason = [x["reason"] for x in R["refusals"] if x["refused"] == code][0]
+            for w in want[code]:
+                self.assertIn(w, reason, code)
+            txt = V.render_text(R)
+            for w in want[code]:
+                self.assertIn(w, txt, code)
+
+    def test_short_shares_series_reasons_carry_the_series_length(self):
+        sh = [{"end": "2025-12-31", "val": 100.0}, {"end": "2024-12-31", "val": 101.0}]
+        r = V._shares_change(sh, {"shares_chg_1y": V.refusal("X", "x")})
+        self.assertIn("в ряду 2 значений", r["reason"])
+        r = V._shares_last_year([{"end": "2025-12-31", "val": 100.0}], {"shares_chg_1y": V.refusal("X", "x")})
+        self.assertIn("в ряду 1 значений", r["reason"])
+
+
+class TestNetIncomeConsistency(unittest.TestCase):
+    """аудит 2, п. 6: чистая прибыль не положительна при положительной прибыли на акцию -- отказ до деления."""
+
+    WORDS = "чистая прибыль не положительна при положительной прибыли на акцию — данные не согласованы"
+
+    def test_zero_net_income_is_a_named_refusal_not_a_division_by_zero(self):
+        R = run(ni=F(0.0, unit="USD"))
+        self.assertTrue(refused(R, "EARNINGS_UNREAD"))
+        self.assertIn("прибыль не прочитана: " + self.WORDS, V.render_text(R))
+        self.assertEqual(R["answer"], "NOT_COMPUTED")
+
+    def test_negative_net_income_is_a_named_refusal_not_a_pass(self):
+        R = run(ni=F(-500.0, unit="USD"), fcf=F(800.0, unit="USD"))
+        self.assertTrue(refused(R, "EARNINGS_UNREAD"))
+        self.assertFalse(refused(R, "CASH_NOT_CONFIRMED"))
+        self.assertIn(self.WORDS, V.render_text(R))
+        self.assertIsNone(R["intrinsic_value"])
+
+    def test_positive_net_income_still_passes(self):
+        self.assertEqual(run(ni=F(1.0, unit="USD"), fcf=F(1.0, unit="USD"))["status"], "OK")
+
+    def test_earnings_check_is_refused_before_the_division(self):
+        r, det = V.earnings_check(F(5.0), F(0.0, unit="USD"), F(10.0, unit="USD"))
+        self.assertEqual(r[0]["refused"], "EARNINGS_UNREAD")
+        self.assertEqual(det, {})
+
+    def test_the_guard_blocks_a_forged_output_with_nonpositive_net_income(self):
+        for ni in (0.0, -10.0):
+            R = run()
+            R["steps"]["net_income"] = ni
+            R["steps"]["free_cash_flow"] = -50.0 if ni < 0 else 0.0     # 0 >= 0 * 1/2 и -50 >= -5: прежняя проверка пропустила бы
+            self.assertFalse(V.can_publish(R)[0], ni)
+            self.assertTrue(any("денежная проверка" in w for w in V.can_publish(R)[1]), ni)
 
 
 class TestGuard(unittest.TestCase):
@@ -650,6 +777,12 @@ class TestGuard(unittest.TestCase):
         R["data_age"]["quarterly_line"] = None
         R["data_age"]["quarterlies"] = None
         self.assertFalse(V.can_publish(R)[0])
+
+    def test_a_sensitivity_row_is_never_skipped_silently_when_the_price_is_not_a_number(self):
+        R = self.good()
+        R["inputs"]["price"] = dict(R["inputs"]["price"], value="сто")
+        why = V._section2_problems(R)
+        self.assertEqual(len([w for w in why if "цена во входах не число" in w]), 3)       # по одной причине на каждую из трёх строк
 
     def test_a_stale_data_age_without_its_line_is_blocked(self):
         R = run(fy_end="2025-01-01")
