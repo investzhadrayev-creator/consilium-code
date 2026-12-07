@@ -1014,7 +1014,8 @@ def _quarterlies(src, cik, ni, filed, as_of):
     if not any(x.get("accession") == accn and x.get("form") == "10-K" for x in lst):
         return refusal("QUARTERS_UNKNOWN", "годового отчёта %s нет в списке документов SEC: список неполон" % accn)
     qs = sorted((x for x in lst if x.get("form") == "10-Q" and filed < str(x.get("filing_date")) <= as_of), key=lambda x: x["filing_date"])
-    newer = sorted((x for x in lst if x.get("form") == "10-K" and filed < str(x.get("filing_date")) <= as_of), key=lambda x: str(x["filing_date"]))
+    newer = [x for x in lst if x.get("form") == "10-K" and str(x.get("filing_date")) > filed and str(x.get("filing_date")) <= as_of]
+    newer.sort(key=lambda x: str(x["filing_date"]))
     return {"count": len(qs), "accn": [x["accession"] for x in qs], "source": "SEC, список документов", "period": "после %s до %s" % (filed, as_of),
             "newer_annual": {"accn": newer[-1]["accession"], "filed": str(newer[-1]["filing_date"])} if newer else None}
 
