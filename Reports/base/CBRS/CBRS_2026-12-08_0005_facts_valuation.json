@@ -1,0 +1,47 @@
+{
+ "active_step": null,
+ "answer": "NOT_COMPUTED",
+ "as_of": "2026-12-07",
+ "assumptions": [],
+ "buy_prices": null,
+ "cross_check": "перекрёстной проверки каждого отчёта другими ИИ пока нет",
+ "data_age": {
+  "days": null,
+  "fy_end": null,
+  "quarterlies": null,
+  "quarterly_line": "число квартальных отчётов после годового определить не удалось",
+  "stale": null,
+  "stale_line": null,
+  "unreadable": true,
+  "unreadable_line": "возраст данных определить не удалось: отчётность не прочитана: нет годовой отчётности 10-K (в списке подач адаптера нет годовой формы 10-K с filing_date <= 2026-12-07 (формы в списке: 10-Q) -- эмитент без годового 10-K (20-F/40-F, IFRS или ещё нет первого 10-K); адаптер читает только 10-K): валюту и данные по правилам закона не прочитать"
+ },
+ "input_hash": "cf9b45ef69623e9b408fd42479b5762ff9f16bc9b188d5534bfaf07169ec5e43",
+ "inputs": {
+  "price": {
+   "accn": [],
+   "period": "2026-12-04",
+   "source": "Tiingo",
+   "unit": "USD",
+   "value": 105.36
+  }
+ },
+ "intrinsic_value": null,
+ "law": {
+  "file": "mailbox/DECISION_2026-12-07_VALUATION_RULES_v3.md",
+  "sha256": "f9f11c5f34fd77e5ce67c76add7b762f5b169e29795fde3267df44b32abfb9b6"
+ },
+ "levels": null,
+ "notes": [],
+ "permanent_line": "Модель не проверена на истории. Ответ верен только при выполнении её допущений",
+ "portfolio_state": null,
+ "refusals": [
+  {
+   "reason": "нет годовой отчётности 10-K (в списке подач адаптера нет годовой формы 10-K с filing_date <= 2026-12-07 (формы в списке: 10-Q) -- эмитент без годового 10-K (20-F/40-F, IFRS или ещё нет первого 10-K); адаптер читает только 10-K): валюту и данные по правилам закона не прочитать",
+   "refused": "OUT_OF_SCOPE_FORM"
+  }
+ ],
+ "status": "NOT_COMPUTED",
+ "steps": {},
+ "thresholds": null,
+ "ticker": "CBRS"
+}
