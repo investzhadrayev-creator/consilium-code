@@ -1,0 +1,36 @@
+name: investor-inbox
+
+# Приём запросов инвестора из Telegram обычными словами.
+# Основание: mailbox/DECISION_2026-12-06_PRODUCT_REQUIREMENTS.md, §2.2–2.4, §5.
+#
+# Раз в ~10 минут читает новые сообщения бота инвестора и запускает tools/investor_inbox.py --once:
+# «список компаний», «покажи отчёт по NVDA», «что случилось с AMZN», «обнови отчёт по ORCL», «добавь X».
+# Сам ИИ не вызывает и в репозиторий ничего не пишет. Отчёты готовит workflow «analyst» (его запускает
+# скрипт через gh — для этого нужно право actions: write). Не больше 3 запусков отчётов за один проход.
+# Сбои идут в технический канал; инвестору — только простые ответы.
+
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'   # каждые 10 минут со сдвигом на 3 минуты (GitHub может задерживать запуски)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency: { group: investor-inbox, cancel-in-progress: false }
+
+jobs:
+  inbox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Прочитать запросы инвестора и ответить
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_INVESTOR_BOT_TOKEN: ${{ secrets.TELEGRAM_INVESTOR_BOT_TOKEN }}
+          TELEGRAM_INVESTOR_CHAT_ID: ${{ secrets.TELEGRAM_INVESTOR_CHAT_ID }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 tools/investor_inbox.py --once
