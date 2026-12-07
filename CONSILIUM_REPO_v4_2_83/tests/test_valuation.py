@@ -100,6 +100,10 @@ def ref_iv(base_ps, g, mult, dil, dps0, dg):
     return pv
 
 
+def cents_of(x):
+    return float(round(__import__("decimal").Decimal(repr(x)), 2))
+
+
 def run(**over):
     return V.compute(base(**over))
 
@@ -125,9 +129,10 @@ class TestEarningsAndCashCheck(unittest.TestCase):
         self.assertIn("$1000,00", txt)
 
     def test_negative_cash_flow_is_refusal(self):
-        R = run(fcf=F(-50.0, unit="USD"))
-        self.assertTrue(refused(R, "CASH_NOT_CONFIRMED"))
-        self.assertIsNone(R["intrinsic_value"])
+        for v in (-50.0, -5000.0):      # и малый по модулю, и больший половины прибыли: знак важнее величины
+            R = run(fcf=F(v, unit="USD"))
+            self.assertTrue(refused(R, "CASH_NOT_CONFIRMED"), v)
+            self.assertIsNone(R["intrinsic_value"])
 
     def test_unread_cash_flow_is_its_own_refusal_not_a_failed_check(self):
         R = run(fcf=V.refusal("MISSING_INPUT", "нет OCF"))
@@ -371,6 +376,18 @@ class TestAnswerAndPrices(unittest.TestCase):
         self.assertEqual(R["intrinsic_value"], round(R["intrinsic_value"], 2))
         self.assertEqual(R["buy_prices"], V.ladder(R["intrinsic_value"]))
 
+    def test_an_unrounded_valuation_from_the_engine_is_rounded_to_a_cent_by_the_code(self):
+        real = V.dos.load_ivc()
+
+        def unrounded(inp):
+            r = real(inp)
+            r["intrinsic_value"] = r["intrinsic_value"] + 0.004      # доли цента: самопроверка допускает 0,02
+            return r
+        R = V.compute(base(), ivc=unrounded)
+        self.assertEqual(R["status"], "OK", R["refusals"])
+        self.assertEqual(R["intrinsic_value"], cents_of(R["steps"]["intrinsic_value_unrounded"]))
+        self.assertNotEqual(R["steps"]["intrinsic_value_unrounded"], R["intrinsic_value"])
+
     def test_levels_plus_20_and_plus_40_percent(self):
         lv = V.levels(100.0)
         self.assertEqual(lv["expensive"], 120.0)
@@ -469,6 +486,7 @@ class TestDataAge(unittest.TestCase):
 
     def test_300_days_is_not_stale_301_is(self):
         self.assertIsNone(V.age_block("2025-01-01", "2025-10-28", None)["stale_line"])     # 300 дней
+        self.assertIs(V.age_block("2025-01-01", "2025-10-28", None)["stale"], False)
         self.assertEqual(V.age_block("2025-01-01", "2025-10-28", None)["days"], 300)
         B = V.age_block("2025-01-01", "2025-10-29", None)                                  # 301 день
         self.assertEqual(B["days"], 301)
@@ -509,7 +527,12 @@ class TestPeTable(unittest.TestCase):
 
     def test_a_table_that_differs_from_the_points_is_blocked(self):
         R = run()
+        R["pe_table"] = copy.deepcopy(R["pe_table"])        # не тот же объект, что точки расчёта
         R["pe_table"]["points"][0]["pe"] += 1.0
+        self.assertFalse(V.can_publish(R)[0])
+        R = run()
+        R["pe_table"] = copy.deepcopy(R["pe_table"])
+        R["pe_table"]["points"].pop()
         self.assertFalse(V.can_publish(R)[0])
         R = run()
         del R["pe_table"]
