@@ -368,6 +368,64 @@ class TestSharesLastYearAndOperatingIncome(unittest.TestCase):
         self.assertIn("разовые статьи", V.render_text(R).split("\n")[1])
 
 
+class TestFiscalYearAndNewerAnnual(unittest.TestCase):
+    """аудит 3, пп. 1-2: прибыль на акцию и чистая прибыль -- за один ФГ; вышедший позже годовой отчёт -- отказ."""
+
+    def test_eps_and_net_income_of_different_fiscal_years_are_a_named_refusal(self):
+        # адаптер сам отбивает часть расхождений (STALE_SERIES); пин -- на собственную проверку gather для рядов,
+        # которые адаптер пропустил: подменяем конец ряда чистой прибыли уже ПОСЛЕ чтения карточки.
+        real = V.fc.sec_fields
+
+        def shifted(out, facts, ef, as_of):
+            F_, raw = real(out, facts, ef, as_of)
+            raw["ni"][-1]["end"] = "2024-12-31"
+            return F_, raw
+        with mock.patch.object(V.fc, "sec_fields", shifted):
+            I = gather("UBER")
+        self.assertEqual(I["eps"]["refused"], "FY_MISMATCH")
+        R = V.compute(I)
+        assert_nothing_published(self, R)
+        self.assertIn("EARNINGS_UNREAD", codes(R))
+        want = "прибыль не прочитана: финансовый год прибыли на акцию (%s) и чистой прибыли (2024-12-31) не совпадают" % I["fy_end"]
+        self.assertIn(want, V.render_text(R))
+
+    def test_matching_fiscal_years_are_not_refused(self):
+        I, R = gathered("UBER")
+        self.assertTrue(V.ok_fact(I["eps"]))
+        self.assertEqual(R["status"], "OK")
+
+    def gather_with(self, extra):
+        sec, rows, ex = load("UBER")
+        return V.gather("UBER", AS_OF, ReplayWithListing(sec, extra), rows, ex)
+
+    def test_a_newer_10k_filed_before_the_calculation_day_is_a_named_refusal_with_number_and_date(self):
+        I = self.gather_with([("0000000000-26-999999", "10-K", "2026-11-20")])
+        self.assertEqual(I["eps"]["refused"], "NEWER_ANNUAL")
+        R = V.compute(I)
+        assert_nothing_published(self, R)
+        self.assertIn("прибыль не прочитана: вышел более новый годовой отчёт (0000000000-26-999999, подан 2026-11-20), в данных его ещё нет",
+                      V.render_text(R))
+
+    def test_the_latest_of_several_newer_annual_reports_is_named(self):
+        I = self.gather_with([("k-a", "10-K", "2026-06-01"), ("k-b", "10-K", "2026-11-20")])
+        self.assertIn("k-b", I["eps"]["reason"])
+
+    def test_amendments_the_same_day_and_future_filings_are_not_a_newer_annual_report(self):
+        sec, _, _ = load("UBER")
+        filed = sec["out"]["net_income_audit"][-1]["filed"]
+        for extra in ([("a", "10-K/A", "2026-11-20")], [("b", "10-K", filed)], [("c", "10-K", "2026-12-07")], [("d", "10-K", "2025-02-01")]):
+            I = self.gather_with(extra)
+            self.assertTrue(V.ok_fact(I["eps"]), extra)
+            self.assertEqual(V.compute(I)["status"], "OK", extra)
+
+    def test_without_a_listing_the_calculation_goes_on_and_quarterlies_are_named_unknown(self):
+        I = gather("UBER")
+        self.assertTrue(V.ok_fact(I["eps"]))
+        R = V.compute(I)
+        self.assertEqual(R["status"], "OK")
+        self.assertIn("число квартальных отчётов после годового определить не удалось", V.render_text(R).lower())
+
+
 class TestLawFileThroughGather(unittest.TestCase):
     def test_without_the_law_file_gather_does_not_crash_and_compute_refuses_by_name(self):
         import tempfile as _t

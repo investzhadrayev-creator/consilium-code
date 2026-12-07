@@ -830,6 +830,50 @@ class TestGuard(unittest.TestCase):
             V.ROOT = old
 
 
+class TestAudit3(unittest.TestCase):
+    """аудит 3: сборка thresholds (п. 1.14) и конец ФГ позже дня расчёта (п. 2.1)."""
+
+    def test_thresholds_are_the_third_buy_price_the_valuation_and_the_two_levels_by_independent_arithmetic(self):
+        R = run()
+        iv = R["intrinsic_value"]
+        self.assertEqual(R["thresholds"], {"buy": cents_of(iv / 1.3), "valuation": iv,
+                                           "expensive": cents_of(iv * 1.2), "very_expensive": cents_of(iv * 1.4)})
+        self.assertLess(R["thresholds"]["buy"], iv)
+        self.assertLess(R["thresholds"]["expensive"], R["thresholds"]["very_expensive"])
+
+    def test_the_guard_blocks_thresholds_that_disagree_with_prices_levels_and_valuation(self):
+        for key, val in (("buy", 1.0), ("valuation", 1.0), ("expensive", 1.0), ("very_expensive", 1.0)):
+            R = run()
+            R["thresholds"][key] = val
+            ok, why = V.can_publish(R)
+            self.assertFalse(ok, key)
+            self.assertIn("ответ, цены или уровни не сходятся с оценкой", why, key)
+        R = run()
+        R["thresholds"]["expensive"], R["thresholds"]["very_expensive"] = R["thresholds"]["very_expensive"], R["thresholds"]["expensive"]
+        self.assertFalse(V.can_publish(R)[0])
+
+    def test_fiscal_year_end_after_the_calculation_day_is_a_named_line_not_a_negative_age(self):
+        B = V.age_block("2026-12-05", "2026-12-04", None)
+        self.assertIsNone(B["days"])
+        self.assertEqual(B["unreadable_line"], "возраст данных определить не удалось: конец финансового года позже дня расчёта")
+        self.assertEqual(V.age_block("2026-12-04", "2026-12-04", None)["days"], 0)      # в день расчёта -- ещё не будущее
+
+    def test_the_answer_with_such_a_date_is_not_published_and_the_reason_is_named(self):
+        R = run(fy_end="2026-12-05")
+        self.assertEqual(R["status"], "NOT_COMPUTED")
+        self.assertIsNone(R["intrinsic_value"])
+        self.assertIn("конец финансового года позже дня расчёта", " ".join(x["reason"] for x in R["refusals"]))
+        self.assertIn("Возраст данных определить не удалось: конец финансового года позже дня расчёта", V.render_text(R))
+        self.assertEqual(run(fy_end="2026-12-04")["status"], "OK")
+
+    def test_the_guard_blocks_a_forged_output_with_a_negative_age(self):
+        R = run()
+        R["data_age"].update(fy_end="2026-12-10", days=-6, stale=False)
+        ok, why = V.can_publish(R)
+        self.assertFalse(ok)
+        self.assertIn("возраст данных: конец финансового года позже дня расчёта", why)
+
+
 class TestHumanBlock(unittest.TestCase):
     def good_text(self):
         return V.render_text(run(dps0=F(1.0), dps_g3=F(0.05), dps_g5=F(0.05)))

@@ -44,6 +44,7 @@ PE_CAP = 15                        # п. 1.5
 SHARES_MAX = 0.20                  # п. 1.6
 LADDER = (Fraction(11, 10), Fraction(12, 10), Fraction(13, 10))   # п. 1.9: оценка / 1,1; 1,2; 1,3
 LADDER_KEYS = ("1.1", "1.2", "1.3")
+FY_AFTER_ASOF = "конец финансового года позже дня расчёта"
 ACTIVE_STEP = Fraction(13, 10)     # п. 1.9: действует деление на 1,3
 EXPENSIVE = Fraction(12, 10)       # п. 1.11: +20 %
 VERY_EXPENSIVE = Fraction(14, 10)  # п. 1.11: +40 %
@@ -308,6 +309,10 @@ def age_block(fy_end, as_of, quarterlies, why=None):
         reason = why or ("конец финансового года не определён" if not fy_end else "конец финансового года %r не читается как дата" % (fy_end,))
         return {"fy_end": fy_end, "days": None, "stale": None, "stale_line": None, "quarterlies": None,
                 "quarterly_line": QUARTERS_UNKNOWN, "unreadable": True, "unreadable_line": "%s: %s" % (AGE_UNKNOWN, reason)}
+    if days < 0:       # конец ФГ позже дня расчёта: данные из будущего, возраст не определён (аудит 3, п. 4)
+        return {"fy_end": fy_end, "days": None, "stale": None, "stale_line": None, "quarterlies": None,
+                "quarterly_line": QUARTERS_UNKNOWN, "unreadable": True,
+                "unreadable_line": "%s: %s" % (AGE_UNKNOWN, FY_AFTER_ASOF)}
     B = {"fy_end": fy_end, "days": days, "stale": days > STALE_DAYS, "stale_line": STALE_LINE if days > STALE_DAYS else None}
     if isinstance(quarterlies, dict) and isinstance(quarterlies.get("count"), int) and not isinstance(quarterlies.get("count"), bool):
         B["quarterlies"] = quarterlies["count"]
@@ -591,7 +596,9 @@ def can_publish(R):
     elif not why:
         p = (inp.get("price") or {}).get("value")
         if (R.get("answer") != decide(p, iv) or R.get("buy_prices") != ladder(iv) or R.get("levels") != levels(iv)
-                or R.get("portfolio_state") != portfolio_state(p, iv) or iv != cents(iv)):
+                or R.get("portfolio_state") != portfolio_state(p, iv) or iv != cents(iv)
+                or R.get("thresholds") != {"buy": ladder(iv)[LADDER_KEYS[2]], "valuation": iv,
+                                           "expensive": levels(iv)["expensive"], "very_expensive": levels(iv)["very_expensive"]}):
             why.append("ответ, цены или уровни не сходятся с оценкой")
     return (not why), why
 
@@ -608,6 +615,10 @@ def _section2_problems(R):
         if not (num(ni) and num(fcf) and ni > 0 and Fraction(repr(float(fcf))) >= Fraction(repr(float(ni))) * CASH_RATIO):
             why.append("денежная проверка (п. 1.3) в выходе не пройдена или не читается")
     A = R.get("data_age")
+    if isinstance(A, dict) and (A.get("unreadable_line") or "").endswith(FY_AFTER_ASOF):
+        why.append("возраст данных: " + FY_AFTER_ASOF)
+    elif isinstance(A, dict) and isinstance(A.get("days"), int) and A["days"] < 0:
+        why.append("возраст данных: " + FY_AFTER_ASOF)
     if not isinstance(A, dict) or not A.get("fy_end") or not isinstance(A.get("days"), int):
         why.append("нет возраста данных (п. 2.1)")
     else:
@@ -912,6 +923,11 @@ def gather(ticker, as_of, src, rows, exchange):
     I["ni"], I["fcf"] = _cash_facts(raw, F, fy, extra)
     I["op_income"] = _op_income(out, fy)
     I["quarterlies"] = _quarterlies(src, cik, ni, (ni[-1].get("filed") if ni else None), as_of)
+    if fc.is_ok(I["eps"]) and fy and ni and ni[-1].get("end") != fy:    # п. 1.2: один и тот же ФГ у прибыли на акцию и чистой прибыли
+        I["eps"] = refusal("FY_MISMATCH", "финансовый год прибыли на акцию (%s) и чистой прибыли (%s) не совпадают" % (fy, ni[-1].get("end")))
+    newer = (I["quarterlies"] or {}).get("newer_annual") if isinstance(I["quarterlies"], dict) else None
+    if fc.is_ok(I["eps"]) and newer:        # п. 1.2: отправная точка -- ПОСЛЕДНИЙ ФГ
+        I["eps"] = refusal("NEWER_ANNUAL", "вышел более новый годовой отчёт (%s, подан %s), в данных его ещё нет" % (newer["accn"], newer["filed"]))
     for k in ("rev_cagr_3y", "rev_cagr_5y"):
         f = F[k]
         I[k] = fact(f["value"], "SEC (адаптер К2, карточка)", f["basis"], f.get("prov"), unit="ratio") if fc.is_ok(f) else f
@@ -998,7 +1014,9 @@ def _quarterlies(src, cik, ni, filed, as_of):
     if not any(x.get("accession") == accn and x.get("form") == "10-K" for x in lst):
         return refusal("QUARTERS_UNKNOWN", "годового отчёта %s нет в списке документов SEC: список неполон" % accn)
     qs = sorted((x for x in lst if x.get("form") == "10-Q" and filed < str(x.get("filing_date")) <= as_of), key=lambda x: x["filing_date"])
-    return {"count": len(qs), "accn": [x["accession"] for x in qs], "source": "SEC, список документов", "period": "после %s до %s" % (filed, as_of)}
+    newer = sorted((x for x in lst if x.get("form") == "10-K" and filed < str(x.get("filing_date")) <= as_of), key=lambda x: str(x["filing_date"]))
+    return {"count": len(qs), "accn": [x["accession"] for x in qs], "source": "SEC, список документов", "period": "после %s до %s" % (filed, as_of),
+            "newer_annual": {"accn": newer[-1]["accession"], "filed": str(newer[-1]["filing_date"])} if newer else None}
 
 
 def per_share_adjust(rows, events):
