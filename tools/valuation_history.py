@@ -22,12 +22,14 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
 import time
 import traceback
 import urllib.request
+from decimal import Decimal, localcontext
 from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -238,18 +240,32 @@ def check_tree_clean(git_fn, out_dir=None):
         raise NamedRefusal("PIN_TREE_DIRTY", "в рабочем дереве есть неучтённые изменения вне mailbox/, journal/, Reports/ и папки вывода: %s" % bad[:3])
 
 
-def check_lock(root=ROOT, git_fn=None, pin_path=None, out_dir=None):
+HASH_RE = re.compile(r"[0-9a-f]{40}")
+
+
+def read_pin_from_commit(git_fn):
+    """Файл закрепления читается ТОЛЬКО из текущего коммита (git show HEAD:<путь>), не с диска; незакоммиченная правка файла -- отказ."""
+    rc, st = git_fn(["status", "--porcelain", "--untracked-files=all", "--no-renames", "--", PIN_FILE])
+    if rc != 0:
+        raise NamedRefusal("PIN_TREE_DIRTY", "git status не выполнился: чистоту файла закрепления установить нельзя")
+    if st:
+        raise NamedRefusal("PIN_TREE_DIRTY", "файл закрепления %s изменён и не закоммичен: замок читает его только из коммита" % PIN_FILE)
+    rc, text = git_fn(["show", "HEAD:" + PIN_FILE])
+    if rc != 0 or not text:
+        raise NamedRefusal("PIN_MISSING", "нет файла закрепления %s в текущем коммите: считать нельзя (пп. 3.1-3.2 порядка)" % PIN_FILE)
+    return parse_pin(text)
+
+
+def check_lock(root=ROOT, git_fn=None, out_dir=None):
     """Отказывается (NamedRefusal), если закрепление не выполнено. Возвращает (pin, таблица компаний)."""
     git_fn = git_fn or git_runner(root)
-    path = pin_path or os.path.join(root, PIN_FILE)
-    if not os.path.isfile(path):
-        raise NamedRefusal("PIN_MISSING", "нет файла закрепления %s: считать нельзя (пп. 3.1-3.2 порядка)" % PIN_FILE)
-    with open(path, encoding="utf-8") as fh:
-        pin = parse_pin(fh.read())
+    pin = read_pin_from_commit(git_fn)
     exp = pin_content_expected(git_fn)
     rec = pin.get("commit")
+    if not (isinstance(rec, str) and HASH_RE.fullmatch(rec)):
+        raise NamedRefusal("PIN_COMMIT_INVALID", "хеш коммита в файле закрепления не 40 шестнадцатеричных знаков: %r" % (rec,))
     if rec != exp["commit"]:
-        rc, _ = git_fn(["merge-base", "--is-ancestor", str(rec), exp["commit"]]) if rec else (1, "")
+        rc, _ = git_fn(["merge-base", "--is-ancestor", rec, exp["commit"]])
         if rc != 0:
             raise NamedRefusal("PIN_COMMIT_MISMATCH", "коммит %s не совпадает с записанным в закреплении (%s) и не является его потомком" % (exp["commit"], rec))
         rc, names = git_fn(["diff", "--name-only", "--no-renames", rec, exp["commit"]])
@@ -317,16 +333,35 @@ def count_undated(facts, subs):
     return {"facts": n_f, "subs": n_s}
 
 
+SUBS_ARRAYS = ("form", "filingDate", "accessionNumber", "reportDate")
+
+
+def submissions_shape_problem(subs):
+    """Массивы списка подач (форма, дата подачи, номер, дата отчёта и любые другие списки) должны быть одной длины: иначе строка i относится к разным документам.
+    -> причина | None. Усечения по самому короткому нет."""
+    if not isinstance(subs, dict) or "filings" not in subs:
+        return None
+    rec = (subs.get("filings") or {}).get("recent") or {}
+    lens = {k: len(rec.get(k) or []) for k in SUBS_ARRAYS}
+    lens.update({k: len(v) for k, v in rec.items() if isinstance(v, list)})
+    if len(set(lens.values())) > 1:
+        return "массивы списка подач SEC разной длины (%s): соответствие строк документам неизвестно" % ", ".join("%s=%d" % kv for kv in sorted(lens.items()))
+    return None
+
+
 def filter_submissions(subs, D):
-    """Список подач без документов, поданных в день D или позже."""
+    """Список подач без документов, поданных в день D или позже. Массивы разной длины -- именованный отказ, не усечение."""
     if not isinstance(subs, dict) or "filings" not in subs:
         return subs
+    bad = submissions_shape_problem(subs)
+    if bad:
+        raise NamedRefusal("SUBMISSIONS_ARRAYS_MISMATCH", bad)
     out = copy.deepcopy(subs)
     rec = (out.get("filings") or {}).get("recent") or {}
     dates = rec.get("filingDate") or []
     keep = [i for i, d in enumerate(dates) if d and d < D]
     for k, v in list(rec.items()):
-        if isinstance(v, list) and len(v) == len(dates):
+        if isinstance(v, list):
             rec[k] = [v[i] for i in keep]
     return out
 
@@ -392,6 +427,66 @@ def total_return(book, D, E):
     if a0 <= 0:
         return None, "adjClose на день D не положителен"
     return a1 / a0 - 1, None
+
+
+def exact_ratio(book, D, E):
+    """adjClose(E) / adjClose(D) как Fraction от исходных цен (десятичная запись числа из ответа), без округления. Нет цены -- None."""
+    a0, a1 = (book.get(D) or {}).get("adj"), (book.get(E) or {}).get("adj")
+    if a0 is None or a1 is None or a0 <= 0:
+        return None
+    return _frac(a1) / _frac(a0)
+
+
+def _iroot(x, k):
+    """Целая часть корня k-й степени из неотрицательного целого x."""
+    if x < 2:
+        return x
+    r = 1 << ((x.bit_length() + k - 1) // k)
+    while True:
+        y = ((k - 1) * r + x // r ** (k - 1)) // k
+        if y >= r:
+            return r
+        r = y
+
+
+def _exact_power(q, e):
+    """q ** e (e -- положительная Fraction) как Fraction, если результат рационален; иначе None."""
+    p, k = e.numerator, e.denominator
+    num, den = q.numerator ** p, q.denominator ** p
+    rn, rd = _iroot(num, k), _iroot(den, k)
+    if rn ** k == num and rd ** k == den:
+        return Fraction(rn, rd)
+    return None
+
+
+def _dec(q):
+    return Decimal(q.numerator) / Decimal(q.denominator)
+
+
+def sign_of_annual_diff(ratio_a, ratio_b, n_days, c=Fraction(0)):
+    """Знак величины ratio_a^(365/N) - ratio_b^(365/N) - c (то есть G бумаги минус G VOO минус c) без округления до float: разница считается в десятичной
+    арифметике с запасом (100 знаков), решение принимается только когда |величина| больше 1e-80. Равенство -- только если оно точное (одинаковые
+    отношения при c = 0). Иначе -- именованный отказ, не угадывание."""
+    if c == 0 and ratio_a == ratio_b:
+        return 0
+    if ratio_a < 0 or ratio_b <= 0:
+        raise NamedRefusal("COMPARISON_UNDECIDABLE", "отношение цен не положительно: сравнение годовых доходностей невозможно")
+    e = Fraction(DAYS_IN_YEAR, n_days)                  # несократимая дробь p/q; если обе степени рациональны, сравнение точное в Fraction
+    xa, xb = _exact_power(ratio_a, e), _exact_power(ratio_b, e)
+    if xa is not None and xb is not None:
+        d = xa - xb - c
+        return (d > 0) - (d < 0)
+    with localcontext() as ctx:
+        ctx.prec = 100
+        e = Decimal(DAYS_IN_YEAR) / Decimal(n_days)
+        x = (_dec(ratio_a) ** e) if ratio_a else Decimal(0)
+        diff = x - _dec(ratio_b) ** e - _dec(c)
+        eps = Decimal(10) ** -80
+        if diff > eps:
+            return 1
+        if diff < -eps:
+            return -1
+    raise NamedRefusal("COMPARISON_UNDECIDABLE", "разница годовых доходностей неотличима от порога в пределах 1e-80: решить без догадки нельзя")
 
 
 def annualize(r, n_days):
@@ -532,11 +627,15 @@ def attach_returns(rows, books, D, E, benchmark):
     if rv is None:
         raise NamedRefusal("BENCHMARK_MISSING", "у %s нет adjClose на день D или E (%s): сравнивать не с чем" % (BENCH, why))
     gv = annualize(rv, n)
+    ratio_v = exact_ratio(books.get(BENCH) or {}, D, E)
     for r in rows:
         ret, why = total_return(books.get(r["ticker"]) or {}, D, E)
         r["R"], r["return_undefined_reason"] = ret, why
         r["G"] = annualize(ret, n)
-        r["diff_pp"] = None if r["G"] is None else (r["G"] - gv) * 100
+        r["diff_pp"] = None if r["G"] is None else (r["G"] - gv) * 100          # для показа; решения -- ниже, точно (п. 5 доработки)
+        ratio = exact_ratio(books.get(r["ticker"]) or {}, D, E)
+        r["beat"] = None if ratio is None else sign_of_annual_diff(ratio, ratio_v, n) > 0
+        r["fail5"] = None if ratio is None else sign_of_annual_diff(ratio, ratio_v, n, FAIL_DIFF_PP / 100) < 0
     return {"R": rv, "G": gv, "days": n}
 
 
@@ -547,12 +646,26 @@ def outperformed(diff_pp):
     return diff_pp > 0
 
 
+def beat(row):
+    """Бумага обогнала VOO (строго): точное решение из attach_returns; у строки без него (искусственные данные) -- точное сравнение записанного числа."""
+    if row.get("beat") is not None:
+        return row["beat"]
+    return _frac(row["diff_pp"]) > 0
+
+
+def worse_than_fail_line(row):
+    """Разница строго меньше -5,00 п.п. в год (п. 6.3): точное решение из attach_returns, иначе точное сравнение записанного числа."""
+    if row.get("fail5") is not None:
+        return row["fail5"]
+    return _frac(row["diff_pp"]) < FAIL_DIFF_PP
+
+
 def group_stats(items, n_days, g_voo):
     """пп. 5.2, 5.4: по набору бумаг. Медиана и набор «поровну» -- только если бумаг с определённой доходностью не меньше 3."""
     defined = [x for x in items if x.get("diff_pp") is not None]
     out = {"count": len(items), "defined": len(defined), "tickers": [x["ticker"] for x in items],
-           "outperformed": sum(1 for x in defined if outperformed(x["diff_pp"])),
-           "lagged": sum(1 for x in defined if not outperformed(x["diff_pp"])), "median_diff_pp": None, "set_R": None, "set_G": None,
+           "outperformed": sum(1 for x in defined if beat(x)),
+           "lagged": sum(1 for x in defined if not beat(x)), "median_diff_pp": None, "set_R": None, "set_G": None,
            "set_diff_pp": None, "stats_printed": False}
     if len(defined) >= MIN_PAPERS:
         out["median_diff_pp"] = statistics.median(x["diff_pp"] for x in defined)
@@ -575,7 +688,7 @@ def date_summary(rows, n_days, g_voo):
     for g in ANSWER_GROUPS:
         s["strict"][g] = group_stats([r for r in srows if r["strict_answer"] == g], n_days, g_voo)
     s["strict"]["BUY+WAIT"] = group_stats([r for r in srows if r["strict_answer"] in (G_BUY, G_WAIT)], n_days, g_voo)
-    missed = [r for r in rows if r["group"] == G_DONT and r.get("diff_pp") is not None and outperformed(r["diff_pp"])]
+    missed = [r for r in rows if r["group"] == G_DONT and r.get("diff_pp") is not None and beat(r)]
     s["missed"] = {"count": len(missed), "top3": [{"ticker": r["ticker"], "diff_pp": r["diff_pp"]} for r in
                                                    sorted(missed, key=lambda r: -r["diff_pp"])[:3]]}
     ms, ss = s["main"]["BUY+WAIT"], s["strict"]["BUY+WAIT"]
@@ -589,7 +702,7 @@ def date_state(rows):
     """п. 6.3 (порядок условий важен). n -- «покупать» и «ждать»; k -- у кого разница строго меньше -5,00 п.п. в год."""
     sel = [r for r in rows if r["group"] in (G_BUY, G_WAIT)]
     n = len(sel)
-    k = sum(1 for r in sel if r.get("diff_pp") is not None and r["diff_pp"] < FAIL_DIFF_PP)
+    k = sum(1 for r in sel if r.get("diff_pp") is not None and worse_than_fail_line(r))
     undefined = sum(1 for r in sel if r.get("diff_pp") is None)
     if n >= MIN_PAPERS and 2 * k > n:
         st = ST_FAIL
@@ -845,6 +958,10 @@ def load_company(src, cik, tiingo):
     for p in ((main or {}).get("filings") or {}).get("files") or []:
         pages.append(get("sec_subs_page", p.get("name")))
     out["subs"] = merge_submission_pages(main, [p for p in pages if p is not None]) if main is not None else None
+    bad = submissions_shape_problem(out["subs"])
+    if bad:                                       # отказ по компании: список подач не используется, причина попадает в строки и в «Отклонения»
+        out["errors"].append("sec_subs_%s: %s" % (cik, bad))
+        out["subs"] = None
     prices = get("tiingo_prices", tiingo) if tiingo else None
     out["book"] = parse_prices(prices) if prices is not None else None
     meta = get("tiingo_meta", tiingo) if tiingo else None
@@ -854,14 +971,18 @@ def load_company(src, cik, tiingo):
 
 # ----------------------------------------------------------------------------- запуск
 
-def run_check(src, companies, tickers=TICKERS):
-    """Полный прогон: -> результат (JSON-вид), inputs {имя: I}, список выгрузок. companies: {тикер: {cik, tiingo, share_class}}."""
-    data, fetched = {}, []
+def run_check(src, companies, tickers=TICKERS, out=None, extra_fetched=()):
+    """Полный прогон: -> результат (JSON-вид), список выгрузок. companies: {тикер: {cik, tiingo, share_class}}.
+    Сначала сохранить, потом считать (п. 3.6): если задана папка out, сырые ответы, время выгрузки и контрольные суммы пишутся на диск СРАЗУ после выгрузки,
+    до assemble; любой сбой расчёта выгруженного не теряет."""
+    data, fetched = {}, list(extra_fetched)
     for t in tickers:
         data[t] = load_company(src, companies[t]["cik"], companies[t]["tiingo"])
         fetched += data[t]["fetched"]
     voo = load_company(src, None, BENCH)
     fetched += voo["fetched"]
+    if out:
+        write_raw(out, fetched)
     books = {t: data[t]["book"] or {} for t in tickers}
     books[BENCH] = voo["book"] or {}
     return assemble(data, books, voo["errors"], tickers), fetched
@@ -885,7 +1006,13 @@ def assemble(data, books, bench_errors=(), tickers=TICKERS):
         rec, att = panel_for(t, d["facts"], d["subs"], d["book"], d["exchange"], d["errors"])
         panel.append(rec)
         attempts.append(att)
-        outcomes[t] = outcome_for(t, d["facts"], rec["margin_median"])
+        try:
+            outcomes[t] = outcome_for(t, d["facts"], rec["margin_median"])
+        except Exception as e:                    # ошибка кода в исходе одной компании: именованная ошибка этой строки, остальные считаются
+            err = "%s: %s" % (type(e).__name__, e)
+            attempts.append({"ticker": t, "date": OUTCOME_TO, "kind": "outcome", "ok": False, "error": err, "trace": traceback.format_exc()[-1500:]})
+            why = "не определено: %s" % CALC_ERROR_REASON
+            outcomes[t] = {"ticker": t, "periods": 0, "profit": why, "no_op_loss": why, "margin_kept": why, "margin_diff_pp": None, "calc_error": True}
     states = [dates[D]["state"]["state"] for D in (D1, D2)]
     deviations = []
     for t in tickers:
@@ -1044,15 +1171,23 @@ INTERPRETATIONS = (
 
 # ----------------------------------------------------------------------------- вывод на диск и командная строка
 
-def write_run(out, res, fetched, meta, probe=False):
+def write_raw(out, fetched):
+    """Сырые ответы и опись выгрузок (время, контрольные суммы) -> папка запуска. -> список записей описи."""
     os.makedirs(os.path.join(out, "raw"), exist_ok=True)
-    os.makedirs(os.path.join(out, "inputs"), exist_ok=True)
     files = []
     for f in fetched:
         if f.raw is not None:
             with open(os.path.join(out, "raw", f.name + ".json"), "wb") as fh:
                 fh.write(f.raw)
         files.append({"name": f.name, "url": f.url, "fetched_at": f.fetched_at, "sha256": f.sha256, "error": f.error, "bytes": len(f.raw) if f.raw else 0})
+    with open(os.path.join(out, "fetch_manifest.json"), "w", encoding="utf-8") as fh:
+        json.dump({"fetched": files, "saved_before_calculation": True}, fh, ensure_ascii=False, indent=1)
+    return files
+
+
+def write_run(out, res, fetched, meta, probe=False):
+    os.makedirs(os.path.join(out, "inputs"), exist_ok=True)
+    files = write_raw(out, fetched)
     for k, I in res["_inputs"].items():
         with open(os.path.join(out, "inputs", k + ".json"), "w", encoding="utf-8") as fh:
             json.dump(VAL._canon(I), fh, ensure_ascii=False, indent=1)
@@ -1117,8 +1252,7 @@ def selftest(src, tickers, out, root=ROOT):
     if missing:
         raise NamedRefusal("SELFTEST_NO_CIK", "в списке тикеров SEC нет: %s" % ", ".join(missing))
     companies = {t: {"cik": str(cik[t]), "tiingo": t, "share_class": ""} for t in ts}
-    res, fetched = run_check(src, companies, ts)
-    fetched = [f] + fetched
+    res, fetched = run_check(src, companies, ts, out=out, extra_fetched=[f])
     meta = {"commit": None, "pin_sha256": None, "table_sha256": G.table_info()["sha256"], "table_version": G.TABLE_VERSION,
             "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "python": sys.version.split()[0], "dependencies": [],
             "probe": True, "tickers": ts}
@@ -1148,9 +1282,9 @@ def main(argv=None):
         if a.mode != "run" or not a.out or a.tickers:
             ap.error("нужно: run --out <папка> или --make-pin (--tickers -- только у selftest)")
         git_fn = git_runner(ROOT)
-        pin, companies = check_lock(ROOT, git_fn, None, a.out)
+        pin, companies = check_lock(ROOT, git_fn, a.out)
         src = LiveSource()
-        res, fetched = run_check(src, companies)
+        res, fetched = run_check(src, companies, out=a.out)
         write_run(a.out, res, fetched, run_meta(git_fn, os.path.join(ROOT, PIN_FILE)))
         print("готово: %s (вывод: %s)" % (a.out, res["overall"]))
         return 4 if res["deviations"] else 0

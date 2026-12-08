@@ -172,8 +172,17 @@ class TestBoundaryCases(unittest.TestCase):
 
 # ----------------------------------------------------------------------------- замок закрепления
 
-def fake_git(head="a" * 40, ancestor=True, changed=(), dirty="", fail_rev=False, renamed=()):
+PIN_ON_DISK = [None]           # путь файла, который «лежит в коммите» для fake_git (git show HEAD:<путь>)
+
+
+def fake_git(head="a" * 40, ancestor=True, changed=(), dirty="", fail_rev=False, renamed=(), pin_dirty=""):
     def run(args):
+        if args[0] == "show":
+            p = PIN_ON_DISK[0]
+            if not (p and os.path.isfile(p)):
+                return 128, ""
+            with open(p, encoding="utf-8") as fh:
+                return 0, fh.read().strip()
         if args[:2] == ["rev-parse", "HEAD"]:
             return (1, "") if fail_rev else (0, head)
         if args[0] == "merge-base":
@@ -184,7 +193,7 @@ def fake_git(head="a" * 40, ancestor=True, changed=(), dirty="", fail_rev=False,
                 names += [old for old, new in renamed]
             return 0, "\n".join(names)
         if args[0] == "status":
-            return 0, dirty
+            return 0, (pin_dirty if "--" in args else dirty)
         return 1, ""
     return run
 
@@ -197,6 +206,8 @@ class TestLock(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = os.path.join(self.tmp.name, "pin.md")
+        PIN_ON_DISK[0] = self.path
+        self.addCleanup(PIN_ON_DISK.__setitem__, 0, None)
 
     def pin(self, git=None, mutate=None):
         exp = H.pin_content_expected(git or fake_git())
@@ -208,12 +219,12 @@ class TestLock(unittest.TestCase):
 
     def code(self, git=None):
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, git or fake_git(), self.path)
+            H.check_lock(REPO, git or fake_git())
         return cm.exception.code
 
     def test_a_matching_pin_lets_the_run_start(self):
         self.pin()
-        pin, comp = H.check_lock(REPO, fake_git(), self.path)
+        pin, comp = H.check_lock(REPO, fake_git())
         self.assertEqual(sorted(comp), sorted(H.TICKERS))
 
     def test_no_pin_file_refuses(self):
@@ -228,7 +239,7 @@ class TestLock(unittest.TestCase):
         self.pin(mutate=lambda e: e.update(commit="b" * 40))
         self.assertEqual(self.code(fake_git(ancestor=False)), "PIN_COMMIT_MISMATCH")
         self.assertEqual(self.code(fake_git(ancestor=True, changed=["tools/valuation.py"])), "PIN_COMMIT_MISMATCH")
-        pin, _ = H.check_lock(REPO, fake_git(ancestor=True, changed=["mailbox/PIN.md", "journal/a.log", "Reports/x/y.md"]), self.path)
+        pin, _ = H.check_lock(REPO, fake_git(ancestor=True, changed=["mailbox/PIN.md", "journal/a.log", "Reports/x/y.md"]))
         self.assertEqual(pin["commit"], "b" * 40)
 
     def test_after_the_pin_a_change_anywhere_but_mailbox_journal_reports_refuses(self):
@@ -276,7 +287,7 @@ class TestLock(unittest.TestCase):
             e["companies"][3]["cik"] = ""
         self.pin(mutate=blank)
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, fake_git(), self.path)
+            H.check_lock(REPO, fake_git())
         self.assertEqual(cm.exception.code, "PIN_COMPANIES_INCOMPLETE")
         self.assertIn(H.TICKERS[3], cm.exception.reason)
         self.pin(mutate=lambda e: e.update(companies=e["companies"][:-1]))
@@ -285,7 +296,7 @@ class TestLock(unittest.TestCase):
     def test_no_git_hash_refuses_instead_of_guessing(self):
         self.pin()
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, fake_git(fail_rev=True), self.path)
+            H.check_lock(REPO, fake_git(fail_rev=True))
         self.assertEqual(cm.exception.code, "GIT_UNAVAILABLE")
 
     def test_the_real_repo_has_no_pin_so_the_command_refuses_before_any_network(self):
@@ -309,7 +320,7 @@ class TestLock(unittest.TestCase):
         with self.assertRaises(H.NamedRefusal) as cm:                 # незаполненное закрепление замок не пропускает
             with open(self.path, "w", encoding="utf-8") as fh:
                 fh.write(text)
-            H.check_lock(REPO, fake_git(), self.path)
+            H.check_lock(REPO, fake_git())
         self.assertEqual(cm.exception.code, "PIN_COMPANIES_INCOMPLETE")
 
     def test_make_pin_refuses_on_a_dirty_tree(self):
@@ -1124,7 +1135,8 @@ class TestProbeOutsideTheList(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = ProbeSource()
             res = H.selftest(src, ["ZZZA", "zzzb"], d, REPO)
-            first = open(os.path.join(d, "REPORT.md"), encoding="utf-8").read().splitlines()[0]
+            with open(os.path.join(d, "REPORT.md"), encoding="utf-8") as fh:
+                first = fh.read().splitlines()[0]
             self.assertTrue(os.path.isfile(os.path.join(d, "result.json")))
         self.assertEqual(first, "ПРОБА ФОРМАТА на компаниях вне списка — не проверка правил")
         self.assertEqual([r["ticker"] for r in res["dates"][H.D1]["rows"]], ["ZZZA", "ZZZB"])
@@ -1216,3 +1228,216 @@ class TestMissingSplitFactorIsARefusal(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ----------------------------------------------------------------------------- доработка: сначала сохранить, потом считать; исходы; массивы; замок; точные пороги
+
+def raw_files_ok(test, d, expected_min):
+    man = json.load(open(os.path.join(d, "fetch_manifest.json"), encoding="utf-8"))
+    ok = [f for f in man["fetched"] if f["sha256"]]
+    test.assertGreaterEqual(len(ok), expected_min)
+    for f in ok:
+        with open(os.path.join(d, "raw", f["name"] + ".json"), "rb") as fh:
+            test.assertEqual(H._sha(fh.read()), f["sha256"])
+    test.assertTrue(all(f["fetched_at"] for f in man["fetched"]))
+
+
+class TestSaveBeforeCalculating(unittest.TestCase):
+    def test_an_exception_in_the_calculation_leaves_the_raw_answers_on_disk(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(H, "assemble", side_effect=RuntimeError("сбой расчёта")):
+            with self.assertRaises(RuntimeError):
+                H.run_check(FakeSource(), {c["ticker"]: c for c in COMPANIES}, out=d)
+            raw_files_ok(self, d, 34 * 4)
+            self.assertFalse(os.path.exists(os.path.join(d, "result.json")))
+
+    def test_a_missing_benchmark_does_not_lose_what_was_fetched(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(H.NamedRefusal) as cm:
+                H.run_check(FakeSource(fail=["tiingo_prices_VOO"]), {c["ticker"]: c for c in COMPANIES}, out=d)
+            self.assertEqual(cm.exception.code, "BENCHMARK_MISSING")
+            raw_files_ok(self, d, 34 * 4)
+
+    def test_the_probe_also_saves_before_calculating(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(H, "assemble", side_effect=RuntimeError("x")):
+            with self.assertRaises(RuntimeError):
+                H.selftest(ProbeSource(), ["ZZZA"], d, REPO)
+            raw_files_ok(self, d, 1)
+
+
+class TestOutcomeErrorIsPerRow(unittest.TestCase):
+    def test_an_exception_in_one_outcome_is_a_named_error_of_that_row_and_the_rest_are_computed(self):
+        real = H.outcome_for
+
+        def flaky(ticker, facts, median):
+            if ticker == "MA":
+                raise ZeroDivisionError("искусственный сбой")
+            return real(ticker, facts, median)
+        with mock.patch.object(H, "outcome_for", flaky):
+            res, _ = H.run_check(FakeSource(), {c["ticker"]: c for c in COMPANIES})
+        bad = res["outcomes"]["MA"]
+        self.assertTrue(bad["calc_error"])
+        self.assertIn("ошибка расчёта", bad["profit"])
+        self.assertEqual(len(res["outcomes"]), 34)
+        self.assertEqual(res["outcomes"]["ADBE"]["periods"], 5)
+        self.assertFalse(res["outcomes"]["ADBE"].get("calc_error"))
+        self.assertEqual(res["calc_errors"], 1)
+        self.assertTrue(res["provisional"])
+        self.assertTrue(any(d.startswith("MA на") and "ZeroDivisionError" in d for d in res["deviations"]))
+
+
+class UnevenSubsSource(FakeSource):
+    def fetch(self, kind, key):
+        f = super().fetch(kind, key)
+        if kind == "sec_subs" and key == "1000":
+            d = json.loads(f.raw.decode())
+            d["filings"]["recent"]["reportDate"] = d["filings"]["recent"]["reportDate"][:-1]
+            return H.Fetched(f.name, f.url, json.dumps(d).encode())
+        return f
+
+
+class TestUnevenSubmissionArrays(unittest.TestCase):
+    def uneven(self):
+        s = hsubs()
+        s["filings"]["recent"]["reportDate"] = s["filings"]["recent"]["reportDate"][:-1]
+        return s
+
+    def test_arrays_of_different_length_refuse_by_name_and_are_not_cut_to_the_shortest(self):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.filter_submissions(self.uneven(), H.D1)
+        self.assertEqual(cm.exception.code, "SUBMISSIONS_ARRAYS_MISMATCH")
+        self.assertIn("reportDate=13", cm.exception.reason)
+        self.assertIsNone(H.submissions_shape_problem(hsubs()))
+
+    def test_a_missing_array_is_also_a_length_mismatch(self):
+        s = hsubs()
+        del s["filings"]["recent"]["accessionNumber"]
+        self.assertIsNotNone(H.submissions_shape_problem(s))
+
+    def test_a_page_with_a_missing_array_breaks_the_merged_list(self):
+        page = {"form": ["10-K"], "filingDate": ["2010-02-20"], "accessionNumber": ["OLD"]}
+        self.assertIsNotNone(H.submissions_shape_problem(H.merge_submission_pages(hsubs(), [page])))
+
+    def test_the_company_is_a_group_1_row_with_the_reason_and_a_deviation_and_the_others_are_unaffected(self):
+        res, _ = H.run_check(UnevenSubsSource(), {c["ticker"]: c for c in COMPANIES})
+        for D in (H.D1, H.D2):
+            row = res["dates"][D]["rows"][0]
+            self.assertEqual(row["ticker"], "ADBE")
+            self.assertEqual(row["group"], "NO_DATA")
+            self.assertTrue(any("разной длины" in x["reason"] for x in row["reasons"]))
+            self.assertNotEqual(res["dates"][D]["rows"][1]["group"], "NO_DATA")
+        self.assertTrue(any(d.startswith("ADBE:") and "разной длины" in d for d in res["deviations"]))
+
+
+class TestPinIsReadOnlyFromTheCommit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "pin.md")
+        PIN_ON_DISK[0] = self.path
+        self.addCleanup(PIN_ON_DISK.__setitem__, 0, None)
+
+    def write(self, **over):
+        exp = H.pin_content_expected(fake_git())
+        exp["companies"] = copy.deepcopy(COMPANIES)
+        exp.update(over)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write("```json\n%s\n```\n" % json.dumps(exp, ensure_ascii=False))
+
+    def code(self, git):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_lock(REPO, git)
+        return cm.exception.code
+
+    def test_the_pin_is_read_with_git_show_of_head_and_not_from_the_disk(self):
+        self.write()
+        seen = []
+        git = fake_git()
+        H.check_lock(REPO, lambda a: seen.append(list(a)) or git(a))
+        self.assertIn(["show", "HEAD:" + H.PIN_FILE], seen)
+        os.remove(self.path)                                       # на диске файла нет, в коммите -- нет: отказ
+        self.assertEqual(self.code(fake_git()), "PIN_MISSING")
+
+    def test_an_uncommitted_edit_of_the_pin_file_refuses_even_though_mailbox_is_an_allowed_folder(self):
+        self.write()
+        for st in (" M " + H.PIN_FILE, "?? " + H.PIN_FILE, "M  " + H.PIN_FILE):
+            self.assertEqual(self.code(fake_git(pin_dirty=st)), "PIN_TREE_DIRTY", st)
+        H.check_lock(REPO, fake_git(dirty=" M mailbox/other.md"))           # прочие правки в mailbox/ не мешают
+
+    def test_a_failing_status_of_the_pin_file_refuses(self):
+        self.write()
+        git = fake_git()
+        self.assertEqual(self.code(lambda a: (1, "") if a[0] == "status" and "--" in a else git(a)), "PIN_TREE_DIRTY")
+
+    def test_the_commit_hash_must_be_40_hex_digits_before_it_reaches_git(self):
+        for bad in ("b" * 39, "b" * 41, "B" * 40, "--upload-pack=x", "main", "", None, 7, "b" * 39 + "g", "b" * 40 + "\n"):
+            self.write(commit=bad)
+            calls = []
+            git = fake_git(ancestor=True)
+            self.assertEqual(self.code(lambda a: calls.append(list(a)) or git(a)), "PIN_COMMIT_INVALID", repr(bad))
+            self.assertFalse([c for c in calls if c[0] in ("merge-base", "diff")], repr(bad))
+        self.write(commit="a" * 40)
+        H.check_lock(REPO, fake_git())
+
+
+def nine(adj_d, adj_e):
+    return {"2022-01-01": {"adj": adj_d, "close": adj_d, "split": 1.0}, "2023-01-01": {"adj": adj_e, "close": adj_e, "split": 1.0}}
+
+
+class TestExactThresholds(unittest.TestCase):
+    """Разница годовых доходностей и пороги считаются от исходных цен без округления до float. Для N = 365 дней показатель степени равен 1,
+    и разница = (E/D бумаги - 1) - (E/D VOO - 1) -- её можно проверить рукой."""
+    D, E = "2022-01-01", "2023-01-01"
+
+    def run_one(self, asset, voo):
+        rows = [{"ticker": "AAA", "group": "BUY"}]
+        H.attach_returns(rows, {"AAA": nine(*asset), "VOO": nine(*voo)}, self.D, self.E, "VOO")
+        return rows[0]
+
+    def test_minus_5_00_exactly_is_not_a_fail_even_where_float_arithmetic_says_it_is(self):
+        r = self.run_one((100.0, 100.0), (100.0, 105.0))               # 1,00 - 1,05 = -0,05 точно
+        self.assertLess(r["diff_pp"], -5.0)                              # float: -5.000000000000004 -- тот самый обман
+        self.assertFalse(r["fail5"])
+        self.assertEqual(H.date_state([dict(r, ticker=t) for t in "ABC"])["k"], 0)
+
+    def test_a_hair_below_minus_5_00_is_a_fail(self):
+        r = self.run_one((100.0, 99.99), (100.0, 105.0))
+        self.assertTrue(r["fail5"])
+        self.assertEqual(H.date_state([dict(r, ticker=t) for t in "ABC"]) ["k"], 3)
+
+    def test_equal_returns_are_not_an_outperformance_and_a_hair_above_is(self):
+        self.assertFalse(self.run_one((100.0, 105.0), (200.0, 210.0))["beat"])
+        self.assertFalse(self.run_one((100.0, 105.0), (100.0, 105.0))["beat"])
+        self.assertTrue(self.run_one((100.0, 105.01), (100.0, 105.0))["beat"])
+        self.assertFalse(self.run_one((100.0, 104.99), (100.0, 105.0))["beat"])
+
+    def test_equal_exact_returns_are_not_beaten_by_a_float_rounding_crumb(self):
+        r = self.run_one((399.0, 406.98), (33.0, 33.66))               # оба 1,02 ровно; во float 1,02 и 1,0199999999999998
+        self.assertGreater(r["diff_pp"], 0)
+        self.assertFalse(r["beat"])
+        self.assertEqual(H.group_stats([r], 365, 0.0)["outperformed"], 0)
+
+    def test_the_exact_sign_matches_the_hand_value_on_the_real_day_counts_too(self):
+        a, b = Fraction(3, 1), Fraction(3, 2)
+        for n in (1795, 1431):
+            self.assertEqual(H.sign_of_annual_diff(a, b, n), 1)
+            self.assertEqual(H.sign_of_annual_diff(b, a, n), -1)
+            self.assertEqual(H.sign_of_annual_diff(a, a, n), 0)
+            self.assertEqual(H.sign_of_annual_diff(a, a, n, Fraction(-1, 20)), 1)         # 0 > -0,05
+            self.assertEqual(H.sign_of_annual_diff(a, a, n, Fraction(1, 20)), -1)
+
+    def test_a_tie_is_found_exactly_when_the_powers_are_rational_with_a_fractional_exponent(self):
+        self.assertEqual(H.sign_of_annual_diff(Fraction(8), Fraction(1), 1095, Fraction(1)), 0)       # 8^(1/3) - 1^(1/3) = 1 ровно
+        self.assertEqual(H.sign_of_annual_diff(Fraction(8), Fraction(1), 1095, Fraction(99, 100)), 1)
+        self.assertEqual(H.sign_of_annual_diff(Fraction(8), Fraction(1), 1095, Fraction(101, 100)), -1)
+
+    def test_a_difference_indistinguishable_from_the_threshold_is_a_named_refusal_not_a_guess(self):
+        a = Fraction(3, 1)
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.sign_of_annual_diff(a, a, 1795, Fraction(0) + Fraction(1, 10 ** 90))
+        self.assertEqual(cm.exception.code, "COMPARISON_UNDECIDABLE")
+        with self.assertRaises(H.NamedRefusal):
+            H.sign_of_annual_diff(Fraction(-1), Fraction(1), 365)
+
+    def test_half_is_integer_arithmetic(self):
+        self.assertEqual(H.date_state(rows_nk(4, 2))["state"], "NO_FAIL")        # 2k > n -- целые числа, округления нет
+        self.assertEqual(H.date_state(rows_nk(5, 3))["state"], "FAIL")
