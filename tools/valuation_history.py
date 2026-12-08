@@ -185,6 +185,12 @@ def git_runner(root=ROOT):
     return run
 
 
+def addendum_state():
+    """Состояние дополнения 1 в рабочем дереве СЕЙЧАС: то же чтение, которым build_inputs решает, читать ли Деньги и Долг по дополнению."""
+    info = G.addendum_info()
+    return {"accepted": V.addendum_on(info), "sha256": info.get("sha256") if V.addendum_on(info) else None}
+
+
 def pin_content_expected(git_fn):
     """Что должно лежать в файле закрепления для ТЕКУЩЕГО кода: -> dict (поля, которые считает инструмент)."""
     rc, head = git_fn(["rev-parse", "HEAD"])
@@ -192,6 +198,7 @@ def pin_content_expected(git_fn):
         raise NamedRefusal("GIT_UNAVAILABLE", "не удалось получить хеш текущего коммита (git rev-parse HEAD)")
     return {"commit": head, "table_sha256": G.table_info()["sha256"], "table_version": G.TABLE_VERSION, "params": run_params(),
             "prereg_sha256": _file_sha(os.path.join(ROOT, PREREG_FILE)), "law_sha256": _file_sha(os.path.join(ROOT, LAW_FILE)),
+            "addendum1_accepted": addendum_state()["accepted"], "addendum1_sha256": addendum_state()["sha256"],
             "boundary_tests": [{k: t[k] for k in ("id", "expected", "got")} for t in run_boundary_tests()]}
 
 
@@ -240,6 +247,7 @@ def check_tree_clean(git_fn, out_dir=None):
         raise NamedRefusal("PIN_TREE_DIRTY", "в рабочем дереве есть неучтённые изменения вне mailbox/, journal/, Reports/ и папки вывода: %s" % bad[:3])
 
 
+RU_YN = {True: "да", False: "нет"}
 HASH_RE = re.compile(r"[0-9a-f]{40}")
 
 
@@ -279,6 +287,11 @@ def check_lock(root=ROOT, git_fn=None, out_dir=None):
         raise NamedRefusal("PIN_PARAMS_MISMATCH", "параметры запуска не совпадают с записанными в закреплении (список, даты D1, D2, E или пороги)")
     if pin.get("prereg_sha256") != exp["prereg_sha256"] or pin.get("law_sha256") != exp["law_sha256"]:
         raise NamedRefusal("PIN_TEXT_MISMATCH", "текст порядка или закона отличается от записанного в закреплении")
+    if (pin.get("addendum1_accepted") is not exp["addendum1_accepted"] or "addendum1_sha256" not in pin       # поле не записано -- не «нет»
+            or pin["addendum1_sha256"] != exp["addendum1_sha256"]):
+        raise NamedRefusal("PIN_ADDENDUM_MISMATCH", "состояние дополнения 1 в рабочем дереве (принято: %s, sha256 %s) отличается от закреплённого (принято: %s, sha256 %s): "
+                           "слияние или правка файла дополнения после закрепления молча поменяла бы чтение Денег и Долга"
+                           % (RU_YN[exp["addendum1_accepted"]], exp["addendum1_sha256"], (RU_YN[pin["addendum1_accepted"]] if isinstance(pin.get("addendum1_accepted"), bool) else "не записано"), pin.get("addendum1_sha256")))
     if _canon_json(pin.get("boundary_tests")) != _canon_json(exp["boundary_tests"]) or not all(t["ok"] for t in run_boundary_tests()):
         raise NamedRefusal("PIN_BOUNDARY_MISMATCH", "результаты граничных тестов п. 4.6 не совпадают с записанными в закреплении")
     return pin, check_companies(pin)
@@ -298,6 +311,7 @@ def make_pin(git_fn=None):
             "# PIN 2026-12-08 — закрепление кода исторической проверки правил оценки (п. 3.1 порядка)", "",
             "Основание: `%s`. Файл сформирован командой `python3 tools/valuation_history.py --make-pin`; поля таблицы компаний "
             "(CIK, тикер Tiingo, класс акций) заполняет архитектор. Инструмент не считает, пока хоть одно поле пусто." % PREREG_FILE, "",
+            "Дополнение 1 принято: %s%s." % (RU_YN[exp["addendum1_accepted"]], " (sha256 файла %s)" % exp["addendum1_sha256"] if exp["addendum1_accepted"] else ""), "",
             "## Граничные тесты п. 4.6 (строгая оценка 130,00, строгая цена покупки 100,00)", "",
             "| тест | ожидалось | получено | почему |", "|---|---|---|---|"]
     head += ["| %s | %s | %s | %s |" % (t["id"], STRICT_RU[t["expected"]], STRICT_RU[t["got"]], t["why"]) for t in bt]

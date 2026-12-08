@@ -34,6 +34,8 @@ ANSWER_RU = {"BUY": "Покупать", "WAIT": "Ждать", "DONT_BUY": "Не 
              "SPEC_REQUIRED_ABOVE": "Спекулятивная бумага: требуемый рост выше фактического",
              "SPEC_REQUIRED_NOT_ABOVE": "Спекулятивная бумага: требуемый рост не выше фактического"}
 LAW_NOT_ACCEPTED = "редакция 4 правил не принята: файла закона нет в репозитории или его sha256 не совпадает"
+ADDENDUM_FILE_IGNORED = "файл дополнения 1 есть в репозитории, а выход говорит «не принято»: замок и файл разошлись, такой выход не публикуется"
+ADDENDUM_NOT_ACCEPTED = "дополнение 1 заявлено принятым, но файла дополнения нет в репозитории или его sha256 не совпадает"
 NO_PORTFOLIO_LINE = None
 
 
@@ -146,28 +148,38 @@ def _pe_history(I, c):
             "line": "справка о настроении рынка: в последний день года прибыль за этот год ещё не была опубликована"}
 
 
-def _panel(I, c):
+def _reading(I):
+    """Дополнение 1: замок по файлу и пометки чтения Денег и Долга (в машинном выходе всегда: принято ли дополнение и какие пометки)."""
+    info = I.get("addendum1")
+    on = V.addendum_on(info)
+    return {"addendum1": info if isinstance(info, dict) else None, "accepted": on,
+            "line": V.ADDENDUM1_ON_LINE if on else V.ADDENDUM1_OFF_LINE,
+            "marks": V.reading_marks(I.get("cash"), I.get("debt"), on)}
+
+
+def _panel(I, c, marks=None):
     debt, cash = val(I.get("debt")), val(I.get("cash"))
     fcf3 = c["fcf"][:3]
     P = V.quality_panel(c["operating_income"], c["revenue"], c["cost_of_revenue"], c["assets"], c["current_liabilities"],
                         c["net_income"][:3], fcf3 if len(fcf3) == 3 and all(num(x) for x in fcf3) else [], debt, cash,
-                        [x for x in c["s_adj"]])
+                        [x for x in c["s_adj"]], marks)
     return P
 
 
-def _rank_record(I, c, panel):
+def _rank_record(I, c, panel, marks=None):
     k1 = at(panel["K1"]["rows"], 0)
     p, s0 = val(I.get("price")), at(c["s_adj"], 0)
     return {"ticker": I["ticker"], "calc_date": I["as_of"], "fy_end": at(I.get("ends"), 0), "op_income": at(c["operating_income"], 0),
             "market_cap": (p * s0 if num(p) and num(s0) else None), "debt": val(I.get("debt")), "cash": val(I.get("cash")),
             "k1": (k1 or {}).get("value"), "debt_basis": (I.get("debt") or {}).get("basis") if not is_ref(I.get("debt")) else None,
-            "debt_basis_note": (I.get("debt") or {}).get("basis_note") if not is_ref(I.get("debt")) else None}
+            "debt_basis_note": (I.get("debt") or {}).get("basis_note") if not is_ref(I.get("debt")) else None,
+            "marks": list(marks or [])}
 
 
 def _blank(I):
     return {"edition": EDITION, "law": I.get("law"), "table": I.get("table"), "ticker": I["ticker"], "as_of": I["as_of"], "engine": None,
             "status": "NOT_COMPUTED", "answer": "NOT_COMPUTED", "answer_text": None, "refusal": None, "lines": [], "steps": {}, "reference": {},
-            "rank_record": None, "portfolio": None, "recalc": None, "daily_check_thresholds": V.daily_check_thresholds(), "inputs": I}
+            "rank_record": None, "reading": None, "portfolio": None, "recalc": None, "daily_check_thresholds": V.daily_check_thresholds(), "inputs": I}
 
 
 def _refuse(R, ref):
@@ -181,11 +193,13 @@ def compute(I):
     c = _context(I)
     T = at(I.get("ends"), 0)
     R["fy_end"] = T
-    panel = _panel(I, c) if I.get("has_data") else None
+    R["reading"] = _reading(I)
+    marks = R["reading"]["marks"]
+    panel = _panel(I, c, marks) if I.get("has_data") else None
     R["reference"] = {"age": _fy_age(I), "pe_history": _pe_history(I, c) if I.get("has_data") else None, "panel": panel,
                       "computed_on": I.get("recalc_from") or I["as_of"], "debt": I.get("debt"), "cash": I.get("cash"),
                       "debt_minus_cash": (val(I.get("debt")) - val(I.get("cash"))) if num(val(I.get("debt"))) and num(val(I.get("cash"))) else None}
-    R["rank_record"] = _rank_record(I, c, panel) if panel else None
+    R["rank_record"] = _rank_record(I, c, panel, marks) if panel else None
     _decide(R, I, c, panel)
     return _canon(R)
 
@@ -259,7 +273,7 @@ def _engine_a(R, I, c, panel):
     sr, srline = V.strict_ruler(eps[:5], c["fcf_ps"][:5])
     steps["strict"] = {"value": sr, "line": srline}
     k5 = panel["K5"]
-    ans = V.answer_a(price, v, buy, v1_, g["negative"], k5.get("warn", False), k5.get("undefined", False), one.get("line"))
+    ans = V.answer_a(price, v, buy, v1_, g["negative"], k5.get("warn", False), k5.get("undefined", False), one.get("line"), R["reading"]["marks"])
     lines = ans["lines"]
     if g["negative"] and g.get("line"):
         lines.insert(1 if one.get("line") else 0, g["line"])
@@ -271,7 +285,7 @@ def _engine_b(R, I, c, panel):
     price, s0 = val(I["price"]), at(c["s_adj"], 0)
     rev4 = [at(c["revenue"], i) for i in range(4)]
     cogs_t = c["cost_of_revenue"][0] if c["cost_of_revenue"] else None
-    out = V.engine_b(price, s0, rev4, cogs_t, c["ocf"][:3], c["capex"][:3], val(I["cash"]), val(I["debt"]), c["s_adj"])
+    out = V.engine_b(price, s0, rev4, cogs_t, c["ocf"][:3], c["capex"][:3], val(I["cash"]), val(I["debt"]), c["s_adj"], R["reading"]["marks"])
     out["rev"], out["s0"] = rev4, s0
     if out["status"] != "OK":
         R["steps"] = {k: v for k, v in out.items() if k != "refusal"}
@@ -336,6 +350,10 @@ def can_publish(R, text=None):
         return False, why + ["в выходе нет входов расчёта: сверить нечем"]
     if R.get("edition") != EDITION:
         why.append("выход не по редакции 4")
+    if V.addendum_on(I.get("addendum1")) and not V.addendum_accepted(I.get("addendum1"), G.ADDENDUM_ROOT or ROOT):
+        why.append(ADDENDUM_NOT_ACCEPTED)
+    if not V.addendum_on(I.get("addendum1")) and os.path.isfile(os.path.join(G.ADDENDUM_ROOT or ROOT, V.ADDENDUM1_FILE)):
+        why.append(ADDENDUM_FILE_IGNORED)       # замок и файл разошлись в обратную сторону: файл есть, а выход читал по-старому
     try:
         R2 = compute(I)
     except Exception as e:      # входы испорчены -- публикации нет
@@ -488,7 +506,7 @@ def _panel_lines(P, I):
         L.append("  К3 операционная маржа: не определено (%s)" % _undef_why(k3.get("why")))
     k4 = P["K4"]
     L.append("  К4 доля прибыли, пришедшая деньгами (3 года): %s" % _or_undefined(fm(k4.get("value"), "%.2f"), k4.get("value"), k4.get("why")))
-    L.append("  К5 долг: " + re.sub(r"^не определено: (.*)$", r"не определено (\1)", P["K5"]["text"]))
+    L.append("  К5 долг: " + V.with_notes(re.sub(r"^не определено: (.*)$", r"не определено (\1)", P["K5"]["text"]), P["K5"].get("marks")))
     k6 = P["K6"]
     L.append("  К6 размывание доли: за последний год %s; за 5 лет %s" % (
         pct(k6.get("last_year")), (pct(k6["g5"]) + " в год") if k6.get("g5") is not None else "не определено"))
@@ -521,30 +539,43 @@ def _cash_why(cc):
     return cc["reason"]
 
 
+def _marks(R):
+    return (R.get("reading") or {}).get("marks") or []
+
+
 def _debt_cash_line(R):
-    """Долг, Деньги и их разность -- одной строкой."""
+    """Долг, Деньги и их разность -- одной строкой. Дополнение 1 принято: пометка Денег стоит рядом с числом Денег, пометки Долга -- рядом с
+    числом Долга, а рядом с разностью -- обе (пп. 1.4, 2.3); справка о текущей части долга -- как раньше."""
     ref = R["reference"]
+    marks = _marks(R)
     dd, cc = ref.get("debt") or {}, ref.get("cash") or {}
     if is_ref(dd):
         parts = ["Долг: не определён — %s" % _human_reason(dd["reason"], "долг не определён: ")]
         if dd.get("current_part_found"):
             parts.append("найденная текущая часть долга (справка): %s" % usd_big(dd["current_part_found"]["value"]))
     else:
-        parts = ["Долг: %s%s" % (usd_big(dd.get("value")), (" (" + dd["note"] + ")") if dd.get("liabilities_instead") else "")]
+        if marks:
+            dtxt = V.with_notes(usd_big(dd.get("value")), V.mark_texts(marks, "debt"))
+        else:
+            dtxt = usd_big(dd.get("value")) + ((" (" + dd["note"] + ")") if dd.get("liabilities_instead") else "")
+        parts = ["Долг: %s" % dtxt]
         if dd.get("current_part_found"):
             parts.append("найденная текущая часть долга (справка): %s" % usd_big(dd["current_part_found"]["value"]))
-    parts.append("Деньги: %s" % (usd_big(cc.get("value")) if not is_ref(cc) else "не определены — %s" % _cash_why(cc)))
+    parts.append("Деньги: %s" % (V.with_notes(usd_big(cc.get("value")), V.mark_texts(marks, "cash")) if not is_ref(cc)
+                                 else "не определены — %s" % _cash_why(cc)))
     if ref.get("debt_minus_cash") is not None:
-        parts.append("Долг минус Деньги: %s" % usd_big(ref["debt_minus_cash"]))
+        parts.append("Долг минус Деньги: %s" % V.with_marks(usd_big(ref["debt_minus_cash"]), marks))
     return "; ".join(parts)
 
 
 def _place_line(R):
     ref = R["reference"]
     rc = R["inputs"].get("recalc_from")
+    t = V.mark_texts(_marks(R))
+    tail = ("; при подсчёте по списку: %s: %s" % (V.RESERVE_PLACE, "; ".join(t))) if t else ""
     if rc:
-        return "Панель качества и место в списке при пересчёте на новую цену не пересчитываются: они посчитаны на %s" % ru_date(ref.get("computed_on"))
-    return V.NO_RANK_LINE
+        return "Панель качества и место в списке при пересчёте на новую цену не пересчитываются: они посчитаны на %s" % ru_date(ref.get("computed_on")) + tail
+    return V.NO_RANK_LINE + tail
 
 
 CASH_VERDICT_RU = {"CASH_NOT_CONFIRMED": "проверка не пройдена", "FCF_UNDEFINED": "проверка не определена"}
@@ -636,15 +667,21 @@ def _text_b(R):
     else:
         L.append("единая целевая маржа не определена: обратный расчёт дан в таблице по четырём маржам")
     if s.get("special"):
-        L.append(s["special"])
+        L.append(V.with_marks(s["special"], _marks(R)))
     L.append("")
     L.append("Расчёт по шагам (движок Б, требуемая доходность 20 % в год, горизонт 10 лет):")
     L.append("  Подтип: %s" % ("с выручкой" if s["subtype"] == "WITH_REVENUE" else "почти без выручки или мало истории выручки"))
     L.append("  Капитализация (приближённо): %s; число акций: %s" % (usd_big(s["market_cap"]), fm(s["s0"], "%.0f")))
-    L.append("  Чистая денежная позиция на акцию: %s (это строка баланса, а не нижняя граница цены)" % (usd(s["net_cash_ps"]) if s["net_cash_ps"] is not None else "не определено: долг не определён"))
+    mk = _marks(R)
+    if s["net_cash_ps"] is None:
+        L.append("  Чистая денежная позиция на акцию: не определено: долг не определён (это строка баланса, а не нижняя граница цены)")
+    elif mk:        # пометки стоят вплотную к числу; пояснение -- после них, без второй скобки
+        L.append("  Чистая денежная позиция на акцию: %s — это строка баланса, а не нижняя граница цены" % V.with_marks(usd(s["net_cash_ps"]), mk))
+    else:
+        L.append("  Чистая денежная позиция на акцию: %s (это строка баланса, а не нижняя граница цены)" % usd(s["net_cash_ps"]))
     L.append("  Расход денег по годам: %s; взят %s%s" % (_by_year(I, b["by_year"], lambda x: usd_big(x) if x is not None else "не определён"),
                                                        usd_big(b["burn"]), ("; " + b["note"]) if b["note"] else ""))
-    L.append("  Срок жизни денег: %s" % (b["life_line"] if b["life_line"] else frac_count(b["life_years"], 1, ("год", "года", "лет"))))
+    L.append("  Срок жизни денег: %s" % V.with_marks(b["life_line"] if b["life_line"] else frac_count(b["life_years"], 1, ("год", "года", "лет")), mk))
     L.append("  Свободный денежный поток по годам: " + _by_year(I, b["fcf_by_year"], lambda x: usd_big(x) if x is not None else "не определён"))
     L.append("  Размывание: от роста числа акций %s%s; от расхода денег %s; взято %s в год. %s" % (
         pct(dl["a"]), (" (" + dl["note"] + ")") if dl["note"] else "", pct(dl["b"]), pct(dl["d"]), dl["line"]))
@@ -692,7 +729,7 @@ def render_text(R):
     L += bridge_lines(I)
     L.append("")
     L.append(_debt_cash_line(R))
-    if not is_ref(ref.get("debt") or {}) and (ref.get("debt") or {}).get("basis_note"):
+    if not _marks(R) and not is_ref(ref.get("debt") or {}) and (ref.get("debt") or {}).get("basis_note"):
         L.append(ref["debt"]["basis_note"][0].upper() + ref["debt"]["basis_note"][1:])
     L += _age_lines(ref)
     L += _panel_lines(ref.get("panel"), I)

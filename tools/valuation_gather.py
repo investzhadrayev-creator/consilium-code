@@ -116,6 +116,18 @@ def law_info(root=None):
         return {"file": LAW_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest()}
 
 
+ADDENDUM_ROOT = None     # тесты указывают сюда каталог без файла дополнения: их результат не зависит от того, слит ли файл в репозиторий
+
+
+def addendum_info(root=None):
+    """Замок по файлу дополнения 1 (как law_info): файл есть -> принято, sha256 файла в выходе; файла нет -> не принято."""
+    path = os.path.join(root or ADDENDUM_ROOT or ROOT, V.ADDENDUM1_FILE)
+    if not os.path.isfile(path):
+        return {"file": V.ADDENDUM1_FILE, "sha256": None, "accepted": False}
+    with open(path, "rb") as fh:
+        return {"file": V.ADDENDUM1_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest(), "accepted": True}
+
+
 def _d(s):
     return dt.date.fromisoformat(s)
 
@@ -275,8 +287,10 @@ def instant_group(facts, groups, end, as_of):
     return None
 
 
-def cash_fact(facts, end, as_of):
-    """Деньги (п. 0.11) на конец ФГ end. Нет ни общей строки, ни обеих частей -- отказ (одна часть без другой ноль не означает)."""
+def cash_fact(facts, end, as_of, addendum=False):
+    """Деньги (п. 0.11) на конец ФГ end. Нет ни общей строки, ни обеих частей -- отказ (одна часть без другой ноль не означает).
+    Дополнение 1 принято (п. 1.2): есть денежные средства, строки краткосрочных вложений нет -> Деньги = денежные средства, с пометкой «с запасом»
+    (исключение из п. 0.8: замена может только занизить). Денежных средств нет -> отказ и тогда (п. 1.3). Таблица показателей не расширяется (п. 1.5)."""
     if end is None:
         return refusal("ABSENT", "годового отчёта за этот год нет")
     tot = instant_group(facts, CASH_TOTAL_TAGS, end, as_of)
@@ -289,6 +303,9 @@ def cash_fact(facts, end, as_of):
         return {"value": c["val"] + s["val"], "source": SOURCE_SEC, "accn": sorted({c["accn"], s["accn"]}), "filed": max(c["filed"], s["filed"]),
                 "tag": " + ".join(x["tag"] for x in (c, s)), "unit": "USD", "period": "ФГ, закончившийся %s" % end, "end": end,
                 "input": "cash", "components": comps, "note": "денежные средства и краткосрочные вложения: сумма двух строк"}
+    if c and not s and addendum:
+        return dict(_fact(c, "cash"), components=[{"tag": c["tag"], "value": c["val"], "accn": c["accn"]}], basis=V.CASH_BASIS, basis_note=V.CASH_NOTE,
+                    note="денежные средства без краткосрочных вложений: строки вложений нет среди стандартных показателей")
     if c and not s:
         miss, have = "краткосрочных вложений", c["tag"]
     elif s and not c:
@@ -300,12 +317,12 @@ def cash_fact(facts, end, as_of):
     return r
 
 
-DEBT_COMBINED_BASIS = "combined_total_before_discount_and_issue_costs"
-DEBT_COMBINED_NOTE = "долг взят по общей строке до вычета дисконта и расходов на выпуск: может быть немного выше балансового"
-DEBT_CURRENT_ONLY_NOTE = "найдена только текущая часть долга: взяты все обязательства, с запасом"
+DEBT_COMBINED_BASIS = V.DEBT_COMBINED_BASIS
+DEBT_COMBINED_NOTE = "долг взят по общей строке до вычета дисконта и расходов на выпуск: может быть немного выше балансового"   # прежнее чтение
+DEBT_CURRENT_ONLY_NOTE = V.DEBT_NOTE_CURRENT_ONLY
 
 
-def _debt_record(comps, end):
+def _debt_record(comps, end, addendum=False):
     rec = {"value": sum(x["val"] for x in comps), "source": SOURCE_SEC, "accn": sorted({x["accn"] for x in comps}),
            "filed": max(x["filed"] for x in comps), "tag": " + ".join(x["tag"] for x in comps), "unit": "USD",
            "period": "ФГ, закончившийся %s" % end, "end": end, "input": "debt",
@@ -313,11 +330,11 @@ def _debt_record(comps, end):
            "note": "процентный долг без операционной аренды: сумма найденных строк"}
     if any(x["tag"].split(":")[-1] == DEBT_ALL_COMBINED[0][1] for x in comps):
         rec["basis"] = DEBT_COMBINED_BASIS
-        rec["basis_note"] = DEBT_COMBINED_NOTE
+        rec["basis_note"] = V.DEBT_NOTE_BEFORE_DISCOUNT if addendum else DEBT_COMBINED_NOTE      # п. 2.2: дословно по дополнению
     return rec
 
 
-def debt_fact(facts, end, as_of):
+def debt_fact(facts, end, as_of, addendum=False):
     """Долг (п. 0.11): сумма найденных строк процентного долга; ни одной -- все обязательства с пометкой; не прочитаны и они -- отказ.
     Найдена ТОЛЬКО текущая часть (долгосрочной нет): это не весь долг -- берутся все обязательства, текущая часть остаётся справкой."""
     if end is None:
@@ -338,7 +355,7 @@ def debt_fact(facts, end, as_of):
     if not comps:                       # долгосрочной части нет ни одной строкой: итог «весь долг» -- один, без прибавлений
         add(DEBT_ALL_COMBINED)
         if comps:
-            return _debt_record(comps, end)
+            return _debt_record(comps, end, addendum)
     cur_all = add(DEBT_CURRENT_ALL) if not lt else None
     if not lt and not cur_all:
         add(DEBT_CURRENT_LT_PART)
@@ -346,12 +363,16 @@ def debt_fact(facts, end, as_of):
         for tax, tag in DEBT_SHORT_EXTRA:
             add([(tax, tag)])
     if comps and have_long:
-        return _debt_record(comps, end)
-    cur = _debt_record(comps, end) if comps else None
+        return _debt_record(comps, end, addendum)
+    cur = _debt_record(comps, end, addendum) if comps else None
     li = instant_group(facts, [("us-gaap", "Liabilities")], end, as_of)
+    if li and cur and addendum and li["val"] < cur["value"]:      # п. 2.1: замена может только завысить; обязательства меньше найденной части долга -- данные противоречат
+        r = refusal("DEBT_UNDEFINED", "долг не определён: все обязательства по балансу меньше найденной текущей части долга, данные противоречат друг другу")
+        r["current_part_found"] = {k: cur[k] for k in ("value", "tag", "accn", "filed", "components")}
+        return r
     if li:
         rec = dict(_fact(li, "debt"), components=[{"tag": li["tag"], "value": li["val"], "accn": li["accn"]}], liabilities_instead=True,
-                   note=DEBT_CURRENT_ONLY_NOTE if cur else "строк долга нет: взяты все обязательства, с запасом")
+                   note=DEBT_CURRENT_ONLY_NOTE if cur else V.DEBT_NOTE_NO_LINES)
         if cur:
             rec["current_part_found"] = {k: cur[k] for k in ("value", "tag", "accn", "filed", "components")}
         return rec
@@ -435,9 +456,11 @@ def price_history(rows, ends):
     return out
 
 
-def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None):
-    """ВСЕ входы расчёта. facts -- companyfacts или None; submissions -- ответ SEC о компании или None; rows -- цены Tiingo."""
-    I = {"ticker": ticker, "as_of": as_of, "law": law or law_info(), "table": table_info()}
+def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, addendum=None):
+    """ВСЕ входы расчёта. facts -- companyfacts или None; submissions -- ответ SEC о компании или None; rows -- цены Tiingo.
+    addendum -- замок по файлу дополнения 1 (addendum_info); по умолчанию читается из репозитория."""
+    I = {"ticker": ticker, "as_of": as_of, "law": law or law_info(), "table": table_info(), "addendum1": addendum or addendum_info()}
+    on = V.addendum_on(I["addendum1"])
     I["price"] = price_fact(rows, as_of, ticker)
     I["price_currency"] = ("USD" if (exchange or "").strip().upper() in US_EXCHANGES else
                            refusal("PRICE_CURRENCY_UNKNOWN", "не рассчитано: валюта цены не определена (биржа %r не из списка американских)" % exchange))
@@ -465,8 +488,8 @@ def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None):
         if is_ref(sd) and sd.get("refused") == "NOT_READ" and not is_ref(sb) and not is_ref(ni) and ni["value"] <= 0:
             S["shares_diluted"][i] = dict(sb, note="исключение из п. 0.4: за убыточный год разводнённое число акций не указано, взято базовое среднее")
     I["series"] = S
-    I["cash"] = cash_fact(facts, ends[0], as_of) if ends else refusal("NO_FACTS", "нет годов")
-    I["debt"] = debt_fact(facts, ends[0], as_of) if ends else refusal("NO_FACTS", "нет годов")
+    I["cash"] = cash_fact(facts, ends[0], as_of, on) if ends else refusal("NO_FACTS", "нет годов")
+    I["debt"] = debt_fact(facts, ends[0], as_of, on) if ends else refusal("NO_FACTS", "нет годов")
     I["price_history"] = price_history(rows, ends)
     return I
 

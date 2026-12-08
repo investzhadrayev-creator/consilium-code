@@ -52,6 +52,22 @@ ONE_OFF_NOT_DONE = "проверка на разовые статьи не вы�
 NO_RANK_LINE = "место в списке: не посчитано (нет данных по списку)"
 LAW_V4_FILE = "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md"
 
+# ----------------------------------------------------------------------------- дополнение 1 (замок по файлу) и пометки чтения Денег и Долга
+ADDENDUM1_FILE = "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4_ADDENDUM_1.md"
+ADDENDUM1_OFF_LINE = ("дополнение 1 к правилам оценки не принято: файла %s в репозитории нет; Деньги и Долг читаются по прежним правилам"
+                      % ADDENDUM1_FILE)
+ADDENDUM1_ON_LINE = "дополнение 1 к правилам оценки принято: Деньги и Долг читаются по дополнению"
+CASH_BASIS = "cash_only_no_short_term_line"          # п. 1.2 дополнения
+CASH_NOTE = "строка краткосрочных вложений среди стандартных показателей отчёта не найдена: взяты только денежные средства, с запасом"   # п. 1.2
+CASH_RISK_NOTE = "деньги взяты с запасом: строка краткосрочных вложений не найдена"                                                      # п. 1.4
+DEBT_COMBINED_BASIS = "combined_total_before_discount_and_issue_costs"
+DEBT_NOTE_CURRENT_ONLY = "найдена только текущая часть долга: взяты все обязательства, с запасом"                                      # п. 2.1
+DEBT_NOTE_NO_LINES = "строк долга нет: взяты все обязательства, с запасом"                                                              # п. 0.11 закона
+DEBT_NOTE_BEFORE_DISCOUNT = "долг взят по общей строке до вычета дисконта: может быть немного выше балансового"                        # п. 2.2
+CAVEAT_33 = ("Ответ «высокий риск» с такой пометкой означает «обратное не подтверждено отчётностью, которую читает система», "
+             "а не «у компании большой долг»")                                                                                           # п. 3.3
+RESERVE_PLACE = "место посчитано с запасом"                                                                                              # п. 3.0
+
 
 def refusal(code, reason):
     return {"refused": code, "reason": reason}
@@ -241,7 +257,7 @@ def strict_ruler(eps5, fcf5):
     return m / float(HURDLE_A), "стоимость без роста по средней прибыли, подтверждённой деньгами"
 
 
-def answer_a(price, v, buy, v1_, g_negative, debt_warning, debt_undefined, one_off_line=None):
+def answer_a(price, v, buy, v1_, g_negative, debt_warning, debt_undefined, one_off_line=None, marks=None):
     """п. 2.9 (после проверок «не рассчитано»). Сравнение -- с округлёнными числами (п. 0.13). -> {"answer", "lines"}.
     Отрицательный рост делает «покупать» невозможным."""
     p, vv, bb, vv1 = _F(cents(price)), _F(cents(v)), _F(cents(buy)), _F(cents(v1_))
@@ -262,7 +278,7 @@ def answer_a(price, v, buy, v1_, g_negative, debt_warning, debt_undefined, one_o
         lines.append("цена ниже цены покупки, но прибыль или выручка на акцию сокращаются: расчёт верен, только если падение прекратится")
     if ans == "BUY":
         if debt_warning:
-            lines.append("внимание: высокий долг, в расчётной цене он не вычтен")
+            lines.append(with_marks("внимание: высокий долг, в расчётной цене он не вычтен", marks))      # п. 2.3: оговорки к «Покупать»
         if debt_undefined:
             lines.append("внимание: долг не определён")
     lines.append("Ответ относится только к новой покупке и не является указанием продавать")
@@ -368,8 +384,14 @@ def _years_ru(y):
     return ("%.1f года" % y).replace(".", ",")
 
 
-def k5_debt(debt, cash, fcf3):
-    """К5: долг. Предупреждение -- больше 5 лет или «поток не покрывает долг»."""
+def k5_debt(debt, cash, fcf3, marks=None):
+    """К5: долг (+ пометки Денег и Долга рядом, п. 1.4). Предупреждение -- больше 5 лет или «поток не покрывает долг»."""
+    r = _k5_core(debt, cash, fcf3)
+    r["marks"] = mark_texts(marks)
+    return r
+
+
+def _k5_core(debt, cash, fcf3):
     if not num(debt):
         return {"text": "долг не определён", "warn": False, "years": None, "undefined": True}
     if not num(cash):
@@ -395,10 +417,10 @@ def k6_dilution(shares):
     return {"last_year": last, "g5": g5, "warn": bool(g5 is not None and g5 > 0)}
 
 
-def quality_panel(op, rev, cogs, assets, cur_liab, ni3, fcf3, debt, cash, shares):
+def quality_panel(op, rev, cogs, assets, cur_liab, ni3, fcf3, debt, cash, shares, marks=None):
     """п. 3.6: К1–К6 с предупреждениями словами. Оценки одним словом нет (п. 7.5)."""
     P = {"K1": k1_roic(op, assets, cur_liab), "K2": k2_gross_profit_to_assets(rev, cogs, assets),
-         "K3": k3_operating_margin(op, rev), "K4": k4_cash_share(fcf3, ni3), "K5": k5_debt(debt, cash, fcf3),
+         "K3": k3_operating_margin(op, rev), "K4": k4_cash_share(fcf3, ni3), "K5": k5_debt(debt, cash, fcf3, marks),
          "K6": k6_dilution(shares)}
     w = []
     if P["K3"].get("warn_loss"):
@@ -444,7 +466,7 @@ def rank_list(records, as_of=None):
         if ey <= 0 or r["k1"] <= 0:
             excl.append({"ticker": t, "reason": "не вошла: показатель не положителен"})
             continue
-        ok.append({"ticker": t, "earn_yield": ey, "k1": r["k1"]})
+        ok.append({"ticker": t, "earn_yield": ey, "k1": r["k1"], "marks": list(r["marks"] or []) if "marks" in r and r["marks"] is not None else None})    # нет поля -- None: «пометки не определены», не «пометок нет»
 
     def places(key):
         vs = sorted((x[key] for x in ok), reverse=True)
@@ -467,10 +489,20 @@ def place_line(ranking, ticker, fy):
     if me is None:
         why = next((x["reason"] for x in ranking["excluded"] if x["ticker"] == ticker), "компании нет в списке")
         return "место в списке: не посчитано (%s)" % why
-    return ("место %d из %d в списке по сочетанию отдачи на капитал и цены (доходность прибыли %s %%, отдача на капитал %s %%); "
+    line = ("место %d из %d в списке по сочетанию отдачи на капитал и цены (доходность прибыли %s %%, отдача на капитал %s %%); "
             "не вошло в упорядочивание: %d; прибыль — за год %s, цена — на день расчёта"
             % (me["place"], ranking["M"], ("%.1f" % (me["earn_yield"] * 100)).replace(".", ","), ("%.1f" % (me["k1"] * 100)).replace(".", ","),
                len(ranking["excluded"]), fy if fy else "не определён"))
+    return line + reserve_suffix(me.get("marks"))
+
+
+MARKS_UNDEFINED = "пометки не определены: расчёт старого вида"
+
+
+def reserve_suffix(marks):
+    """п. 3.0: рядом с местом компании с пометкой -- «место посчитано с запасом» и причина (все пометки)."""
+    t = mark_texts(marks)
+    return "; %s: %s" % (RESERVE_PLACE, "; ".join(t)) if t else ""
 
 
 # ----------------------------------------------------------------------------- раздел 4: движок Б
@@ -581,15 +613,18 @@ def compare_growth(rev_t, rev_t1, g3, x):
     return {"g": g, "x_gt_g": x > g}
 
 
-def high_risk(life_years, debt, cash, burn_amt, d, gross_margin, sub):
-    """п. 4.11: любое из условий. -> [причины]."""
+def high_risk(life_years, debt, cash, burn_amt, d, gross_margin, sub, marks=None):
+    """п. 4.11: любое из условий. -> [причины]. marks (дополнение 1): рядом с причиной от Денег -- строка п. 1.4; рядом с причиной
+    «Долг больше Денег» -- и она, и пометка Долга (п. 2.3), и оговорка п. 3.3, когда Долг заменён всеми обязательствами."""
     why = []
+    cash_note = [CASH_RISK_NOTE] if any(m["code"] == "cash_only" for m in (marks or [])) else []
     if life_years is not None and life_years < RISK_LIFE_YEARS:
-        why.append("срок жизни денег меньше 2 лет")
+        why.append(with_notes("срок жизни денег меньше 2 лет", cash_note))
     if not num(debt):
         why.append("долг не определён")
     elif num(cash) and debt > cash and burn_amt > 0:
-        why.append("долг больше денег при расходе денег")
+        why.append(with_notes("долг больше денег при расходе денег", cash_note + mark_texts(marks, "debt")
+                               + ([CAVEAT_33] if debt_replaced_by_liabilities(marks) else [])))
     if num(d) and _F(d) > RISK_DILUTION:
         why.append("размывание больше 15 % в год")
     if num(gross_margin) and gross_margin <= 0:          # не прочитана -- не риск, а п. 4.8 / 4.12
@@ -597,6 +632,10 @@ def high_risk(life_years, debt, cash, burn_amt, d, gross_margin, sub):
     if sub == "LOW_REVENUE":
         why.append("почти без выручки или мало истории выручки")
     return why
+
+
+def with_notes(text, notes):
+    return "%s (%s)" % (text, "; ".join(notes)) if notes else text
 
 
 def answer_b(risk, margin, cmp_):
@@ -620,7 +659,7 @@ def special_line_b(net_cash_ps, price, burn_amt):
     return None
 
 
-def engine_b(price, s0, rev3, cogs_t, ocf3, capex3, cash, debt, shares):
+def engine_b(price, s0, rev3, cogs_t, ocf3, capex3, cash, debt, shares, marks=None):
     """Сборка движка Б из входов по пп. 4.3–4.12 (чистая; без сети). -> dict (status OK | NOT_COMPUTED с refusal)."""
     mcap = price * s0 if num(price) and num(s0) else None
     sub = subtype(rev3, mcap)
@@ -636,10 +675,10 @@ def engine_b(price, s0, rev3, cogs_t, ocf3, capex3, cash, debt, shares):
     gm = (r0 - cogs_t) / r0 if num(cogs_t) and num(r0) and r0 > 0 else None
     mg = target_margin(sub, gm, num(cogs_t))
     s10 = s0 * (1 + dl["d"]) ** YEARS
-    risk = high_risk(b["life_years"], debt, cash, b["burn"], dl["d"], gm, sub)
+    risk = high_risk(b["life_years"], debt, cash, b["burn"], dl["d"], gm, sub, marks)
     out = {"status": "OK", "subtype": sub, "burn": b, "dilution": dl, "gross_margin": gm, "margin": mg, "risk": risk,
            "net_cash_ps": net_cash_per_share(cash, debt, s0), "market_cap": mcap, "s10": s10,
-           "table": inverse_table(price, s10, r0, sub), "cmp": None}
+           "table": inverse_table(price, s10, r0, sub), "cmp": None, "marks": mark_texts(marks)}
     if mg["M"] is not None:
         out["r10"] = required_revenue(price, s10, mg["M"])
         if sub == "WITH_REVENUE":
@@ -671,3 +710,54 @@ def law_accepted(law, root=None):
 def daily_check_thresholds():
     """п. 7.1: пороги цены для ежедневной проверки НЕ выдаются; поле пустое, причина названа."""
     return {"value": None, "reason": THRESHOLDS_REASON}
+
+
+# ----------------------------------------------------------------------------- дополнение 1: замок по файлу и пометки
+
+def addendum_on(info):
+    """Дополнение 1 включено: вход расчёта говорит «принято» И называет sha256 файла. Сам файл сверяет addendum_accepted (как law_accepted)."""
+    return isinstance(info, dict) and info.get("accepted") is True and isinstance(info.get("sha256"), str)
+
+
+def addendum_accepted(info, root=None):
+    """Замок по файлу (как law_accepted): файл дополнения 1 лежит в репозитории, и sha256 в выходе совпадает с ним."""
+    path = os.path.join(root or ROOT, ADDENDUM1_FILE)
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM1_FILE:
+        return False
+    if not os.path.isfile(path):
+        return False
+    with open(path, "rb") as fh:
+        return isinstance(info.get("sha256"), str) and info["sha256"] == hashlib.sha256(fh.read()).hexdigest()
+
+
+def reading_marks(cash, debt, on):
+    """Пометки чтения Денег и Долга (пп. 1.2, 1.4, 2.1–2.3). -> список {"kind": cash|debt, "code", "text"}: сначала Деньги, затем Долг.
+    Дополнение не принято -> пусто (прежнее чтение: пометки при числе остаются в самих записях Долга, как раньше)."""
+    out = []
+    if not on:
+        return out
+    if isinstance(cash, dict) and not is_ref(cash) and cash.get("basis") == CASH_BASIS:
+        out.append({"kind": "cash", "code": "cash_only", "text": CASH_NOTE})
+    if isinstance(debt, dict) and not is_ref(debt):
+        if debt.get("liabilities_instead"):
+            if debt.get("current_part_found"):
+                out.append({"kind": "debt", "code": "debt_current_only", "text": DEBT_NOTE_CURRENT_ONLY})
+            else:
+                out.append({"kind": "debt", "code": "debt_all_liabilities", "text": DEBT_NOTE_NO_LINES})
+        elif debt.get("basis") == DEBT_COMBINED_BASIS:
+            out.append({"kind": "debt", "code": "debt_before_discount", "text": DEBT_NOTE_BEFORE_DISCOUNT})
+    return out
+
+
+def mark_texts(marks, kind=None):
+    return [m["text"] for m in (marks or []) if kind is None or m["kind"] == kind]
+
+
+def with_marks(text, marks):
+    """Число или строка и рядом все пометки (Деньги, затем Долг): одна функция для всех поверхностей."""
+    t = mark_texts(marks)
+    return "%s (%s)" % (text, "; ".join(t)) if t else text
+
+
+def debt_replaced_by_liabilities(marks):
+    return any(m["code"] in ("debt_current_only", "debt_all_liabilities") for m in (marks or []))

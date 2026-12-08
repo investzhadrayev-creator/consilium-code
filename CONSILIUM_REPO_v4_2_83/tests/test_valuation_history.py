@@ -25,6 +25,18 @@ import valuation as VAL    # noqa: E402,F401
 import valuation_gather as G    # noqa: E402
 import valuation_history as H    # noqa: E402
 import valuation_v4 as V    # noqa: E402
+_NO_ADDENDUM_ROOT = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # замок по файлу: тест не зависит от того, слит ли файл дополнения 1
+_SAVED_ADDENDUM_ROOT = []
+
+
+def setUpModule():
+    # подмена только на время этого файла и с возвратом: состояние не утекает в другие тесты набора
+    _SAVED_ADDENDUM_ROOT.append(G.ADDENDUM_ROOT)
+    G.ADDENDUM_ROOT = _NO_ADDENDUM_ROOT
+
+
+def tearDownModule():
+    G.ADDENDUM_ROOT = _SAVED_ADDENDUM_ROOT.pop()
 
 M = 1_000_000
 PREREG = open(os.path.join(REPO, H.PREREG_FILE), encoding="utf-8").read()
@@ -281,6 +293,51 @@ class TestLock(unittest.TestCase):
             e["boundary_tests"][0]["got"] = "WAIT"
         self.pin(mutate=flip)
         self.assertEqual(self.code(), "PIN_BOUNDARY_MISMATCH")
+
+    # --- дополнение 1: состояние закона закреплено, расхождение с рабочим деревом -- отказ (решение архитектора по #735, п. 2)
+    def addendum_root(self, text="файл дополнения 1 (тест)\n"):
+        d = tempfile.mkdtemp(dir=self.tmp.name)
+        os.makedirs(os.path.join(d, "mailbox"))
+        with open(os.path.join(d, V.ADDENDUM1_FILE), "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return d
+
+    def with_tree(self, root):
+        old = G.ADDENDUM_ROOT
+        G.ADDENDUM_ROOT = root
+        self.addCleanup(setattr, G, "ADDENDUM_ROOT", old)
+
+    def test_the_pin_records_whether_the_addendum_is_accepted_and_its_checksum(self):
+        exp = H.pin_content_expected(fake_git())
+        self.assertEqual((exp["addendum1_accepted"], exp["addendum1_sha256"]), (False, None))
+        root = self.addendum_root()
+        self.with_tree(root)
+        exp = H.pin_content_expected(fake_git())
+        self.assertEqual((exp["addendum1_accepted"], exp["addendum1_sha256"]), (True, G.addendum_info(root=root)["sha256"]))
+        self.assertIn("Дополнение 1 принято: да (sha256 файла %s)" % exp["addendum1_sha256"], H.make_pin(fake_git()))
+        self.with_tree(os.path.join(self.tmp.name, "нет такого каталога"))
+        self.assertIn("Дополнение 1 принято: нет.", H.make_pin(fake_git()))
+
+    def test_property_any_difference_between_the_pinned_and_the_present_state_of_the_addendum_refuses(self):
+        a, b = self.addendum_root("файл А\n"), self.addendum_root("файл Б\n")
+        none = os.path.join(self.tmp.name, "нет такого каталога")
+        for pinned in (none, a, b):
+            for present in (none, a, b):
+                self.with_tree(pinned)
+                self.pin()
+                self.with_tree(present)
+                if pinned == present:
+                    H.check_lock(REPO, fake_git())      # то же состояние -- замок пропускает
+                else:
+                    self.assertEqual(self.code(), "PIN_ADDENDUM_MISMATCH", (pinned, present))
+
+    def test_a_pin_that_does_not_state_the_addendum_at_all_refuses_even_when_the_file_is_absent(self):
+        for drop in ("addendum1_accepted", "addendum1_sha256"):
+            self.with_tree(os.path.join(self.tmp.name, "нет такого каталога"))
+            self.pin(mutate=lambda e: e.pop(drop))
+            self.assertEqual(self.code(), "PIN_ADDENDUM_MISMATCH", drop)
+        self.pin(mutate=lambda e: e.update(addendum1_accepted="нет"))        # не булево значение -- тоже отказ, а не «похоже на нет»
+        self.assertEqual(self.code(), "PIN_ADDENDUM_MISMATCH")
 
     def test_an_unfilled_company_table_refuses_and_names_the_company(self):
         def blank(e):

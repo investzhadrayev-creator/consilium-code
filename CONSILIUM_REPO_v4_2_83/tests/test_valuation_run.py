@@ -24,6 +24,7 @@ import valuation as VAL    # noqa: E402
 import valuation_gather as G    # noqa: E402
 import valuation_rank as RANK    # noqa: E402
 import valuation_v4 as V    # noqa: E402
+G.ADDENDUM_ROOT = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # замок по файлу: тест не зависит от того, слит ли файл дополнения 1
 
 AS_OF = "2026-12-08"
 YEARS = [2020, 2021, 2022, 2023, 2024, 2025]
