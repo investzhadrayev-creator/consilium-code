@@ -1441,3 +1441,42 @@ class TestExactThresholds(unittest.TestCase):
     def test_half_is_integer_arithmetic(self):
         self.assertEqual(H.date_state(rows_nk(4, 2))["state"], "NO_FAIL")        # 2k > n -- целые числа, округления нет
         self.assertEqual(H.date_state(rows_nk(5, 3))["state"], "FAIL")
+
+
+class TestPanelSplitDeviationAndUnevenArraysInACell(unittest.TestCase):
+    def test_unknown_split_on_the_panel_date_is_in_deviations_like_on_D1_and_D2(self):
+        bk = book()
+        bk[H.PANEL_DATE] = {"close": 20.0, "adj": 20.0, "split": None}
+        rec = H.panel_for("TST", hfacts(), hsubs(), bk, "NASDAQ", [])[0]
+        self.assertEqual(rec["split_unknown"], 1)
+        data = {"facts": hfacts(), "subs": hsubs(), "book": bk, "exchange": "NASDAQ", "errors": []}
+        res = H.assemble({"TST": data}, {"TST": bk, H.BENCH: book()}, (), ["TST"])
+        self.assertTrue(any("splitFactor" in d and "TST" in d and H.PANEL_DATE in d for d in res["deviations"]), res["deviations"])
+
+    def test_a_known_split_on_the_panel_date_adds_no_panel_deviation(self):
+        res = H.assemble({"TST": {"facts": hfacts(), "subs": hsubs(), "book": book(), "exchange": "NASDAQ", "errors": []}},
+                         {"TST": book(), H.BENCH: book()}, (), ["TST"])
+        self.assertFalse(any(H.PANEL_DATE in d and "splitFactor" in d for d in res["deviations"]))
+
+    def uneven(self):
+        s = hsubs()
+        s["filings"]["recent"]["reportDate"] = s["filings"]["recent"]["reportDate"][:-1]
+        return s
+
+    def test_uneven_arrays_in_a_cell_are_the_error_of_that_row_not_a_crash_of_the_run(self):
+        r, _, att = H.compute_cell("TST", H.D1, hfacts(), self.uneven(), book(), "NASDAQ", [])
+        self.assertFalse(att["ok"])
+        self.assertIn("SUBMISSIONS_ARRAYS_MISMATCH", att["error"])
+        self.assertTrue(r["calc_error"])
+        self.assertEqual(r["group"], H.G_NC)
+
+    def test_uneven_arrays_of_one_company_leave_the_other_companies_computed(self):
+        good = {"facts": hfacts(), "subs": hsubs(), "book": book(), "exchange": "NASDAQ", "errors": []}
+        bad = dict(good, subs=self.uneven())
+        res = H.assemble({"AAA": bad, "BBB": good}, {"AAA": book(), "BBB": book(), H.BENCH: book()}, (), ["AAA", "BBB"])
+        rows = {r["ticker"]: r for r in res["dates"][H.D1]["rows"]}
+        self.assertTrue(rows["AAA"]["calc_error"])
+        self.assertFalse(rows["BBB"]["calc_error"])
+        self.assertTrue(res["provisional"])
+        self.assertTrue(any("AAA" in d and "SUBMISSIONS_ARRAYS_MISMATCH" in d for d in res["deviations"]), res["deviations"])
+        self.assertTrue(any(p["ticker"] == "AAA" and p["why"] for p in res["panel"]))

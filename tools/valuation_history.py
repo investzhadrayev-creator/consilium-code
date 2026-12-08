@@ -585,7 +585,6 @@ def strict_block(I, price):
 
 def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     """Одна бумага на одну дату D -> (row, inputs, attempt). Рабочий расчёт вызывается как есть; ошибка кода -- в attempt и в строке."""
-    f, s = filter_facts(facts, D), filter_submissions(subs, D)
     su = split_unknown_days(book, D)
     rows = book_rows(book, D) if book and not su else {}      # сплиты неизвестны -- цены в расчёт не идут
     price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
@@ -596,6 +595,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         row["notes"].append("записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (und["facts"], und["subs"]))
     I = None
     try:
+        f, s = filter_facts(facts, D), filter_submissions(subs, D)      # разная длина массивов -- ошибка этой строки, не обрыв прогона
         I = G.build_inputs(ticker, D, f, s, rows, exchange)
         if not price_ok:
             I["price"] = (G.refusal("SPLIT_UNKNOWN", SPLIT_UNKNOWN % su) if su else G.refusal("NO_PRICE_ON_D", "в Tiingo нет цены закрытия на день D"))
@@ -751,11 +751,13 @@ def median_exact(values):
 
 def panel_for(ticker, facts, subs, book, exchange, source_errors):
     """п. 7.1: К1-К6 на PANEL_DATE по отчётам, поданным раньше этой даты (п. 3.3) + медиана операционной маржи по годам К3."""
-    f, s = filter_facts(facts, PANEL_DATE), filter_submissions(subs, PANEL_DATE)
+    su = split_unknown_days(book, PANEL_DATE)
+    f = filter_facts(facts, PANEL_DATE)
     attempt = {"ticker": ticker, "date": PANEL_DATE, "kind": "panel", "ok": True, "error": None}
-    rec = {"ticker": ticker, "reports": count_10k_reports(f), "panel": None, "margin_median": None, "margins_years": 0, "why": None}
+    rec = {"ticker": ticker, "reports": count_10k_reports(f), "panel": None, "margin_median": None, "margins_years": 0, "why": None, "split_unknown": su}
     try:
-        I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book and not split_unknown_days(book, PANEL_DATE) else {}, exchange)
+        s = filter_submissions(subs, PANEL_DATE)
+        I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book and not su else {}, exchange)
         R = VAL.compute(I)
         rec["panel"] = (R.get("reference") or {}).get("panel")
         if rec["panel"] is None:
@@ -1026,6 +1028,9 @@ def assemble(data, books, bench_errors=(), tickers=TICKERS):
         for r in dates[D]["rows"]:
             if r.get("split_unknown"):
                 deviations.append("%s на %s: %s (группа 1)" % (r["ticker"], D, SPLIT_UNKNOWN % r["split_unknown"]))
+    for p in panel:                              # панель 31.12.2018: неизвестный splitFactor -- там же, где на D1 и D2
+        if p.get("split_unknown"):
+            deviations.append("%s на %s: %s (панель)" % (p["ticker"], PANEL_DATE, SPLIT_UNKNOWN % p["split_unknown"]))
     for r in dates[D1]["rows"]:                  # записи без даты подачи не используются, но считаются (по компании; от D не зависят)
         if r["undated"]["facts"] or r["undated"]["subs"]:
             deviations.append("%s: записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (
