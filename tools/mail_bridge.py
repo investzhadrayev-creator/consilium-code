@@ -33,6 +33,10 @@ LOG = "journal/architect_commands.log"
 WINDOW_DAYS = 7
 COMMAND_RE = re.compile(r"^\s*\[CONSILIUM-(TASK|MERGE|FILE|NOTIFY)\](.*)$", re.S)
 
+class TaskListTruncated(RuntimeError):
+    """Список карточек усечён пределом выборки: «метки нет» НЕИЗВЕСТНО, а не «не найдено». TASK не исполняется,
+    RESULT не пишется (повтор на следующем запуске), запуск красный (issue #695)."""
+
 class CommandFailed(Exception):
     """Авторизованная команда не исполнена (отказ или ошибка) -> красный job + уведомление."""
 
@@ -43,6 +47,7 @@ TRANSIENT_RE = re.compile(
     r"Merge already in progress|RPC failed|remote end hung up|unable to access .*(?:50\d|timed out|Could not resolve)|"
     r"Connection (?:reset|timed out)", re.I)
 TRANSIENT = "GITHUB_TRANSIENT"
+TASK_LIST_LIMIT = 200   # предел выборки карточек при поиске метки письма; достигнут -> TaskListTruncated
 MAX_RETRIES = 3     # повторов ПОСЛЕ первой попытки; затем RESULT refused «исчерпаны повторы» + ACTION
 # Старые COMMAND-строки (до #397) RESULT-строк не имеют и повторяться НЕ должны: повтор TASK создал бы дубль issue.
 RETRY_SINCE = "2026-11-04T12:58:27Z"    # момент слияния #397 (строки RESULT) — UTC, ISO: сравнимо как строка
@@ -383,13 +388,16 @@ def find_task_issue(msgid):
     mark = task_marker(msgid)
     if not mark:
         return None
-    raw = sh("gh", "issue", "list", "--state", "all", "--limit", "200", "--json", "number,url,body")
+    raw = sh("gh", "issue", "list", "--state", "all", "--limit", str(TASK_LIST_LIMIT), "--json", "number,url,body")
     try:
         items = json.loads(raw or "[]")
     except ValueError as e:
         raise RuntimeError(f"gh issue list: ответ не разобран: {e}")
     if not isinstance(items, list):
         raise RuntimeError("gh issue list: ответ не список")
+    if len(items) >= TASK_LIST_LIMIT:
+        raise TaskListTruncated(f"gh issue list: выборка усечена пределом {TASK_LIST_LIMIT} карточек — "
+                                f"отсутствие метки письма не доказано, карточка не создаётся")
     for it in items:
         if mark in (it.get("body") or ""):
             return it.get("url") or f"#{it.get('number')}"
@@ -840,6 +848,10 @@ def _run():
                                result if isinstance(result, str) else "исполнитель не вернул описание результата")
             except CallTimeout as e:   # вызов завис: исход неизвестен -> RESULT НЕ пишем (ни ok, ни refused), повтор по журналу
                 timeout_failure(failures, f"{kind} {subject} (RESULT не записан, повтор на следующем запуске)", e)
+                _back_to_main(failures)
+            except TaskListTruncated as e:   # «карточки нет» не доказано: не создавать, RESULT не писать, красный
+                print(f"TASK-LIST-TRUNCATED [{kind}] {subject}: {e} — RESULT не записан, повтор на следующем запуске", flush=True)
+                failures.append(f"{kind} {subject}: {e} (RESULT не записан, повтор на следующем запуске)")
                 _back_to_main(failures)
             except Exception as e:
                 _back_to_main(failures)

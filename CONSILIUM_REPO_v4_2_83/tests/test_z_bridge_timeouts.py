@@ -387,6 +387,46 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
             B.do_task("T", "body", "<t1@x>", retry=True)
         self.assertEqual(created, [])
 
+    def _cards(self, n):
+        import json
+        return json.dumps([{"number": i, "url": f"https://x/issues/{i}", "body": "other"} for i in range(n)])
+
+    def test_truncated_card_list_is_a_named_refusal_not_not_found(self):
+        created = []
+        self.patch(B, "sh", lambda *c, inp=None, check=True: self._cards(B.TASK_LIST_LIMIT))
+        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+        with self.assertRaises(B.TaskListTruncated) as cm:
+            B.find_task_issue("<t1@x>")
+        self.assertIn("усечена", str(cm.exception))
+        with self.assertRaises(B.TaskListTruncated):
+            B.do_task("T", "body", "<t1@x>", retry=True)
+        self.assertEqual(created, [], "a card was created although absence of the marker is unproven")
+
+    def test_list_below_the_limit_is_still_a_real_not_found(self):
+        self.patch(B, "sh", lambda *c, inp=None, check=True: self._cards(B.TASK_LIST_LIMIT - 1))
+        self.assertIsNone(B.find_task_issue("<t1@x>"))
+
+    def test_truncated_list_in_main_is_red_alarm_and_leaves_no_result_so_it_is_retried(self):
+        import json
+        mail = self.mail("[CONSILIUM-TASK] truncated", msgid=MID)
+        T.FakeIMAP.mails[b"1"] = mail
+        self.seed(f"2026-12-08T06:00:00Z | TASK | truncated | {MID} | COMMAND")
+        created = []
+        base = B.sh
+        def sh(*cmd, inp=None, check=True):
+            if cmd[:3] == ("gh", "issue", "list"):
+                return self._cards(B.TASK_LIST_LIMIT)
+            return base(*cmd, inp=inp, check=check)
+        self.patch(B, "sh", sh)
+        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+        self.patch(B, "do_task", lambda t, b, m="", retry=False: B.find_task_issue(m) or "issue created")
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("TASK-LIST-TRUNCATED", out)
+        self.assertEqual([r for r in self.results() if "TASK" in r], [], "RESULT written for an unproven TASK")
+        self.assertEqual(created, [])
+        self.assertIn(B.L.ALARM, self.levels)
+
     def test_first_attempt_does_not_pay_for_the_lookup(self):
         seen = []
         self.patch(B, "sh", lambda *c, inp=None, check=True: seen.append(c) or "[]")
