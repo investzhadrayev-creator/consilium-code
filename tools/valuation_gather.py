@@ -75,18 +75,23 @@ CASH_PARTS = {"cash": [("us-gaap", "CashAndCashEquivalentsAtCarryingValue")],
 #   LongTermDebtCurrent, ShortTermBorrowings и CommercialPaper не берутся, чтобы не считать дважды).
 DEBT_LT_TOTAL = [("us-gaap", "LongTermDebt")]
 DEBT_LT_NONCURRENT = [("us-gaap", "LongTermDebtNoncurrent"), ("us-gaap", "ConvertibleNotesPayableNoncurrent"),
-                      ("us-gaap", "ConvertibleDebtNoncurrent"), ("us-gaap", "NotesPayableNoncurrent")]
+                      ("us-gaap", "ConvertibleDebtNoncurrent"), ("us-gaap", "NotesPayableNoncurrent"),
+                      ("us-gaap", "LongTermNotesPayable"), ("us-gaap", "LongTermNotesAndLoans")]   # векселя и займы без текущей части (ORCL)
+# Итог «долгосрочный с текущей частью и краткосрочный» одной строкой: берётся ТОЛЬКО когда долгосрочной части (ни общей, ни без
+# текущей) найти не удалось; тогда он берётся один, без прибавления текущих строк (они в него уже входят). Иначе один лишь текущий
+# долг был бы принят за весь долг (AVGO: 3,15 млрд вместо 67,12 млрд; ORCL: 7,2 млрд вместо 129,5 млрд).
+DEBT_ALL_COMBINED = [("us-gaap", "DebtLongtermAndShorttermCombinedAmount")]
 DEBT_CURRENT_ALL = [("us-gaap", "DebtCurrent")]
 DEBT_CURRENT_LT_PART = [("us-gaap", "LongTermDebtCurrent")]
 DEBT_SHORT_EXTRA = [("us-gaap", "ShortTermBorrowings"), ("us-gaap", "CommercialPaper")]
 
-TABLE_VERSION = "2026-12-08/1"
+TABLE_VERSION = "2026-12-08/2"
 
 
 def table_text():
     """Перечень допустимых показателей одним текстом (для sha256 в машинном выходе)."""
     return json.dumps({"inputs": INPUT_TABLE, "cash_total": CASH_TOTAL_TAGS, "cash_parts": CASH_PARTS, "debt": [
-        DEBT_LT_TOTAL, DEBT_LT_NONCURRENT, DEBT_CURRENT_ALL, DEBT_CURRENT_LT_PART, DEBT_SHORT_EXTRA]}, sort_keys=True, ensure_ascii=False)
+        DEBT_LT_TOTAL, DEBT_LT_NONCURRENT, DEBT_CURRENT_ALL, DEBT_CURRENT_LT_PART, DEBT_SHORT_EXTRA, DEBT_ALL_COMBINED]}, sort_keys=True, ensure_ascii=False)
 
 
 def table_info():
@@ -250,6 +255,14 @@ def cash_fact(facts, end, as_of):
     return r
 
 
+def _debt_record(comps, end):
+    return {"value": sum(x["val"] for x in comps), "source": SOURCE_SEC, "accn": sorted({x["accn"] for x in comps}),
+            "filed": max(x["filed"] for x in comps), "tag": " + ".join(x["tag"] for x in comps), "unit": "USD",
+            "period": "ФГ, закончившийся %s" % end, "end": end, "input": "debt",
+            "components": [{"tag": x["tag"], "value": x["val"], "accn": x["accn"]} for x in comps],
+            "note": "процентный долг без операционной аренды: сумма найденных строк"}
+
+
 def debt_fact(facts, end, as_of):
     """Долг (п. 0.11): сумма найденных строк процентного долга; ни одной -- все обязательства с пометкой; не прочитаны и они -- отказ."""
     if end is None:
@@ -264,6 +277,10 @@ def debt_fact(facts, end, as_of):
     lt = add(DEBT_LT_TOTAL)
     if not lt:
         add(DEBT_LT_NONCURRENT)
+    if not comps:                       # долгосрочной части нет ни одной строкой: итог «весь долг» -- один, без прибавлений
+        add(DEBT_ALL_COMBINED)
+        if comps:
+            return _debt_record(comps, end)
     cur_all = add(DEBT_CURRENT_ALL) if not lt else None
     if not lt and not cur_all:
         add(DEBT_CURRENT_LT_PART)
@@ -271,11 +288,7 @@ def debt_fact(facts, end, as_of):
         for tax, tag in DEBT_SHORT_EXTRA:
             add([(tax, tag)])
     if comps:
-        return {"value": sum(x["val"] for x in comps), "source": SOURCE_SEC, "accn": sorted({x["accn"] for x in comps}),
-                "filed": max(x["filed"] for x in comps), "tag": " + ".join(x["tag"] for x in comps), "unit": "USD",
-                "period": "ФГ, закончившийся %s" % end, "end": end, "input": "debt",
-                "components": [{"tag": x["tag"], "value": x["val"], "accn": x["accn"]} for x in comps],
-                "note": "процентный долг без операционной аренды: сумма найденных строк"}
+        return _debt_record(comps, end)
     li = instant_group(facts, [("us-gaap", "Liabilities")], end, as_of)
     if li:
         return dict(_fact(li, "debt"), components=[{"tag": li["tag"], "value": li["val"], "accn": li["accn"]}],
