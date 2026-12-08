@@ -116,12 +116,9 @@ def law_info(root=None):
         return {"file": LAW_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest()}
 
 
-ADDENDUM_ROOT = None     # тесты указывают сюда каталог без файла дополнения: их результат не зависит от того, слит ли файл в репозиторий
-
-
 def addendum_info(root=None):
-    """Замок по файлу дополнения 1 (как law_info): файл есть -> принято, sha256 файла в выходе; файла нет -> не принято."""
-    path = os.path.join(root or ADDENDUM_ROOT or ROOT, V.ADDENDUM1_FILE)
+    """Замок по файлу дополнения 1 (как law_info; корень -- репозиторий, другой корень только явным параметром root): файл есть -> принято, sha256 файла в выходе; файла нет -> не принято."""
+    path = os.path.join(root or ROOT, V.ADDENDUM1_FILE)
     if not os.path.isfile(path):
         return {"file": V.ADDENDUM1_FILE, "sha256": None, "accepted": False}
     with open(path, "rb") as fh:

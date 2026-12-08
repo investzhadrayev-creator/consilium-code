@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -277,37 +278,35 @@ class TestLockByAddendumFile(unittest.TestCase):
         self.assertEqual(R["reading"]["addendum1"]["sha256"], ON["sha256"])
 
     def test_default_build_follows_the_file_in_the_tree(self):
-        old = G.ADDENDUM_ROOT
-        try:
-            G.ADDENDUM_ROOT = ROOT_ON
-            self.assertTrue(G.build_inputs("TST", T.AS_OF, T.make_facts(), T.make_subs(), T.make_rows(), "NASDAQ")["addendum1"]["accepted"])
-            G.ADDENDUM_ROOT = ROOT_OFF
-            self.assertFalse(G.build_inputs("TST", T.AS_OF, T.make_facts(), T.make_subs(), T.make_rows(), "NASDAQ")["addendum1"]["accepted"])
-        finally:
-            G.ADDENDUM_ROOT = old
+        self.assertTrue(G.addendum_info(root=ROOT_ON)["accepted"])
+        self.assertFalse(G.addendum_info(root=ROOT_OFF)["accepted"])
+        self.assertEqual(G.addendum_info(), G.addendum_info(root=G.ROOT))      # по умолчанию -- корень репозитория, как у law_info
+
+    def test_property_no_module_variable_can_redirect_the_lock(self):
+        # подмена переменной модуля на рабочий замок не влияет: пути к файлу дополнения нет нигде, кроме корня репозитория и явного root
+        self.assertFalse(hasattr(G, "ADDENDUM_ROOT"))
+        self.assertFalse(hasattr(VAL, "ADDENDUM_ROOT"))
+        R = VAL.compute(build(scenario_facts("A_common", ("cash_only",)), law=G.law_info(), addendum=ON))
+        base = (VAL.can_publish(R, VAL.render_text(R)), G.addendum_info())
+        for mod in (G, VAL):
+            with mock.patch.object(mod, "ADDENDUM_ROOT", ROOT_ON, create=True):
+                self.assertEqual((VAL.can_publish(R, VAL.render_text(R)), G.addendum_info()), base)
 
     def test_a_calculation_claiming_the_addendum_without_the_file_is_not_published(self):
         I = build(scenario_facts("A_common", ("cash_only",)), law=G.law_info(), addendum=ON)
         R = VAL.compute(I)
-        old = G.ADDENDUM_ROOT
-        try:
-            G.ADDENDUM_ROOT = ROOT_ON
-            ok, why = VAL.can_publish(R, VAL.render_text(R))
-            self.assertEqual((ok, why), (True, []))
-            G.ADDENDUM_ROOT = ROOT_OFF                      # файл «пропал»: заявление «принято» больше ничем не подтверждено
-            ok, why = VAL.can_publish(R, VAL.render_text(R))
-            self.assertFalse(ok)
-            self.assertIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
-            self.assertEqual(VAL.guarded(R)["answer"], "NOT_COMPUTED")
-            G.ADDENDUM_ROOT = ROOT_ON                      # файл есть, но sha256 в выходе не его: тоже не публикуется
-            I2 = copy.deepcopy(I)
-            I2["addendum1"]["sha256"] = "0" * 64
-            R2 = VAL.compute(I2)
-            ok, why = VAL.can_publish(R2, VAL.render_text(R2))
-            self.assertFalse(ok)
-            self.assertIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
-        finally:
-            G.ADDENDUM_ROOT = old
+        ok, why = VAL.can_publish(R, VAL.render_text(R), root=ROOT_ON)
+        self.assertEqual((ok, why), (True, []))
+        ok, why = VAL.can_publish(R, VAL.render_text(R), root=ROOT_OFF)      # файл «пропал»: заявление «принято» больше ничем не подтверждено
+        self.assertFalse(ok)
+        self.assertIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
+        self.assertEqual(VAL.guarded(R, root=ROOT_OFF)["answer"], "NOT_COMPUTED")
+        I2 = copy.deepcopy(I)                                                # файл есть, но sha256 в выходе не его: тоже не публикуется
+        I2["addendum1"]["sha256"] = "0" * 64
+        R2 = VAL.compute(I2)
+        ok, why = VAL.can_publish(R2, VAL.render_text(R2), root=ROOT_ON)
+        self.assertFalse(ok)
+        self.assertIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
 
     def test_state_off_adds_no_mark_text_to_any_surface(self):
         for scn in ("A_common", "A_buy", "B_risk", "B_special"):
@@ -372,7 +371,7 @@ class TestCashRule(unittest.TestCase):
             R = VAL.compute(I)
             self.assertEqual(R["table"]["sha256"], TABLE_SHA, (R["answer"], addendum["accepted"]))
             self.assertEqual(R["inputs"]["table"]["sha256"], TABLE_SHA)
-            self.assertEqual(VAL.guarded(R)["table"]["sha256"], TABLE_SHA)
+            self.assertEqual(VAL.guarded(R, root=ROOT_ON if addendum["accepted"] else ROOT_OFF)["table"]["sha256"], TABLE_SHA)
 
     def test_zero_is_never_substituted_for_a_missing_cash_line(self):
         for drop in (("CashAndCashEquivalentsAtCarryingValue",), ("CashAndCashEquivalentsAtCarryingValue", "ShortTermInvestments")):
@@ -634,39 +633,23 @@ class TestFileThereButOutputSaysNotAccepted(unittest.TestCase):
     def test_an_output_read_the_old_way_is_not_published_once_the_file_is_in_the_tree(self):
         R = VAL.compute(build(scenario_facts("A_common", ("cash_only",)), law=G.law_info(), addendum=OFF))
         self.assertFalse(R["reading"]["accepted"])
-        old = G.ADDENDUM_ROOT
-        try:
-            G.ADDENDUM_ROOT = ROOT_OFF
-            self.assertEqual(VAL.can_publish(R, VAL.render_text(R)), (True, []))             # файла нет, выход «не принято» -- согласовано
-            G.ADDENDUM_ROOT = ROOT_ON
-            ok, why = VAL.can_publish(R, VAL.render_text(R))
-            self.assertFalse(ok)
-            self.assertIn(VAL.ADDENDUM_FILE_IGNORED, why)
-            self.assertEqual(VAL.guarded(R)["answer"], "NOT_COMPUTED")
-            self.assertNotIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
-        finally:
-            G.ADDENDUM_ROOT = old
+        self.assertEqual(VAL.can_publish(R, VAL.render_text(R), root=ROOT_OFF), (True, []))             # файла нет, выход «не принято» -- согласовано
+        ok, why = VAL.can_publish(R, VAL.render_text(R), root=ROOT_ON)
+        self.assertFalse(ok)
+        self.assertIn(VAL.ADDENDUM_FILE_IGNORED, why)
+        self.assertEqual(VAL.guarded(R, root=ROOT_ON)["answer"], "NOT_COMPUTED")
+        self.assertNotIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
 
     def test_the_four_cells_of_file_x_claim_publish_only_when_they_agree(self):
-        old = G.ADDENDUM_ROOT
-        try:
-            for root, info, want in ((ROOT_ON, ON, True), (ROOT_ON, OFF, False), (ROOT_OFF, ON, False), (ROOT_OFF, OFF, True)):
-                G.ADDENDUM_ROOT = root
-                R = VAL.compute(build(scenario_facts("A_common"), law=G.law_info(), addendum=info))
-                self.assertEqual(VAL.can_publish(R, VAL.render_text(R))[0], want, (root == ROOT_ON, info["accepted"]))
-        finally:
-            G.ADDENDUM_ROOT = old
+        for root, info, want in ((ROOT_ON, ON, True), (ROOT_ON, OFF, False), (ROOT_OFF, ON, False), (ROOT_OFF, OFF, True)):
+            R = VAL.compute(build(scenario_facts("A_common"), law=G.law_info(), addendum=info))
+            self.assertEqual(VAL.can_publish(R, VAL.render_text(R), root=root)[0], want, (root == ROOT_ON, info["accepted"]))
 
     def test_an_output_with_no_addendum_field_at_all_is_not_published_while_the_file_is_there(self):
         I = build(scenario_facts("A_common"), law=G.law_info(), addendum=OFF)
         del I["addendum1"]
         R = VAL.compute(I)
-        old = G.ADDENDUM_ROOT
-        try:
-            G.ADDENDUM_ROOT = ROOT_ON
-            self.assertIn(VAL.ADDENDUM_FILE_IGNORED, VAL.can_publish(R, VAL.render_text(R))[1])
-        finally:
-            G.ADDENDUM_ROOT = old
+        self.assertIn(VAL.ADDENDUM_FILE_IGNORED, VAL.can_publish(R, VAL.render_text(R), root=ROOT_ON)[1])
 
 
 class TestWithoutTheFileNothingChangesInNumbersOrBlockText(unittest.TestCase):
@@ -771,16 +754,11 @@ class TestRecordedSnapshots(unittest.TestCase):
         self.assertEqual(VAL.render_text(off), VAL.render_text(on))
 
     def test_the_four_snapshots_pass_the_publish_guard_with_the_addendum_accepted(self):
-        old = G.ADDENDUM_ROOT
-        try:
-            G.ADDENDUM_ROOT = ROOT_ON
-            for t in ("UBER", "NVDA", "ORCL", "IONQ"):
-                sec, px = F.Snap.load(t)
-                rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
-                R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], law=G.law_info(), addendum=ON))
-                self.assertEqual(VAL.can_publish(R, VAL.render_text(R)), (True, []), t)
-        finally:
-            G.ADDENDUM_ROOT = old
+        for t in ("UBER", "NVDA", "ORCL", "IONQ"):
+            sec, px = F.Snap.load(t)
+            rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
+            R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], law=G.law_info(), addendum=ON))
+            self.assertEqual(VAL.can_publish(R, VAL.render_text(R), root=ROOT_ON), (True, []), t)
 
 
 if __name__ == "__main__":
