@@ -135,7 +135,7 @@ class TestOutsideTheCommandLoop(TimeoutBase):
         T.FakeIMAP.mails = {}
         code, out = self.run_main()
         self.assertEqual(code, 1, "a hang in the service cleanup must still turn the run red")
-        self.assertIn("TIMEOUT: уборка", out)
+        self.assertIn("TIMEOUT [уборка", out)
         self.assertIn(B.L.ALARM, self.levels)
 
 
@@ -188,6 +188,247 @@ class TestWatchdog(TimeoutBase):
         import time
         time.sleep(1.5)     # past the limit: a timer left armed by a finished main() would fire now
         self.assertEqual(exits, [])
+
+
+class TestNoSwallowedTimeout(TimeoutBase):
+    """Issue #695 п.1 (audit): every `except Exception` site that a CallTimeout can reach."""
+    def test_hung_task_direct_block_is_a_named_timeout_red_alarm(self):
+        def hung():
+            raise A.CallTimeout("TIMEOUT 180s: gh issue list")
+        self.patch(B, "log_direct_tasks", hung)
+        T.FakeIMAP.mails = {}
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("TIMEOUT [TASK-DIRECT", out)
+        self.assertIn(B.L.ALARM, self.levels)
+
+    def test_hung_command_log_publication_is_red_and_command_not_executed(self):
+        real = A.publish
+        def publish(paths, msg, author="x"):
+            raise A.CallTimeout("TIMEOUT 180s: git push")
+        self.patch(A, "publish", publish)
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("TIMEOUT [", out)
+        self.assertEqual(self.runs, [], "command executed although its log step hung")
+        self.assertIn(B.L.ALARM, self.levels)
+
+    def test_hung_result_write_after_exec_error_is_still_named_and_red(self):
+        def merge(subject, body):
+            raise B.CommandFailed("MERGE: отказ по существу")
+        self.patch(B, "do_merge", merge)
+        def log_result(*a, **k):
+            raise A.CallTimeout("TIMEOUT 180s: git push (RESULT)")
+        self.patch(B, "log_result", log_result)
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("TIMEOUT [RESULT refused", out)
+        self.assertTrue(any("RESULT (refused) не записан" in s for s in self.sent), self.sent)
+
+    def test_hung_exhausted_result_write_is_red_not_warn(self):
+        self.seed(*[R.cmd_line(ts=f"2026-12-08T06:0{i}:00Z") for i in range(B.MAX_RETRIES + 1)])
+        def log_result(*a, **k):
+            raise A.CallTimeout("TIMEOUT 180s: git push")
+        self.patch(B, "log_result", log_result)
+        code, out = self.run_main()
+        self.assertIn("EXHAUSTED", out)
+        self.assertEqual(code, 1)
+        self.assertIn("TIMEOUT [", out)
+
+    def test_hung_fresh_journal_read_before_command_is_red_and_not_executed(self):
+        reads = []
+        def origin():
+            reads.append(1)
+            if len(reads) >= 3:      # 1 TASK-DIRECT, 2 snapshot, 3 fresh read before the command
+                raise A.CallTimeout("TIMEOUT 180s: git fetch origin main")
+            return ""
+        self.patch(B, "origin_journal_text", origin)
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.runs, [])
+        self.assertIn("TIMEOUT [", out)
+
+
+class TestJournalSnapshot(TimeoutBase):
+    """Issue #695 п.4: one origin read before the loop; fresh read only for letters that will run."""
+    def run_with_skips(self, n):
+        T.FakeIMAP.mails = {}
+        lines = []
+        for i in range(n):
+            mid = f"<s{i}@x>"
+            T.FakeIMAP.mails[str(i + 1).encode()] = self.mail(SUBJ, msgid=mid)
+            lines += [R.cmd_line(msgid=mid), R.res_line(msgid=mid)]
+        self.seed(*lines)
+        reads = []
+        self.patch(B, "origin_journal_text", lambda: reads.append(1) or "")
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("SKIP (уже исполнено)"), n)
+        return len(reads)
+
+    def test_origin_reads_do_not_grow_with_the_number_of_skipped_letters(self):
+        self.assertEqual(self.run_with_skips(1), self.run_with_skips(8))
+
+    def test_command_absent_from_snapshot_but_present_in_fresh_journal_is_not_run_twice(self):
+        reads = []
+        def origin():
+            reads.append(1)       # 1 TASK-DIRECT, 2 snapshot (empty), 3 fresh read: parallel run finished it
+            return (R.cmd_line() + "\n" + R.res_line() + "\n") if len(reads) >= 3 else ""
+        self.patch(B, "origin_journal_text", origin)
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.runs, [], "executed a command that the fresh journal already shows as done")
+        self.assertIn("по свежему журналу", out)
+
+    def test_letter_not_executed_by_snapshot_is_executed_once_with_a_fresh_read_before(self):
+        reads = []
+        self.patch(B, "origin_journal_text", lambda: reads.append(1) or "")
+        code, _ = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.runs, [SUBJ])
+        self.assertGreaterEqual(len(reads), 3)
+
+
+class TestStagesAndSlowCalls(TimeoutBase):
+    def test_every_stage_prints_its_duration(self):
+        code, out = self.run_main()
+        for name in ("TASK-DIRECT", "уборка висячих PR лога", "IMAP", "снимок журнала origin",
+                     "цикл по письмам", "команда MERGE", "весь запуск"):
+            self.assertRegex(out, r"STAGE " + name + r": \d+\.\ds", name)
+
+    def test_external_call_over_the_threshold_gets_its_own_line(self):
+        import contextlib, io
+        self.patch(A, "SLOW_CALL", 0.1)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            A.run_limited(["sleep", "0.4"], timeout=5, capture_output=True, text=True)
+            A.run_limited(["true"], timeout=5, capture_output=True, text=True)
+        self.assertEqual(out.getvalue().count("SLOW-CALL"), 1)
+        self.assertIn("sleep 0.4", out.getvalue())
+
+
+class TestWatchdogContract(TimeoutBase):
+    def test_limit_is_20_min_and_grace_covers_the_watchdog_own_work_twice(self):
+        self.assertEqual(B.MAIN_LIMIT, 20 * 60)
+        own = 2 * B.WD_DIAG_TIMEOUT + B.WD_NOTIFY_BUDGET
+        self.assertGreaterEqual(B.WD_GRACE, 2 * own)
+
+    def test_watchdog_reports_stage_and_unfinished_state(self):
+        release = threading.Event()
+        def hard_exit(code):
+            release.set()
+        self.patch(B, "_hard_exit", hard_exit)
+        self.patch(B, "MAIN_LIMIT", 0.3)
+        base = B.run_limited
+        def rl(cmd, **k):
+            if cmd[:3] == ["git", "branch", "--show-current"]:
+                return type("R", (), {"returncode": 0, "stdout": "auto/bridge-log-1\n", "stderr": ""})()
+            if cmd[:3] == ["gh", "pr", "list"]:
+                return type("R", (), {"returncode": 0, "stderr": "",
+                                      "stdout": '[{"number": 7, "headRefName": "auto/bridge-log-x"}]'})()
+            return base(cmd, **k)
+        self.patch(B, "run_limited", rl)
+        def stuck_sh(*cmd, inp=None, check=True):
+            if cmd[:2] == ("gh", "issue"):
+                release.wait(20)
+            return ""
+        self.patch(B, "sh", stuck_sh)
+        code, out = self.run_main()
+        self.assertIn("Этап: TASK-DIRECT", out)
+        self.assertIn("ветка=auto/bridge-log-1", out)
+        self.assertIn("#7 auto/bridge-log-x", out)
+        self.assertTrue(any("TASK-DIRECT" in s and "#7" in s for s in self.sent), self.sent)
+
+
+class TestRetryAfterDoneButTimedOut(TimeoutBase):
+    """Issue #695 п.5."""
+    def test_merge_already_merged_gets_ok_without_a_second_merge(self):
+        import json
+        self.undo_merge_patch()
+        calls = []
+        self.patch(B, "rest_pr_state", lambda n: (True, None))
+        self.patch(B, "run_limited", lambda *a, **k: calls.append(a) or None)
+        r = B.do_merge(SUBJ, "")
+        self.assertIn("уже", r)
+        self.assertEqual(calls, [], "merge repeated for a PR that is already merged")
+
+    def undo_merge_patch(self):
+        self.patch(B, "do_merge", _REAL_MERGE)   # RetryBase replaced it with a fake; this test needs the real one
+
+    def test_task_retry_does_not_create_a_duplicate_when_the_card_exists(self):
+        import json
+        created = []
+        def sh(*cmd, inp=None, check=True):
+            return json.dumps([{"number": 5, "url": "https://x/issues/5",
+                                "body": "t\n\n" + B.task_marker("<t1@x>")}])
+        self.patch(B, "sh", sh)
+        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+        r = B.do_task("T", "body", "<t1@x>", retry=True)
+        self.assertEqual(created, [])
+        self.assertIn("https://x/issues/5", r)
+
+    def test_task_retry_creates_when_no_card_has_the_marker_and_embeds_it(self):
+        import json
+        created = []
+        self.patch(B, "sh", lambda *c, inp=None, check=True: json.dumps(
+            [{"number": 5, "url": "u", "body": "other " + B.task_marker("<other@x>")}]))
+        def rl(cmd, **k):
+            created.append(cmd)
+            return type("R", (), {"returncode": 0, "stdout": "https://x/issues/9\n", "stderr": ""})()
+        self.patch(B, "run_limited", rl)
+        B.do_task("T", "body", "<t1@x>", retry=True)
+        self.assertEqual(len(created), 1)
+        self.assertIn(B.task_marker("<t1@x>"), created[0][created[0].index("--body") + 1])
+
+    def test_task_retry_with_unreadable_card_list_is_a_refusal_not_a_blind_create(self):
+        created = []
+        self.patch(B, "sh", lambda *c, inp=None, check=True: "not json")
+        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+        with self.assertRaises(RuntimeError):
+            B.do_task("T", "body", "<t1@x>", retry=True)
+        self.assertEqual(created, [])
+
+    def test_first_attempt_does_not_pay_for_the_lookup(self):
+        seen = []
+        self.patch(B, "sh", lambda *c, inp=None, check=True: seen.append(c) or "[]")
+        self.patch(B, "run_limited", lambda cmd, **k: type("R", (), {"returncode": 0, "stdout": "u", "stderr": ""})())
+        B.do_task("T", "body", "<t1@x>", retry=False)
+        self.assertEqual(seen, [])
+
+
+_REAL_MERGE = B.do_merge
+
+
+class TestOtherPublishCallers(unittest.TestCase):
+    """Issue #695 п.6: a CallTimeout in autocommit.publish outside the bridge is a named refusal."""
+    def test_publish_named_turns_timeout_into_false_named_and_alarm(self):
+        import contextlib, io
+        levels = []
+        import llm_clients
+        old_n, old_p = llm_clients.notify, A.publish
+        llm_clients.notify = lambda t, lv=llm_clients.INFO: levels.append(lv) or True
+        def hung(*a, **k):
+            raise A.CallTimeout("TIMEOUT 180s: git push")
+        A.publish = hung
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                ok = A.publish_named(["x"], "msg")
+                with self.assertRaises(SystemExit) as se:
+                    A.publish_or_exit(["x"], "msg")
+        finally:
+            llm_clients.notify, A.publish = old_n, old_p
+        self.assertIs(ok, False)
+        self.assertEqual(se.exception.code, 1)
+        self.assertIn("TIMEOUT: публикация", out.getvalue())
+        self.assertIn(llm_clients.ALARM, levels)
+
+    def test_no_caller_outside_the_bridge_uses_the_raw_publish(self):
+        import re
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools")
+        for n in ("calibrate_auditor", "daily_audit", "daily_report", "review_round", "monthly_audit"):
+            with open(os.path.join(root, n + ".py"), encoding="utf-8") as f:
+                src = f.read()
+            self.assertIsNone(re.search(r"autocommit\.publish\(", src), n)
+            self.assertIn("autocommit.publish_named(", src, n)
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ Secrets: GMAIL_ADDRESS, GMAIL_APP_PASSWORD, MAIL_AUTH_TOKEN; опц. CONSILIUM_P
 """
 import sys
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-import base64, datetime as dt, email, email.header, hashlib, imaplib, os, re, socket, subprocess, sys, threading, time
+import base64, contextlib, datetime as dt, email, email.header, hashlib, imaplib, os, re, socket, subprocess, sys, threading, time
 import autocommit
 from autocommit import CallTimeout, run_limited
 import llm_clients as L
@@ -63,7 +63,28 @@ PROTECTED = (".github/", "tools/", "CONSILIUM_REPO", "mailbox/DECISION_",
              "mailbox/PREREG_", "mailbox/MANDATE_", "CODEOWNERS", "CLAUDE.md")
 
 IMAP_TIMEOUT = 60        # сек на одну сетевую операцию IMAP (connect/recv); issue #695
-MAIN_LIMIT = 8 * 60      # сек: общий сторож main(); дольше — стек на печать, ALARM, выход с ошибкой
+MAIN_LIMIT = 20 * 60     # сек: общий сторож main() (успешный запуск 07:00Z шёл 9м49с; предел job в #694 — 30 мин)
+WD_DIAG_TIMEOUT = 10     # сек на КАЖДЫЙ диагностический вызов сторожа (git/gh)
+WD_NOTIFY_BUDGET = 30    # сек: Telegram-уведомление (llm_clients.notify: timeout=30)
+WD_GRACE = 180           # сек между сторожем и faulthandler; обязан покрывать работу самого сторожа с запасом x2
+_STAGE = ["старт"]       # текущий этап — для сторожа
+
+@contextlib.contextmanager
+def stage(name):
+    """Этап запуска: имя -> _STAGE (сторож напечатает, где стоял) и строка со временем по выходу (в т.ч. по ошибке)."""
+    prev, _STAGE[0] = _STAGE[0], name
+    t0 = time.monotonic()
+    try:
+        yield
+    finally:
+        print(f"STAGE {name}: {time.monotonic() - t0:.1f}s", flush=True)
+        _STAGE[0] = prev
+
+def timeout_failure(failures, where, e):
+    """CallTimeout -> именованная строка в журнал запуска + failures (красный запуск + ALARM). Единый путь:
+    ни один `except Exception` не должен превращать истёкший предел в WARN/INFO/зелёный."""
+    print(f"TIMEOUT [{where}]: {e}", flush=True)
+    failures.append(f"{where}: {e}")
 
 def sh(*cmd, inp=None, check=True):
     r = run_limited(cmd, capture_output=True, text=True, input=inp)
@@ -241,19 +262,19 @@ def origin_journal_text():
     sh("git", "fetch", "origin", "main")
     return sh("git", "show", f"origin/main:{LOG}")
 
-def fresh_journal_text():
-    """Тексты origin/main и рабочей копии одним блоком (command_state убирает дубли строк)."""
+def decide(origin_text, msgid, kind, subject, raw, token):
+    """Решение по письму из текста журнала origin/main (снимок или свежее чтение) ∪ рабочая копия
+    (своя свежая строка могла ещё не доехать до origin; локальный файл читается КАЖДЫЙ раз — без сети).
+    -> (disp, skip). skip: письмо уже исполнено (Message-ID или legacy-ключ) и это не «исчерпаны повторы»."""
     local = ""
     if os.path.exists(LOG):
         with open(LOG, encoding="utf-8") as f:
             local = f.read()
-    return origin_journal_text() + "\n" + local
-
-def fresh_executed_keys():
-    """Ключи из origin/main ∪ рабочей копии (своя свежая строка могла ещё не доехать до origin)."""
-    ids, legacy = parse_journal(origin_journal_text())
-    lids, llegacy = executed_keys()
-    return ids | lids, legacy | llegacy
+    text = (origin_text or "") + "\n" + local
+    ids, legacy = parse_journal(text)
+    disp = disposition(msgid, command_state(text)) if msgid else "new"
+    executed = (msgid and msgid in ids) or (kind, subject, body_sha(raw, token)) in legacy
+    return disp, bool(disp != "retry" and executed and disp != "exhausted")
 
 def stale_log_prs(prs, now, minutes=STALE_PR_MINUTES):
     """Открытые PR лога моста (ветка auto/bridge-log-*, из этого же репозитория) старше N минут."""
@@ -350,8 +371,39 @@ def repo_url():
     slug = os.environ.get("GITHUB_REPOSITORY") or ""
     return f"https://github.com/{slug}" if slug else ""
 
-def do_task(title, body):
+TASK_MARK = "<!-- consilium-bridge msgid="
+
+def task_marker(msgid):
+    return f"{TASK_MARK}{one_line(msgid)} -->" if one_line(msgid) else ""
+
+def find_task_issue(msgid):
+    """Карточка с меткой этого письма в теле (повтор после «создано, но таймаут»). Ответ gh не разобран —
+    RuntimeError (неизвестно != «карточки нет»: дубль хуже отложенного повтора). -> url | None"""
+    import json
+    mark = task_marker(msgid)
+    if not mark:
+        return None
+    raw = sh("gh", "issue", "list", "--state", "all", "--limit", "200", "--json", "number,url,body")
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError as e:
+        raise RuntimeError(f"gh issue list: ответ не разобран: {e}")
+    if not isinstance(items, list):
+        raise RuntimeError("gh issue list: ответ не список")
+    for it in items:
+        if mark in (it.get("body") or ""):
+            return it.get("url") or f"#{it.get('number')}"
+    return None
+
+def do_task(title, body, msgid="", retry=False):
+    if retry:
+        found = find_task_issue(msgid)
+        if found:
+            print(f"TASK: карточка этого письма уже есть ({found}) — дубль не создаю")
+            return f"issue {found} (уже создан прежней попыткой, дубль не создан)"
     issue_body = body + "\n\n@claude Исполни задачу выше. Правила репозитория — в CLAUDE.md; append-only; именованные отказы; результат через PR."
+    if task_marker(msgid):
+        issue_body += "\n\n" + task_marker(msgid)
     out = run_limited(["gh", "issue", "create", "--title", title,
                           "--body", issue_body], capture_output=True, text=True, env=gh_env())
     print("issue:", out.stdout or out.stderr)
@@ -608,14 +660,37 @@ def _main_thread_stack():
     fr = sys._current_frames().get(threading.main_thread().ident)
     return "".join(traceback.format_stack(fr)) if fr else "(стек главного потока недоступен)"
 
+def _unfinished_state():
+    """Что мог оставить прерванный запуск: текущая ветка и открытые PR лога моста. Каждый вызов ограничен
+    WD_DIAG_TIMEOUT; не определилось — названо словами, не молчанием."""
+    parts = []
+    try:
+        r = run_limited(["git", "branch", "--show-current"], timeout=WD_DIAG_TIMEOUT, capture_output=True, text=True)
+        br = (r.stdout or "").strip()
+        parts.append(f"ветка={br or '(detached/пусто)'}" + ("" if br in ("main", "") else " — НЕ main, лог мог остаться на ветке"))
+    except Exception as e:
+        parts.append(f"ветка не определена: {str(e)[:80]}")
+    try:
+        r = run_limited(["gh", "pr", "list", "--state", "open", "--limit", "50", "--json", "number,headRefName"],
+                        timeout=WD_DIAG_TIMEOUT, capture_output=True, text=True)
+        import json
+        open_prs = [f"#{p['number']} {p['headRefName']}" for p in json.loads(r.stdout or "[]")
+                    if str(p.get("headRefName", "")).startswith(AUTO_LOG_PREFIX)]
+        parts.append("открытые PR лога: " + (", ".join(open_prs) or "нет"))
+    except Exception as e:
+        parts.append(f"PR лога не определены: {str(e)[:80]}")
+    return "; ".join(parts)
+
 def _watchdog_fire(limit):
     """main() не уложился в предел: назвать, на чём стоит, ALARM, выход с ошибкой (код 2)."""
     stack = _main_thread_stack()
-    print(f"WATCHDOG: main() не завершился за {limit}s — процесс завершается с ошибкой. Стоит здесь:\n{stack}",
-          flush=True)
+    where = _STAGE[0]
+    left = _unfinished_state()
+    print(f"WATCHDOG: main() не завершился за {limit}s — процесс завершается с ошибкой.\n"
+          f"Этап: {where}\nМогло остаться незавершённым: {left}\nСтоит здесь:\n{stack}", flush=True)
     try:
-        L.notify(f"Мост завис: main() не завершился за {limit}s и снят сторожем. "
-                 f"Где стоял: {stack.strip().splitlines()[-2:]}", L.ALARM)
+        L.notify(f"Мост завис: main() не завершился за {limit}s и снят сторожем. Этап: {where}. "
+                 f"Незавершённое: {left[:300]}. Где стоял: {stack.strip().splitlines()[-2:]}", L.ALARM)
     except Exception as e:
         print(f"WARN: ALARM сторожа не отправлен: {e!r}", flush=True)
     _hard_exit(2)
@@ -628,7 +703,7 @@ def main():
     timer = threading.Timer(limit, _watchdog_fire, (limit,))
     timer.daemon = True
     timer.start()
-    faulthandler.dump_traceback_later(limit + 90, exit=True)
+    faulthandler.dump_traceback_later(limit + WD_GRACE, exit=True)
     try:
         _run()
     except CallTimeout as e:   # вызов без ответа вне try-блоков _run: именованный отказ, не голая трассировка
@@ -642,119 +717,155 @@ def main():
         faulthandler.cancel_dump_traceback_later()
 
 def _run():
+    t_run = time.monotonic()
     addr = os.environ["GMAIL_ADDRESS"]; pwd = os.environ["GMAIL_APP_PASSWORD"]
     token = os.environ.get("MAIL_AUTH_TOKEN", "")
     sh("git", "config", "user.name", "consilium-bridge")
     sh("git", "config", "user.email", "actions@github.com")
     failures = []
     try:   # прямые задачи архитектора не зависят от почты: ошибка IMAP ниже их не отменяет
-        sh("git", "checkout", "main", check=False)
-        sh("git", "pull", "--rebase", check=False)
-        print(f"bridge: TASK-DIRECT дописано строк: {log_direct_tasks()}")
+        with stage("TASK-DIRECT"):
+            sh("git", "checkout", "main", check=False)
+            sh("git", "pull", "--rebase", check=False)
+            print(f"bridge: TASK-DIRECT дописано строк: {log_direct_tasks()}")
+    except CallTimeout as e:
+        timeout_failure(failures, "TASK-DIRECT: журнал прямых задач не обновлён (предел времени)", e)
     except Exception as e:
         print(f"TASK-DIRECT FAILED: {e}")
         failures.append(f"TASK-DIRECT: журнал прямых задач не обновлён ({e})")
     try:   # служебная уборка не зависит ни от почты, ни от TASK-DIRECT и красным job не делает
-        closed = close_stale_log_prs()
+        with stage("уборка висячих PR лога"):
+            closed = close_stale_log_prs()
         print(f"bridge: закрыто висячих PR лога моста: {len(closed)} {closed or ''}".rstrip())
     except CallTimeout as e:   # уборка красным не делает, но ЗАВИСАНИЕ вызова молчанием не бывает
-        print(f"TIMEOUT: уборка висячих PR лога: {e}")
-        failures.append(f"уборка PR лога: {e}")
+        timeout_failure(failures, "уборка PR лога (предел времени)", e)
     except Exception as e:
         print(f"WARN: уборка висячих PR лога не выполнена: {e}")
     try:
-        M = imaplib.IMAP4_SSL("imap.gmail.com", timeout=IMAP_TIMEOUT)
-        M.login(addr, pwd); box = open_mailbox(M)
-        print(f"bridge: mailbox {box}")
-        cands = recent_commands(M)
-        M.logout()
+        with stage("IMAP"):
+            M = imaplib.IMAP4_SSL("imap.gmail.com", timeout=IMAP_TIMEOUT)
+            M.login(addr, pwd); box = open_mailbox(M)
+            print(f"bridge: mailbox {box}")
+            cands = recent_commands(M)
+            M.logout()
     except (socket.timeout, TimeoutError) as e:   # IMAP молчит дольше IMAP_TIMEOUT на одной операции
         print(f"TIMEOUT: IMAP не ответил за {IMAP_TIMEOUT}s: {e!r}")
         failures.append(f"IMAP: нет ответа за {IMAP_TIMEOUT}s — почта не прочитана, команды не разобраны")
         cands = []
     print(f"bridge: {len(cands)} command-subject message(s) in last {WINDOW_DAYS}d", flush=True)
-    for msg, subject in cands:
-        kind, rest = parse_command(subject)
-        sender = decode_hdr(msg["From"])
-        msgid = (msg["Message-ID"] or "").strip()
-        raw, flowed, delsp = body_parts(msg)
+    snap, snap_err = None, ""    # ОДНО чтение журнала origin перед циклом: по нему решается SKIP (журнал только дописывается)
+    if cands:
         try:
-            ids, legacy = fresh_executed_keys()   # КАЖДАЯ команда: свежий origin/main, не checkout старта
+            with stage("снимок журнала origin"):
+                snap = origin_journal_text()
+        except CallTimeout as e:
+            print(f"TIMEOUT [снимок журнала origin]: {e}", flush=True)
+            snap_err = f"предел времени: {e}"
         except Exception as e:
-            print(f"JOURNAL UNREADABLE, command skipped [{kind}] {subject}: {e}")
-            failures.append(f"{kind} {subject}: журнал origin/main не прочитан ({e})")
-            continue
-        try:
-            disp = disposition(msgid, command_state(fresh_journal_text())) if msgid else "new"
-        except Exception as e:
-            print(f"JOURNAL STATE UNREADABLE, command skipped [{kind}] {subject}: {e}")
-            failures.append(f"{kind} {subject}: журнал origin/main не прочитан ({e})")
-            continue
-        if disp == "retry":      # COMMAND есть, RESULT нет: исполнение не завершено -> повтор (issue #404)
-            print(f"RETRY (нет RESULT) {kind} {msgid}")
-        elif (msgid and msgid in ids) or (kind, subject, body_sha(raw, token)) in legacy:
-            if disp != "exhausted":
+            snap_err = str(e)
+    with stage("цикл по письмам"):
+        for msg, subject in cands:
+            kind, rest = parse_command(subject)
+            sender = decode_hdr(msg["From"])
+            msgid = (msg["Message-ID"] or "").strip()
+            raw, flowed, delsp = body_parts(msg)
+            if snap is None:
+                print(f"JOURNAL UNREADABLE, command skipped [{kind}] {subject}: {snap_err}")
+                failures.append(f"{kind} {subject}: журнал origin/main не прочитан ({snap_err})")
+                continue
+            disp, skip = decide(snap, msgid, kind, subject, raw, token)
+            if skip:
                 print(f"SKIP (уже исполнено) {kind} {msgid or '(без Message-ID)'}")
                 continue
-        if addr.lower() not in sender.lower():
-            print(f"REJECT (from={sender}): {subject}"); continue
-        body = normalize_body(raw, flowed, delsp)
-        if token and f"AUTH: {token}" not in body:
-            print(f"REJECT (no auth token): {subject}"); continue
-        body = body.replace(f"AUTH: {token}", "").strip() if token else body.strip()
-        sh("git", "checkout", "main", check=False)
-        sh("git", "pull", "--rebase", check=False)   # лог пишется поверх свежего main
-        if disp == "exhausted":
-            reason = f"исчерпаны повторы ({MAX_RETRIES}): RESULT так и не получен — {TRANSIENT} или обрыв прогона"
-            try:
-                log_result(kind, subject, msgid, "refused", reason)
-            except Exception as le:
-                print(f"WARN: RESULT (исчерпаны повторы) не записан: {le}")
-            L.notify(f"Мост: команда {kind} «{subject[:80]}» не исполнена: {reason}. "
-                     f"Повтор — новым письмом.", L.ACTION)
-            print(f"EXHAUSTED {kind} {msgid}: {reason}")
-            continue
-        try:
-            log_command(kind, subject, raw, msgid, token)  # след ДО исполнения
-        except Exception as e:
-            sh("git", "checkout", "main", check=False)
-            if is_transient(str(e)):   # push/PR лога упал на стороне GitHub: команда не исполнена, строки в main нет
-                print(f"INFO {TRANSIENT}: лог команды не записан, повтор на следующем запуске [{kind}] {subject}: {e}")
-                continue
-            print(f"LOG FAILED, command skipped [{kind}] {subject}: {e}")
-            failures.append(f"{kind} {subject}: лог не записан ({e})")
-            continue
-        try:
-            result = {"TASK": lambda: do_task(rest or "Задача архитектора", body),
-                      "MERGE": lambda: do_merge(subject, body),
-                      "FILE": lambda: do_file(subject, body),
-                      "NOTIFY": lambda: do_notify(rest, body)}[kind]()
-            if isinstance(result, str) and result.startswith("SKIP"):
-                log_result(kind, subject, msgid, "refused", result)
-            else:
-                log_result(kind, subject, msgid, "ok",
-                           result if isinstance(result, str) else "исполнитель не вернул описание результата")
-        except CallTimeout as e:   # вызов завис: исход неизвестен -> RESULT НЕ пишем (ни ok, ни refused), повтор по журналу
-            print(f"TIMEOUT [{kind}] {subject}: {e} — RESULT не записан, повтор на следующем запуске")
-            failures.append(f"{kind} {subject}: {e} (RESULT не записан, повтор на следующем запуске)")
+            if disp == "retry":      # COMMAND есть, RESULT нет: исполнение не завершено -> повтор (issue #404)
+                print(f"RETRY (нет RESULT) {kind} {msgid}")
+            if addr.lower() not in sender.lower():
+                print(f"REJECT (from={sender}): {subject}"); continue
+            body = normalize_body(raw, flowed, delsp)
+            if token and f"AUTH: {token}" not in body:
+                print(f"REJECT (no auth token): {subject}"); continue
+            body = body.replace(f"AUTH: {token}", "").strip() if token else body.strip()
             try:
                 sh("git", "checkout", "main", check=False)
-            except CallTimeout as ce:
-                print(f"TIMEOUT при возврате на main: {ce}")
-        except Exception as e:
-            sh("git", "checkout", "main", check=False)
-            if is_transient(str(e)):   # RESULT НЕ пишем: его отсутствие и есть сигнал повтора; job не красный
-                print(f"INFO {TRANSIENT}: [{kind}] {subject}: {e} — повтор на следующем запуске")
+                sh("git", "pull", "--rebase", check=False)   # лог пишется поверх свежего main
+                # Письмо по снимку НЕ исполнено: непосредственно перед исполнением — СВЕЖИЙ origin и повторная проверка
+                # (параллельный прогон мог исполнить его после снимка). «Исполняется только по свежему журналу».
+                disp, skip = decide(origin_journal_text(), msgid, kind, subject, raw, token)
+            except CallTimeout as e:
+                timeout_failure(failures, f"{kind} {subject} (подготовка/свежий журнал)", e)
                 continue
-            print(f"EXEC ERROR [{kind}] {subject}: {e}")
-            failures.append(f"{kind} {subject}: {e}")
+            except Exception as e:
+                print(f"JOURNAL UNREADABLE, command skipped [{kind}] {subject}: {e}")
+                failures.append(f"{kind} {subject}: журнал origin/main не прочитан ({e})")
+                continue
+            if skip:
+                print(f"SKIP (уже исполнено, по свежему журналу) {kind} {msgid or '(без Message-ID)'}")
+                continue
+            if disp == "exhausted":
+                reason = f"исчерпаны повторы ({MAX_RETRIES}): RESULT так и не получен — {TRANSIENT} или обрыв прогона"
+                try:
+                    log_result(kind, subject, msgid, "refused", reason)
+                except CallTimeout as e:
+                    timeout_failure(failures, f"{kind} {subject}: RESULT (исчерпаны повторы) не записан (предел времени)", e)
+                except Exception as le:
+                    print(f"WARN: RESULT (исчерпаны повторы) не записан: {le}")
+                L.notify(f"Мост: команда {kind} «{subject[:80]}» не исполнена: {reason}. "
+                         f"Повтор — новым письмом.", L.ACTION)
+                print(f"EXHAUSTED {kind} {msgid}: {reason}")
+                continue
             try:
-                log_result(kind, subject, msgid, "refused", str(e))
-            except Exception as le:
-                print(f"WARN: RESULT (refused) не записан: {le}")
+                log_command(kind, subject, raw, msgid, token)  # след ДО исполнения
+            except CallTimeout as e:   # исход публикации лога неизвестен: не WARN/INFO, красный; команда НЕ исполняется
+                timeout_failure(failures, f"{kind} {subject}: лог команды (предел времени), команда не исполнена", e)
+                _back_to_main(failures)
+                continue
+            except Exception as e:
+                _back_to_main(failures)
+                if is_transient(str(e)):   # push/PR лога упал на стороне GitHub: команда не исполнена, строки в main нет
+                    print(f"INFO {TRANSIENT}: лог команды не записан, повтор на следующем запуске [{kind}] {subject}: {e}")
+                    continue
+                print(f"LOG FAILED, command skipped [{kind}] {subject}: {e}")
+                failures.append(f"{kind} {subject}: лог не записан ({e})")
+                continue
+            try:
+                with stage(f"команда {kind}"):
+                    result = {"TASK": lambda: do_task(rest or "Задача архитектора", body, msgid, disp == "retry"),
+                              "MERGE": lambda: do_merge(subject, body),
+                              "FILE": lambda: do_file(subject, body),
+                              "NOTIFY": lambda: do_notify(rest, body)}[kind]()
+                if isinstance(result, str) and result.startswith("SKIP"):
+                    log_result(kind, subject, msgid, "refused", result)
+                else:
+                    log_result(kind, subject, msgid, "ok",
+                               result if isinstance(result, str) else "исполнитель не вернул описание результата")
+            except CallTimeout as e:   # вызов завис: исход неизвестен -> RESULT НЕ пишем (ни ok, ни refused), повтор по журналу
+                timeout_failure(failures, f"{kind} {subject} (RESULT не записан, повтор на следующем запуске)", e)
+                _back_to_main(failures)
+            except Exception as e:
+                _back_to_main(failures)
+                if is_transient(str(e)):   # RESULT НЕ пишем: его отсутствие и есть сигнал повтора; job не красный
+                    print(f"INFO {TRANSIENT}: [{kind}] {subject}: {e} — повтор на следующем запуске")
+                    continue
+                print(f"EXEC ERROR [{kind}] {subject}: {e}")
+                failures.append(f"{kind} {subject}: {e}")
+                try:
+                    log_result(kind, subject, msgid, "refused", str(e))
+                except CallTimeout as te:   # RESULT refused не записан из-за зависания: красный уже есть, строка именованная
+                    print(f"TIMEOUT [RESULT refused {kind}]: {te} — RESULT не записан, повтор на следующем запуске", flush=True)
+                    failures.append(f"{kind} {subject}: RESULT (refused) не записан: {te}")
+                except Exception as le:
+                    print(f"WARN: RESULT (refused) не записан: {le}")
+    print(f"STAGE весь запуск: {time.monotonic() - t_run:.1f}s", flush=True)
     if failures:
         L.notify(f"Мост: не исполнено {len(failures)} команд(ы): " + "; ".join(f[:120] for f in failures[:3]), L.ALARM)
         sys.exit(1)
+
+def _back_to_main(failures):
+    """Вернуться на main после сбоя; зависание самого возврата — тоже красное, не молчание."""
+    try:
+        sh("git", "checkout", "main", check=False)
+    except CallTimeout as e:
+        timeout_failure(failures, "возврат на main", e)
 
 if __name__ == "__main__":
     main()
