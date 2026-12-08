@@ -25,7 +25,18 @@ import valuation as VAL    # noqa: E402,F401
 import valuation_gather as G    # noqa: E402
 import valuation_history as H    # noqa: E402
 import valuation_v4 as V    # noqa: E402
-G.ADDENDUM_ROOT = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # замок по файлу: тест не зависит от того, слит ли файл дополнения 1
+_NO_ADDENDUM_ROOT = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # замок по файлу: тест не зависит от того, слит ли файл дополнения 1
+_SAVED_ADDENDUM_ROOT = []
+
+
+def setUpModule():
+    # подмена только на время этого файла и с возвратом: состояние не утекает в другие тесты набора
+    _SAVED_ADDENDUM_ROOT.append(G.ADDENDUM_ROOT)
+    G.ADDENDUM_ROOT = _NO_ADDENDUM_ROOT
+
+
+def tearDownModule():
+    G.ADDENDUM_ROOT = _SAVED_ADDENDUM_ROOT.pop()
 
 M = 1_000_000
 PREREG = open(os.path.join(REPO, H.PREREG_FILE), encoding="utf-8").read()

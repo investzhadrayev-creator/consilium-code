@@ -76,6 +76,8 @@ def excluded_items(ranking, missing):
 
 def reserve_cell(x):
     """Ячейка таблицы: «место посчитано с запасом» и причины (пометки Денег, затем Долга; базис долга «до вычета дисконта» -- среди них); нет пометок -- «—»."""
+    if x.get("marks") is None:
+        return V.MARKS_UNDEFINED    # в записи нет поля marks (расчёт до дополнения 1) -- это не «пометок нет»
     t = V.mark_texts(x.get("marks"))
     return "%s: %s" % (V.RESERVE_PLACE, "; ".join(t)) if t else "—"
 
@@ -125,7 +127,7 @@ def main(argv=None):
         return 0 if any(x["ticker"] == t for x in r["ranked"]) else 4
     for x in r["ranked"]:
         print("%d. %s (доходность прибыли %.1f %%, отдача на капитал %.1f %%)%s" % (x["place"], x["ticker"], x["earn_yield"] * 100, x["k1"] * 100,
-                                                                              V.reserve_suffix(x.get("marks"))))
+                                                                              "; " + V.MARKS_UNDEFINED if x.get("marks") is None else V.reserve_suffix(x.get("marks"))))
     for x in excluded_items(r, missing):
         print("— %s: %s" % x)
     return 0

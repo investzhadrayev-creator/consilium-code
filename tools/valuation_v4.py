@@ -466,7 +466,7 @@ def rank_list(records, as_of=None):
         if ey <= 0 or r["k1"] <= 0:
             excl.append({"ticker": t, "reason": "не вошла: показатель не положителен"})
             continue
-        ok.append({"ticker": t, "earn_yield": ey, "k1": r["k1"], "marks": list(r.get("marks") or [])})
+        ok.append({"ticker": t, "earn_yield": ey, "k1": r["k1"], "marks": list(r["marks"] or []) if "marks" in r and r["marks"] is not None else None})    # нет поля -- None: «пометки не определены», не «пометок нет»
 
     def places(key):
         vs = sorted((x[key] for x in ok), reverse=True)
@@ -494,6 +494,9 @@ def place_line(ranking, ticker, fy):
             % (me["place"], ranking["M"], ("%.1f" % (me["earn_yield"] * 100)).replace(".", ","), ("%.1f" % (me["k1"] * 100)).replace(".", ","),
                len(ranking["excluded"]), fy if fy else "не определён"))
     return line + reserve_suffix(me.get("marks"))
+
+
+MARKS_UNDEFINED = "пометки не определены: расчёт старого вида"
 
 
 def reserve_suffix(marks):

@@ -696,6 +696,41 @@ class TestWithoutTheFileNothingChangesInNumbersOrBlockText(unittest.TestCase):
         self.assertTrue(line_with(md, "| TST |").rstrip().endswith("| — |"))
 
 
+class TestOldRecordWithoutMarksIsNotARecordWithoutMarks(unittest.TestCase):
+    """Решение архитектора по #735 (последняя доработка), п. 2: нет поля marks (расчёт старого вида) -- не то же самое, что поле есть и пустое."""
+    def test_table_tells_the_old_record_from_the_empty_marks(self):
+        R = run_scn("A_common")
+        recs, _ = rank_inputs(R)
+        old = {k: v for k, v in recs[1].items() if k != "marks"}      # AAA: расчёт до правки, поля нет
+        recs = [recs[0], old, recs[2]]                                 # BBB: поле есть, пустое
+        ranking = V.rank_list(recs, T.AS_OF)
+        md = RANK.markdown_table(ranking, recs, [], T.AS_OF)
+        self.assertTrue(line_with(md, "| AAA |").rstrip().endswith("| %s |" % V.MARKS_UNDEFINED), line_with(md, "| AAA |"))
+        self.assertTrue(line_with(md, "| BBB |").rstrip().endswith("| — |"), line_with(md, "| BBB |"))
+        by = {x["ticker"]: x for x in ranking["ranked"]}
+        self.assertIsNone(by["AAA"]["marks"])
+        self.assertEqual(by["BBB"]["marks"], [])
+
+    def test_the_undefined_marks_do_not_change_the_places(self):
+        R = run_scn("A_common")
+        recs, r1 = rank_inputs(R)
+        old = [{k: v for k, v in x.items() if k != "marks"} for x in recs]
+        r2 = V.rank_list(old, T.AS_OF)
+        self.assertEqual([(x["ticker"], x["place"]) for x in r1["ranked"]], [(x["ticker"], x["place"]) for x in r2["ranked"]])
+
+
+class TestHistoryAnswerDoesNotNeedMarks(unittest.TestCase):
+    """Решение архитектора по #735, п. 4: valuation_history.strict_answer зовёт V.answer_a без пометок -- на ответ пометки не влияют."""
+    def test_answer_a_gives_the_same_answer_with_and_without_marks(self):
+        marks = [{"kind": "cash", "code": "cash_only", "text": "тест"}, {"kind": "debt", "code": "debt_all_liabilities", "text": "тест"}]
+        for price in (5.0, 20.0, 60.0, 200.0):
+            for v, buy in ((50.0, 38.0), (10.0, 7.0)):
+                for neg in (False, True):
+                    a = V.answer_a(price, v, buy, v, neg, False, False)["answer"]
+                    b = V.answer_a(price, v, buy, v, neg, False, False, None, marks)["answer"]
+                    self.assertEqual(a, b, (price, v, neg))
+
+
 class TestRecordedSnapshots(unittest.TestCase):
     def pair(self, t):
         sec, px = F.Snap.load(t)
