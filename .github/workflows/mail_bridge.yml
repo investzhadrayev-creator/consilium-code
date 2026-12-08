@@ -16,6 +16,7 @@ concurrency: { group: bridge, cancel-in-progress: false }
 jobs:
   bridge:
     runs-on: ubuntu-latest
+    timeout-minutes: 30           # 08.12.2026: запуски шли 10 и 22+ минут вместо 1–2 и держали очередь команд; предел — от бесконечного ожидания
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -28,4 +29,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python3 tools/mail_bridge.py
+        run: python3 -u tools/mail_bridge.py   # -u: журнал пишется сразу, по зависшему запуску видно, где он стоит
