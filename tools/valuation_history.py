@@ -41,7 +41,6 @@ TOOL_VERSION = "2026-12-08/1"
 PIN_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN.md"
 PREREG_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK.md"
 LAW_FILE = V.LAW_V4_FILE
-TOOL_PATHS = ("tools/", "config/", "CONSILIUM_REPO_v4_2_83/")   # после закрепления в этих путях изменений быть не должно
 ALLOWED_AFTER_PIN = ("mailbox/", "journal/", "Reports/")         # сюда постоянно пишет автоматика; .github/, tools/, config/, код -- нет
 
 # ----------------------------------------------------------------------------- константы порядка (сверяются с его текстом тестом)
@@ -81,6 +80,7 @@ TELEGRAM_OTHER = "Решает оператор новым законом; до 
 YES, NO, UNK = "да", "нет", "не определено"
 SIC_BASIS = "код SIC — на день выгрузки, истории кода у SEC нет"
 EXCHANGE_BASIS = "биржа — по данным Tiingo на день выгрузки, истории биржи нет"
+SPLIT_UNKNOWN = "в данных Tiingo нет splitFactor за %d дн. до D: сплиты неизвестны, расчёт по цене невозможен"
 NO_10K_UNKNOWN = "не удалось установить, есть ли годовой отчёт, поданный раньше D"
 CALC_ERROR_REASON = "ошибка расчёта"
 PROVISIONAL = "вывод предварительный: есть ошибки расчёта, применяется п. 8.3 порядка"
@@ -222,7 +222,23 @@ def check_companies(pin):
     return by
 
 
-def check_lock(root=ROOT, git_fn=None, pin_path=None):
+def check_tree_clean(git_fn, out_dir=None):
+    """Отказ при любых незакоммиченных изменениях (включая неотслеживаемые файлы) вне mailbox/, journal/, Reports/ и папки вывода запуска.
+    Охраняется всё, кроме разрешённого: имя рабочего дерева не зашито."""
+    rc, dirty = git_fn(["status", "--porcelain", "--untracked-files=all", "--no-renames"])
+    if rc != 0:
+        raise NamedRefusal("PIN_TREE_DIRTY", "git status не выполнился: чистоту дерева установить нельзя")
+    skip = tuple(ALLOWED_AFTER_PIN)
+    if out_dir:
+        rel = os.path.relpath(os.path.realpath(out_dir), os.path.realpath(ROOT)).replace(os.sep, "/")
+        if not rel.startswith(".."):
+            skip += (rel.rstrip("/") + "/",)
+    bad = [ln for ln in dirty.splitlines() if ln and not ln.split(None, 1)[-1].strip('"').startswith(skip)]
+    if bad:
+        raise NamedRefusal("PIN_TREE_DIRTY", "в рабочем дереве есть неучтённые изменения вне mailbox/, journal/, Reports/ и папки вывода: %s" % bad[:3])
+
+
+def check_lock(root=ROOT, git_fn=None, pin_path=None, out_dir=None):
     """Отказывается (NamedRefusal), если закрепление не выполнено. Возвращает (pin, таблица компаний)."""
     git_fn = git_fn or git_runner(root)
     path = pin_path or os.path.join(root, PIN_FILE)
@@ -240,9 +256,7 @@ def check_lock(root=ROOT, git_fn=None, pin_path=None):
         bad = [n for n in names.splitlines() if n and not n.startswith(ALLOWED_AFTER_PIN)]
         if rc != 0 or bad:
             raise NamedRefusal("PIN_COMMIT_MISMATCH", "после закреплённого коммита изменены файлы вне mailbox/, journal/, Reports/: %s" % ", ".join(bad[:5] or ["git diff не выполнился"]))
-    rc, dirty = git_fn(["status", "--porcelain", "--"] + list(TOOL_PATHS))
-    if rc != 0 or dirty:
-        raise NamedRefusal("PIN_TREE_DIRTY", "в рабочем дереве есть неучтённые изменения кода: %s" % (dirty.splitlines()[:3] or "git status не выполнился"))
+    check_tree_clean(git_fn, out_dir)
     if pin.get("table_sha256") != exp["table_sha256"]:
         raise NamedRefusal("PIN_TABLE_MISMATCH", "контрольная сумма таблицы показателей %s не совпадает с записанной %s" % (exp["table_sha256"], pin.get("table_sha256")))
     if _canon_json(pin.get("params")) != _canon_json(exp["params"]):
@@ -257,9 +271,7 @@ def check_lock(root=ROOT, git_fn=None, pin_path=None):
 def make_pin(git_fn=None):
     """Текст будущего файла закрепления (в mailbox/ не пишется). Поля, которые заполняет архитектор, пустые."""
     git_fn = git_fn or git_runner(ROOT)
-    rc, dirty = git_fn(["status", "--porcelain", "--"] + list(TOOL_PATHS))
-    if rc != 0 or dirty:
-        raise NamedRefusal("PIN_TREE_DIRTY", "в рабочем дереве есть неучтённые изменения кода: закреплять нечего")
+    check_tree_clean(git_fn)
     exp = pin_content_expected(git_fn)
     exp["companies"] = [{"ticker": t, "cik": "", "tiingo": "", "share_class": ""} for t in TICKERS]
     bt = run_boundary_tests()
@@ -349,20 +361,25 @@ def merge_submission_pages(main, pages):
 # ----------------------------------------------------------------------------- цены Tiingo
 
 def parse_prices(data):
-    """Ответ Tiingo (список дней) -> {дата: {close, adj, split, div}}. Нет данных -> пустой словарь."""
+    """Ответ Tiingo (список дней) -> {дата: {close, adj, split}}. Нет данных -> пустой словарь. Нет splitFactor -> split None (неизвестно)."""
     book = {}
     for x in data or []:
         d = (x.get("date") or "")[:10]
         if d:
             book[d] = {"close": (float(x["close"]) if x.get("close") is not None else None),
                        "adj": (float(x["adjClose"]) if x.get("adjClose") is not None else None),
-                       "split": float(x.get("splitFactor") or 1.0), "div": float(x.get("divCash") or 0.0)}
+                       "split": (float(x["splitFactor"]) if x.get("splitFactor") is not None else None)}   # нет поля -- None, не 1.0; divCash не читается: доходность по adjClose
     return book
 
 
 def book_rows(book, upto):
     """Строки для рабочего расчёта: цены и сплиты не позже дня upto (п. 3.3: сплиты -- только вступившие в силу не позже D)."""
     return {d: (v["close"], v["split"]) for d, v in book.items() if d <= upto}
+
+
+def split_unknown_days(book, upto):
+    """Сколько дней не позже upto без splitFactor: сплит на эти дни неизвестен (не единица)."""
+    return sum(1 for d, v in (book or {}).items() if d <= upto and v["split"] is None)
 
 
 def total_return(book, D, E):
@@ -416,7 +433,7 @@ def enrich_provenance(I, facts):
     return I
 
 
-def classify(I, R, price_ok, source_errors):
+def classify(I, R, price_ok, source_errors, split_unknown=0):
     """п. 4.3: группа = первая подошедшая по порядку 1-5; все найденные причины сохраняются. -> {group, reasons:[{group, reason}], engine}."""
     reasons = []
 
@@ -424,8 +441,10 @@ def classify(I, R, price_ok, source_errors):
         reasons.append({"group": g, "reason": why})
     for e in source_errors:
         add(G_NODATA, "сбой источника: %s" % e)
-    if not price_ok:
+    if not price_ok and not split_unknown:
         add(G_NODATA, "в Tiingo нет цены закрытия на день D")
+    if split_unknown:
+        add(G_NODATA, SPLIT_UNKNOWN % split_unknown)
     filings = I.get("filings")
     has_10k = filings.get("has_10k") if isinstance(filings, dict) else None
     if has_10k is None:                                   # неизвестное не выводится из другого поля: именованный отказ
@@ -472,21 +491,22 @@ def strict_block(I, price):
 def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     """Одна бумага на одну дату D -> (row, inputs, attempt). Рабочий расчёт вызывается как есть; ошибка кода -- в attempt и в строке."""
     f, s = filter_facts(facts, D), filter_submissions(subs, D)
-    rows = book_rows(book, D) if book else {}
-    price_ok = bool(book) and D in book and book[D]["close"] is not None
+    su = split_unknown_days(book, D)
+    rows = book_rows(book, D) if book and not su else {}      # сплиты неизвестны -- цены в расчёт не идут
+    price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
     und = count_undated(facts, subs)
-    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "undated": und, "notes": [], "sic_basis": None}
+    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": und, "notes": [], "sic_basis": None}
     if und["facts"] or und["subs"]:
         row["notes"].append("записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (und["facts"], und["subs"]))
     I = None
     try:
         I = G.build_inputs(ticker, D, f, s, rows, exchange)
         if not price_ok:
-            I["price"] = G.refusal("NO_PRICE_ON_D", "в Tiingo нет цены закрытия на день D")
+            I["price"] = (G.refusal("SPLIT_UNKNOWN", SPLIT_UNKNOWN % su) if su else G.refusal("NO_PRICE_ON_D", "в Tiingo нет цены закрытия на день D"))
         enrich_provenance(I, f)
         R = VAL.compute(I)
-        cl = classify(I, R, price_ok, source_errors)
+        cl = classify(I, R, price_ok, source_errors, su)
         row["sic_basis"], row["has_10k_unknown"] = cl["sic_basis"], cl["has_10k_unknown"]
         if cl["sic_basis"]:
             row["notes"].append(cl["sic_basis"])
@@ -622,7 +642,7 @@ def panel_for(ticker, facts, subs, book, exchange, source_errors):
     attempt = {"ticker": ticker, "date": PANEL_DATE, "kind": "panel", "ok": True, "error": None}
     rec = {"ticker": ticker, "reports": count_10k_reports(f), "panel": None, "margin_median": None, "margins_years": 0, "why": None}
     try:
-        I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book else {}, exchange)
+        I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book and not split_unknown_days(book, PANEL_DATE) else {}, exchange)
         R = VAL.compute(I)
         rec["panel"] = (R.get("reference") or {}).get("panel")
         if rec["panel"] is None:
@@ -876,6 +896,9 @@ def assemble(data, books, bench_errors=(), tickers=TICKERS):
         for r in dates[D]["rows"]:
             if r.get("has_10k_unknown"):
                 deviations.append("%s на %s: %s (группа 1, п. 4.3)" % (r["ticker"], D, NO_10K_UNKNOWN))
+        for r in dates[D]["rows"]:
+            if r.get("split_unknown"):
+                deviations.append("%s на %s: %s (группа 1)" % (r["ticker"], D, SPLIT_UNKNOWN % r["split_unknown"]))
     for r in dates[D1]["rows"]:                  # записи без даты подачи не используются, но считаются (по компании; от D не зависят)
         if r["undated"]["facts"] or r["undated"]["subs"]:
             deviations.append("%s: записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (
@@ -1117,13 +1140,15 @@ def main(argv=None):
         if a.mode == "selftest":
             if not a.out or not a.tickers:
                 ap.error("нужно: selftest --tickers A,B --out <папка>")
-            res = selftest(LiveSource(), a.tickers.split(","), a.out)
+            ts = check_probe_tickers(a.tickers.split(","))      # ПЕРВОЙ: до env и до любой сети
+            check_probe_out(a.out)
+            res = selftest(LiveSource(), ts, a.out)
             print("проба готова: %s (не проверка правил)" % a.out)
             return 4 if res["deviations"] else 0
         if a.mode != "run" or not a.out or a.tickers:
             ap.error("нужно: run --out <папка> или --make-pin (--tickers -- только у selftest)")
         git_fn = git_runner(ROOT)
-        pin, companies = check_lock(ROOT, git_fn)
+        pin, companies = check_lock(ROOT, git_fn, None, a.out)
         src = LiveSource()
         res, fetched = run_check(src, companies)
         write_run(a.out, res, fetched, run_meta(git_fn, os.path.join(ROOT, PIN_FILE)))

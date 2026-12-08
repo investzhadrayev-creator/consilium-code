@@ -1075,10 +1075,17 @@ class ProbeSource(FakeSource):
 class TestProbeOutsideTheList(unittest.TestCase):
     def test_a_ticker_from_the_watchlist_refuses_before_any_network(self):
         for t in ("ADBE", "msft", "VOO", "ZZZA,ADBE"):
-            with mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), redirect_stderr(io.StringIO()) as err, \
-                    tempfile.TemporaryDirectory() as d:
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), \
+                    redirect_stderr(io.StringIO()) as err, tempfile.TemporaryDirectory() as d:
                 self.assertEqual(H.main(["selftest", "--tickers", t, "--out", d]), 2, t)
-            self.assertIn("SELFTEST_IN_WATCHLIST", err.getvalue())
+            self.assertIn("SELFTEST_IN_WATCHLIST", err.getvalue(), t)
+            self.assertNotIn("NO_SEC_USER_AGENT", err.getvalue(), t)
+
+    def test_with_an_empty_environment_a_ticker_outside_the_list_reaches_the_env_check(self):
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), \
+                redirect_stderr(io.StringIO()) as err, tempfile.TemporaryDirectory() as d:
+            self.assertEqual(H.main(["selftest", "--tickers", "ZZZA", "--out", d]), 2)
+        self.assertIn("NO_SEC_USER_AGENT", err.getvalue())
 
     def test_the_watchlist_is_read_from_the_file_and_an_unreadable_one_refuses(self):
         with tempfile.TemporaryDirectory() as root:
@@ -1099,11 +1106,17 @@ class TestProbeOutsideTheList(unittest.TestCase):
                 H.check_probe_tickers(bad)
 
     def test_results_are_never_written_into_the_mailbox(self):
-        for out in (os.path.join(REPO, "mailbox"), os.path.join(REPO, "mailbox", "probe_x")):
-            with self.assertRaises(H.NamedRefusal) as cm:
-                H.selftest(ProbeSource(), ["ZZZA"], out, REPO)
-            self.assertEqual(cm.exception.code, "SELFTEST_OUT_IN_MAILBOX")
-            self.assertFalse(os.path.exists(os.path.join(REPO, "mailbox", "probe_x")))
+        with tempfile.TemporaryDirectory() as root:                  # временный корень: проба не должна писать в настоящий mailbox/
+            os.makedirs(os.path.join(root, "mailbox"))
+            os.makedirs(os.path.join(root, "config"))
+            with open(os.path.join(root, "config", "watchlist.csv"), "w") as fh:
+                fh.write("ticker\nQQQQ\n")
+            for out in (os.path.join(root, "mailbox"), os.path.join(root, "mailbox", "probe_x")):
+                with self.assertRaises(H.NamedRefusal) as cm:
+                    H.selftest(ProbeSource(), ["ZZZA"], out, root)
+                self.assertEqual(cm.exception.code, "SELFTEST_OUT_IN_MAILBOX")
+                self.assertFalse(os.path.exists(os.path.join(root, "mailbox", "probe_x")))
+                self.assertEqual(os.listdir(os.path.join(root, "mailbox")), [])
 
     def test_the_full_path_runs_without_a_pin_and_the_report_starts_with_the_probe_line(self):
         before = sorted(os.listdir(os.path.join(REPO, "mailbox")))
@@ -1124,6 +1137,80 @@ class TestProbeOutsideTheList(unittest.TestCase):
             H.selftest(ProbeSource(), ["ZZZA", "NOPE"], d, REPO)
         self.assertEqual(cm.exception.code, "SELFTEST_NO_CIK")
         self.assertIn("NOPE", cm.exception.reason)
+
+
+class TestDirtyTreeAnywhere(unittest.TestCase):
+    def code(self, dirty, out_dir=None):
+        try:
+            H.check_tree_clean(fake_git(dirty=dirty), out_dir)
+        except H.NamedRefusal as e:
+            return e.code
+        return None
+
+    def test_any_change_outside_mailbox_journal_reports_refuses(self):
+        for ln in (" M tools/valuation.py", "?? .github/workflows/run.yml", " M CONSILIUM_REPO_v4_2_99/run_tests.py", "?? README.md",
+                   " M config/watchlist.csv", "A  mailbox_x/a.md", "?? Reports_old/a.md", "M tools/x.py"):
+            self.assertEqual(self.code(ln), "PIN_TREE_DIRTY", ln)
+
+    def test_changes_in_the_allowed_folders_and_the_run_output_do_not_refuse(self):
+        self.assertIsNone(self.code(" M mailbox/a.md\n?? journal/x.log\n?? Reports/floor1/r.md"))
+        out = os.path.join(H.ROOT, "runs_out")
+        self.assertIsNone(self.code("?? runs_out/result.json", out))
+        self.assertEqual(self.code("?? runs_outx/result.json", out), "PIN_TREE_DIRTY")
+
+    def test_untracked_files_are_listed_individually(self):
+        seen = []
+        H.check_tree_clean(lambda a: seen.append(a) or (0, ""))
+        self.assertIn("--untracked-files=all", seen[0])
+
+    def test_a_failing_git_status_refuses_and_does_not_pass(self):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_tree_clean(lambda a: (1, ""))
+        self.assertEqual(cm.exception.code, "PIN_TREE_DIRTY")
+
+    def test_a_dirty_workflow_file_is_refused(self):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_tree_clean(fake_git(dirty="?? .github/workflows/x.yml"))
+        self.assertEqual(cm.exception.code, "PIN_TREE_DIRTY")
+
+
+class TestMissingSplitFactorIsARefusal(unittest.TestCase):
+    def test_parse_prices_keeps_a_missing_split_factor_unknown_and_does_not_read_divcash(self):
+        b = H.parse_prices([{"date": "2021-12-30T00:00:00+00:00", "close": 5.0, "adjClose": 5.0},
+                            {"date": "2021-12-29T00:00:00+00:00", "close": 5.0, "adjClose": 5.0, "splitFactor": 2.0, "divCash": "не число"}])
+        self.assertIsNone(b["2021-12-30"]["split"])
+        self.assertEqual(b["2021-12-29"]["split"], 2.0)
+        self.assertNotIn("div", b["2021-12-30"])
+
+    def test_a_security_with_a_missing_split_factor_before_D_is_group_1_with_the_reason_and_a_deviation(self):
+        bk = book()
+        bk["2021-12-20"] = {"close": 20.0, "adj": 20.0, "split": None}
+        r, _, att = cell(bk=bk)
+        self.assertTrue(att["ok"])
+        self.assertEqual(r["group"], "NO_DATA")
+        self.assertEqual(r["split_unknown"], 1)
+        self.assertIn(H.SPLIT_UNKNOWN % 1, [x["reason"] for x in r["reasons"]])
+        self.assertIsNone(r["price"])
+        self.assertIsNone(r["strict_answer"])
+        data = {"facts": hfacts(), "subs": hsubs(), "book": bk, "exchange": "NASDAQ", "errors": []}
+        res = H.assemble({t: data for t in ("TST",)}, {"TST": bk, H.BENCH: book()}, (), ["TST"])
+        self.assertTrue(any("splitFactor" in d and "TST" in d for d in res["deviations"]))
+
+    def test_a_missing_split_factor_after_D_does_not_touch_the_cell(self):
+        bk = book()
+        bk[H.END] = {"close": 20.0, "adj": 20.0, "split": None}
+        r = cell(bk=bk)[0]
+        self.assertEqual(r["split_unknown"], 0)
+        self.assertNotIn(H.SPLIT_UNKNOWN % 1, [x["reason"] for x in r["reasons"]])
+
+    def test_the_panel_does_not_use_prices_with_unknown_splits(self):
+        bk = book()
+        bk[H.PANEL_DATE] = {"close": 20.0, "adj": 20.0, "split": None}
+        seen = []
+        orig = H.G.build_inputs
+        with mock.patch.object(H.G, "build_inputs", side_effect=lambda t, d, f, s, rows, ex: seen.append((d, rows)) or orig(t, d, f, s, rows, ex)):
+            H.panel_for("TST", hfacts(), hsubs(), bk, "NASDAQ", [])
+        self.assertEqual([rows for d, rows in seen if d == H.PANEL_DATE], [{}])
 
 
 if __name__ == "__main__":
