@@ -1185,8 +1185,9 @@ class TestMissingSplitFactorIsARefusal(unittest.TestCase):
     def test_a_security_with_a_missing_split_factor_before_D_is_group_1_with_the_reason_and_a_deviation(self):
         bk = book()
         bk["2021-12-20"] = {"close": 20.0, "adj": 20.0, "split": None}
-        r, _, att = cell(bk=bk)
+        r, I, att = cell(bk=bk)
         self.assertTrue(att["ok"])
+        self.assertEqual(I["price"]["refused"], "SPLIT_UNKNOWN")          # вход цены -- именованный отказ, не «нет цены»
         self.assertEqual(r["group"], "NO_DATA")
         self.assertEqual(r["split_unknown"], 1)
         self.assertIn(H.SPLIT_UNKNOWN % 1, [x["reason"] for x in r["reasons"]])
