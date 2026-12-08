@@ -272,15 +272,21 @@ def origin_journal_text():
     sh("git", "fetch", "origin", "main")
     return sh("git", "show", f"origin/main:{LOG}")
 
-def decide(origin_text, msgid, kind, subject, raw, token):
-    """Решение по письму из текста журнала origin/main (снимок или свежее чтение) ∪ рабочая копия
-    (своя свежая строка могла ещё не доехать до origin; локальный файл читается КАЖДЫЙ раз — без сети).
-    -> (disp, skip). skip: письмо уже исполнено (Message-ID или legacy-ключ) и это не «исчерпаны повторы»."""
+def merged_journal(origin_text):
+    """Журнал origin/main (снимок или свежее чтение) ∪ рабочая копия (своя свежая строка могла ещё не доехать
+    до origin; локальный файл читается КАЖДЫЙ раз — без сети)."""
     local = ""
     if os.path.exists(LOG):
         with open(LOG, encoding="utf-8") as f:
             local = f.read()
     text = (origin_text or "") + "\n" + local
+    return text
+
+def decide(origin_text, msgid, kind, subject, raw, token):
+    """Решение по письму из текста журнала origin/main (снимок или свежее чтение) ∪ рабочая копия
+    (своя свежая строка могла ещё не доехать до origin; локальный файл читается КАЖДЫЙ раз — без сети).
+    -> (disp, skip). skip: письмо уже исполнено (Message-ID или legacy-ключ) и это не «исчерпаны повторы»."""
+    text = merged_journal(origin_text)
     ids, legacy = parse_journal(text)
     disp = disposition(msgid, command_state(text)) if msgid else "new"
     executed = (msgid and msgid in ids) or (kind, subject, body_sha(raw, token)) in legacy
@@ -734,11 +740,7 @@ def skip_by_msgid(origin_text, msgid):
     """Письмо уже исполнено по Message-ID (тело для решения не нужно). Те же правила, что в decide()."""
     if not msgid:
         return False
-    local = ""
-    if os.path.exists(LOG):
-        with open(LOG, encoding="utf-8") as f:
-            local = f.read()
-    text = (origin_text or "") + "\n" + local
+    text = merged_journal(origin_text)
     return msgid in parse_journal(text)[0] and disposition(msgid, command_state(text)) not in ("retry", "exhausted")
 
 def _hard_exit(code):
