@@ -34,6 +34,7 @@ ANSWER_RU = {"BUY": "Покупать", "WAIT": "Ждать", "DONT_BUY": "Не 
              "SPEC_REQUIRED_ABOVE": "Спекулятивная бумага: требуемый рост выше фактического",
              "SPEC_REQUIRED_NOT_ABOVE": "Спекулятивная бумага: требуемый рост не выше фактического"}
 LAW_NOT_ACCEPTED = "редакция 4 правил не принята: файла закона нет в репозитории или его sha256 не совпадает"
+ADDENDUM_FILE_IGNORED = "файл дополнения 1 есть в репозитории, а выход говорит «не принято»: замок и файл разошлись, такой выход не публикуется"
 ADDENDUM_NOT_ACCEPTED = "дополнение 1 заявлено принятым, но файла дополнения нет в репозитории или его sha256 не совпадает"
 NO_PORTFOLIO_LINE = None
 
@@ -172,7 +173,7 @@ def _rank_record(I, c, panel, marks=None):
             "market_cap": (p * s0 if num(p) and num(s0) else None), "debt": val(I.get("debt")), "cash": val(I.get("cash")),
             "k1": (k1 or {}).get("value"), "debt_basis": (I.get("debt") or {}).get("basis") if not is_ref(I.get("debt")) else None,
             "debt_basis_note": (I.get("debt") or {}).get("basis_note") if not is_ref(I.get("debt")) else None,
-            "marks": list(marks or []), "reserve": bool(marks)}
+            "marks": list(marks or [])}
 
 
 def _blank(I):
@@ -351,6 +352,8 @@ def can_publish(R, text=None):
         why.append("выход не по редакции 4")
     if V.addendum_on(I.get("addendum1")) and not V.addendum_accepted(I.get("addendum1"), G.ADDENDUM_ROOT or ROOT):
         why.append(ADDENDUM_NOT_ACCEPTED)
+    if not V.addendum_on(I.get("addendum1")) and os.path.isfile(os.path.join(G.ADDENDUM_ROOT or ROOT, V.ADDENDUM1_FILE)):
+        why.append(ADDENDUM_FILE_IGNORED)       # замок и файл разошлись в обратную сторону: файл есть, а выход читал по-старому
     try:
         R2 = compute(I)
     except Exception as e:      # входы испорчены -- публикации нет

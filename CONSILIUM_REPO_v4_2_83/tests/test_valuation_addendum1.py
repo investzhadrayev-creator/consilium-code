@@ -134,7 +134,7 @@ def rank_inputs(R, extra=()):
     rec = copy.deepcopy(R["rank_record"])
     others = []
     for t, oi, mc in (("AAA", 9e6, 90e6), ("BBB", 8e6, 100e6)):
-        o = dict(rec, ticker=t, op_income=oi, market_cap=mc, marks=[], reserve=False)
+        o = dict(rec, ticker=t, op_income=oi, market_cap=mc, marks=[])
         others.append(o)
     recs = [rec] + others
     return recs, V.rank_list(recs, T.AS_OF)
@@ -266,7 +266,7 @@ class TestLockByAddendumFile(unittest.TestCase):
         self.assertEqual((c["refused"], c["missing"]), ("CASH_UNREAD", "краткосрочных вложений"))      # «Деньги не определены», как раньше
         self.assertIsNone(R["reference"]["debt_minus_cash"])
         self.assertEqual((R["reading"]["accepted"], R["reading"]["line"], R["reading"]["marks"]), (False, OFF_LINE, []))
-        self.assertFalse(R["rank_record"]["reserve"])
+        self.assertNotIn("reserve", R["rank_record"])      # отдельного поля «с запасом» нет: таблица и строка места читают пометки (marks)
         self.assertIn("не определены — в отчёте найдены денежные средства, но не найдена строка краткосрочных вложений", VAL.render_text(R))
 
     def test_state_on_reads_cash_only_with_the_note_and_says_so(self):
@@ -577,6 +577,125 @@ class TestMarkNeverImprovesThePlaceAndNeverChangesEngineA(unittest.TestCase):
         self.assertEqual(run_scn("A_buy", ("cash_only",), OFF)["answer"], "BUY")
 
 
+class TestEngineBAnswerDependsOnNumbersNotOnMarks(unittest.TestCase):
+    """Решение архитектора по #735, п. 4: пометка сама по себе ответ движка Б не меняет; ответ меняется только из-за самих чисел Денег и Долга."""
+    B_KINDS = [(), ("cash_only",), ("debt_current_only",), ("debt_all_liabilities",), ("cash_only", "debt_current_only"), ("cash_only", "debt_all_liabilities")]
+
+    @staticmethod
+    def numbers(R):
+        """Всё, что считает движок Б, кроме текстов пометок и причин риска (причины -- слова, их число сверяется отдельно)."""
+        st = R["steps"]
+        return {k: v for k, v in st.items() if k not in ("marks", "risk", "answer")}
+
+    def test_the_same_numbers_with_and_without_the_marks_give_the_same_answer_and_the_same_arithmetic(self):
+        checked = 0
+        for scn in ("B_risk", "B_special"):
+            for kinds in self.B_KINDS:
+                I = build(scenario_facts(scn, kinds), PRICE[scn], ON)
+                marked = VAL.compute(I)
+                I2 = copy.deepcopy(I)
+                I2["addendum1"] = copy.deepcopy(OFF)       # числа Денег и Долга те же (уже прочитаны), только пометок больше нет
+                bare = VAL.compute(I2)
+                self.assertEqual((marked["inputs"]["cash"], marked["inputs"]["debt"]), (bare["inputs"]["cash"], bare["inputs"]["debt"]))
+                self.assertEqual(bare["reading"]["marks"], [])
+                if kinds:
+                    self.assertTrue(marked["reading"]["marks"], (scn, kinds))     # без этого сравнение пусто: пометка действительно есть
+                self.assertEqual(marked["engine"], "B")
+                self.assertEqual((marked["answer"], marked["status"]), (bare["answer"], bare["status"]), (scn, kinds))
+                self.assertEqual(self.numbers(marked), self.numbers(bare), (scn, kinds))
+                self.assertEqual(len(marked["steps"]["risk"]), len(bare["steps"]["risk"]), (scn, kinds))
+                checked += 1
+        self.assertEqual(checked, 12)
+
+    def test_the_answer_changes_only_when_the_numbers_of_cash_or_debt_changed(self):
+        changed_by_numbers = 0
+        for scn in ("B_risk", "B_special"):
+            for kinds in self.B_KINDS:
+                f = scenario_facts(scn, kinds)
+                on, off = calc(f, PRICE[scn], ON), calc(f, PRICE[scn], OFF)
+                nums = lambda R: tuple(val_of(R["inputs"][k]) for k in ("cash", "debt"))
+                if (on["answer"], on["status"]) != (off["answer"], off["status"]):
+                    self.assertNotEqual(nums(on), nums(off), "ответ изменился, а числа Денег и Долга те же: %s %s" % (scn, kinds))
+                    changed_by_numbers += 1
+                if nums(on) == nums(off):
+                    self.assertEqual((on["answer"], on["status"]), (off["answer"], off["status"]), (scn, kinds))
+        self.assertEqual(changed_by_numbers, 6)       # только случаи, где без дополнения Деньги «не определены» (cash_only), с дополнением -- прочитаны
+        on, off = calc(scenario_facts("B_risk", ("cash_only",)), PRICE["B_risk"], ON), calc(scenario_facts("B_risk", ("cash_only",)), PRICE["B_risk"], OFF)
+        self.assertEqual((off["answer"], on["answer"]), ("NOT_COMPUTED", "SPEC_HIGH_RISK"))
+        self.assertEqual((off["refusal"]["refused"], val_of(on["inputs"]["cash"])), ("CASH_UNREAD", 10 * M))
+
+
+def val_of(x):
+    return None if G.is_ref(x) else x.get("value")
+
+
+class TestFileThereButOutputSaysNotAccepted(unittest.TestCase):
+    """Решение архитектора по #735, п. 5: расхождение замка и файла не проходит молча -- и в сторону «заявлено, файла нет» (есть пин выше), и в обратную."""
+    def test_an_output_read_the_old_way_is_not_published_once_the_file_is_in_the_tree(self):
+        R = VAL.compute(build(scenario_facts("A_common", ("cash_only",)), law=G.law_info(), addendum=OFF))
+        self.assertFalse(R["reading"]["accepted"])
+        old = G.ADDENDUM_ROOT
+        try:
+            G.ADDENDUM_ROOT = ROOT_OFF
+            self.assertEqual(VAL.can_publish(R, VAL.render_text(R)), (True, []))             # файла нет, выход «не принято» -- согласовано
+            G.ADDENDUM_ROOT = ROOT_ON
+            ok, why = VAL.can_publish(R, VAL.render_text(R))
+            self.assertFalse(ok)
+            self.assertIn(VAL.ADDENDUM_FILE_IGNORED, why)
+            self.assertEqual(VAL.guarded(R)["answer"], "NOT_COMPUTED")
+            self.assertNotIn(VAL.ADDENDUM_NOT_ACCEPTED, why)
+        finally:
+            G.ADDENDUM_ROOT = old
+
+    def test_the_four_cells_of_file_x_claim_publish_only_when_they_agree(self):
+        old = G.ADDENDUM_ROOT
+        try:
+            for root, info, want in ((ROOT_ON, ON, True), (ROOT_ON, OFF, False), (ROOT_OFF, ON, False), (ROOT_OFF, OFF, True)):
+                G.ADDENDUM_ROOT = root
+                R = VAL.compute(build(scenario_facts("A_common"), law=G.law_info(), addendum=info))
+                self.assertEqual(VAL.can_publish(R, VAL.render_text(R))[0], want, (root == ROOT_ON, info["accepted"]))
+        finally:
+            G.ADDENDUM_ROOT = old
+
+    def test_an_output_with_no_addendum_field_at_all_is_not_published_while_the_file_is_there(self):
+        I = build(scenario_facts("A_common"), law=G.law_info(), addendum=OFF)
+        del I["addendum1"]
+        R = VAL.compute(I)
+        old = G.ADDENDUM_ROOT
+        try:
+            G.ADDENDUM_ROOT = ROOT_ON
+            self.assertIn(VAL.ADDENDUM_FILE_IGNORED, VAL.can_publish(R, VAL.render_text(R))[1])
+        finally:
+            G.ADDENDUM_ROOT = old
+
+
+class TestWithoutTheFileNothingChangesInNumbersOrBlockText(unittest.TestCase):
+    """Решение архитектора по #735, п. 6. Формат таблицы списка (--markdown) меняется и без файла: добавлена колонка «Пометки» (без пометок -- «—»).
+    Числа и текст блока без файла -- прежние: значения записаны с ветки main до этой заявки (числа и sha256 текста блока)."""
+    MAIN = {"UBER": ("WAIT", 66.54, 51.18, 7633000000, 10600000000, "518ecd317db531b14f901f4c129fc9de9774d8343c402fbe4ff42cfc542ec9ef"),
+            "NVDA": ("DONT_BUY", 59.03, 45.41, "CASH_UNREAD", 8468000000, "2177bebb9c3065b2cd860e08b0164d1415fa98e70a33963efeb39cefa5f958ac"),
+            "ORCL": ("NOT_COMPUTED", None, None, 31894000000, 129541000000, "624c4158d9d9d1a50dc3fba4e0d86a71f5d76f3f86ec623898d9040851be04c0"),
+            "IONQ": ("SPEC_HIGH_RISK", None, None, 2392156000, 2756666000, "d32edcd29523a0a5e88f64a84d71ab9dc62f76f5c35ea64247125cb0634ce68e")}
+
+    def test_numbers_and_block_text_without_the_file_equal_the_recorded_values_of_main(self):
+        import hashlib
+        for t, want in self.MAIN.items():
+            sec, px = F.Snap.load(t)
+            rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
+            R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], addendum=OFF))
+            c, d = R["inputs"]["cash"], R["inputs"]["debt"]
+            got = (R["answer"], R["steps"].get("V"), R["steps"].get("buy_price"), c.get("refused") or c.get("value"), d.get("refused") or d.get("value"),
+                   hashlib.sha256(VAL.render_text(R).encode()).hexdigest())
+            self.assertEqual(got, want, t)
+
+    def test_the_list_table_without_marks_differs_from_the_old_format_only_by_the_marks_column_with_a_dash(self):
+        recs, ranking = rank_inputs(run_scn("A_common", (), OFF))
+        md = RANK.markdown_table(ranking, recs, [], T.AS_OF)
+        head = md.splitlines()[4]
+        self.assertTrue(head.endswith("| Дата расчёта | Пометки (п. 3.0 дополнения 1) |"), head)
+        self.assertTrue(line_with(md, "| TST |").rstrip().endswith("| — |"))
+
+
 class TestRecordedSnapshots(unittest.TestCase):
     def pair(self, t):
         sec, px = F.Snap.load(t)
@@ -600,7 +719,7 @@ class TestRecordedSnapshots(unittest.TestCase):
         self.assertEqual(on["reference"]["panel"]["K5"]["text"], "чистого долга нет")
         t = VAL.render_text(on)
         self.assertEqual([s for s in ("Деньги: 10,61 млрд $ (" + CASH_NOTE + ")", "К5 долг: чистого долга нет (" + CASH_NOTE + ")") if s not in t], [])
-        self.assertTrue(on["rank_record"]["reserve"])
+        self.assertTrue(on["rank_record"]["marks"])
         self.assertEqual(on["rank_record"]["marks"][0]["text"], CASH_NOTE)
 
     def test_ionq_high_risk_reason_carries_the_3_3_caveat_and_the_debt_note(self):
