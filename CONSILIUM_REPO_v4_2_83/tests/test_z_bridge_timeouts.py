@@ -387,13 +387,59 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
             B.do_task("T", "body", "<t1@x>", retry=True)
         self.assertEqual(created, [])
 
-    def _cards(self, n):
+    def _cards(self, n, with_mark=None):
         import json
-        return json.dumps([{"number": i, "url": f"https://x/issues/{i}", "body": "other"} for i in range(n)])
+        items = [{"number": i, "url": f"https://x/issues/{i}", "body": "other"} for i in range(n)]
+        if with_mark:
+            items.append({"number": 999, "url": "https://x/issues/999", "body": "t\n" + B.task_marker(with_mark)})
+        return json.dumps(items)
 
-    def test_truncated_card_list_is_a_named_refusal_not_not_found(self):
+    def _search_sh(self, answer, seen=None):
+        def sh(*cmd, inp=None, check=True):
+            if seen is not None:
+                seen.append(cmd)
+            if cmd[:3] == ("gh", "issue", "list"):
+                return answer
+            return ""
+        return sh
+
+    def test_lookup_is_a_search_by_marker_not_a_walk_over_the_list(self):
+        seen = []
+        self.patch(B, "sh", self._search_sh("[]", seen))
+        self.assertIsNone(B.find_task_issue("<t1@x>"))
+        (cmd,) = seen
+        self.assertIn("--search", cmd)
+        self.assertIn("<t1@x>", cmd[cmd.index("--search") + 1])
+        self.assertIn("in:body", cmd[cmd.index("--search") + 1])
+        self.assertEqual(cmd[cmd.index("--limit") + 1], str(B.TASK_SEARCH_LIMIT))
+
+    def test_outcome_found_returns_the_existing_card_and_nothing_is_created(self):
         created = []
-        self.patch(B, "sh", lambda *c, inp=None, check=True: self._cards(B.TASK_LIST_LIMIT))
+        self.patch(B, "sh", self._search_sh(self._cards(3, with_mark="<t1@x>")))
+        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+        r = B.do_task("T", "body", "<t1@x>", retry=True)
+        self.assertIn("https://x/issues/999", r)
+        self.assertEqual(created, [])
+
+    def test_outcome_zero_found_creates_the_card(self):
+        created = []
+        self.patch(B, "sh", self._search_sh("[]"))
+        def rl(cmd, **k):
+            created.append(cmd)
+            return type("R", (), {"returncode": 0, "stdout": "https://x/issues/9\n", "stderr": ""})()
+        self.patch(B, "run_limited", rl)
+        r = B.do_task("T", "body", "<t1@x>", retry=True)
+        self.assertEqual(len(created), 1)
+        self.assertIn("https://x/issues/9", r)
+
+    def test_search_hits_without_the_exact_marker_are_not_a_match(self):
+        # the search is fuzzy: a card mentioning another letter must not block creation
+        self.patch(B, "sh", self._search_sh(self._cards(3)))
+        self.assertIsNone(B.find_task_issue("<t1@x>"))
+
+    def test_outcome_truncated_search_without_match_is_a_named_refusal(self):
+        created = []
+        self.patch(B, "sh", self._search_sh(self._cards(B.TASK_SEARCH_LIMIT)))
         self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
         with self.assertRaises(B.TaskListTruncated) as cm:
             B.find_task_issue("<t1@x>")
@@ -402,12 +448,42 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
             B.do_task("T", "body", "<t1@x>", retry=True)
         self.assertEqual(created, [], "a card was created although absence of the marker is unproven")
 
-    def test_list_below_the_limit_is_still_a_real_not_found(self):
-        self.patch(B, "sh", lambda *c, inp=None, check=True: self._cards(B.TASK_LIST_LIMIT - 1))
-        self.assertIsNone(B.find_task_issue("<t1@x>"))
+    def test_full_page_that_contains_the_marker_is_still_found(self):
+        self.patch(B, "sh", self._search_sh(self._cards(B.TASK_SEARCH_LIMIT - 1, with_mark="<t1@x>")))
+        self.assertIn("999", B.find_task_issue("<t1@x>"))
+
+    def test_search_failure_is_a_refusal_not_a_blind_create(self):
+        for bad in ("not json", '{"a": 1}'):
+            created = []
+            self.patch(B, "sh", self._search_sh(bad))
+            self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+            with self.assertRaises(RuntimeError):
+                B.do_task("T", "body", "<t1@x>", retry=True)
+            self.assertEqual(created, [])
+
+    def test_ordinary_task_executes_when_the_repo_has_more_cards_than_any_limit(self):
+        # repository with thousands of cards: the search by marker finds none -> TASK runs normally
+        mail = self.mail("[CONSILIUM-TASK] ordinary", msgid=MID)
+        T.FakeIMAP.mails[b"1"] = mail
+        self.seed(R.cmd_line(kind="TASK", subject="ordinary"))   # one attempt, no RESULT -> retry path
+        created = []
+        base = B.sh
+        def sh(*cmd, inp=None, check=True):
+            if cmd[:3] == ("gh", "issue", "list"):
+                return "[]"          # the search answers for the marker, whatever the total number of cards
+            return base(*cmd, inp=inp, check=check)
+        self.patch(B, "sh", sh)
+        def rl(cmd, **k):
+            created.append(cmd)
+            return type("R", (), {"returncode": 0, "stdout": "https://x/issues/9\n", "stderr": ""})()
+        self.patch(B, "run_limited", rl)
+        self.patch(B, "do_task", _REAL_TASK)
+        code, out = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(created), 1)
+        self.assertTrue([r for r in self.results() if "| ok |" in r])
 
     def test_truncated_list_in_main_is_red_alarm_and_leaves_no_result_so_it_is_retried(self):
-        import json
         mail = self.mail("[CONSILIUM-TASK] truncated", msgid=MID)
         T.FakeIMAP.mails[b"1"] = mail
         self.seed(f"2026-12-08T06:00:00Z | TASK | truncated | {MID} | COMMAND")
@@ -415,7 +491,7 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
         base = B.sh
         def sh(*cmd, inp=None, check=True):
             if cmd[:3] == ("gh", "issue", "list"):
-                return self._cards(B.TASK_LIST_LIMIT)
+                return self._cards(B.TASK_SEARCH_LIMIT)
             return base(*cmd, inp=inp, check=check)
         self.patch(B, "sh", sh)
         self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
@@ -427,6 +503,23 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
         self.assertEqual(created, [])
         self.assertIn(B.L.ALARM, self.levels)
 
+    def test_exhausted_notify_failure_is_logged_and_the_loop_continues(self):
+        # 4 attempts without RESULT -> EXHAUSTED; Telegram is down; the NEXT command must still run
+        self.seed(*[R.cmd_line(ts=f"2026-11-04T1{i}:30:00Z") for i in (3, 4, 5, 6)])
+        second = "[CONSILIUM-MERGE] second PR #401"
+        T.FakeIMAP.mails[b"2"] = self.mail(second, msgid="<second@x>")
+        def notify(text, level=B.L.INFO):
+            if level == B.L.ACTION:
+                raise OSError("telegram down")
+            self.levels.append(level)
+            return True
+        self.patch(B.L, "notify", notify)
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertIn("NOTIFY FAILED", out)
+        self.assertIn("EXHAUSTED", out)
+        self.assertIn(second, self.runs, "the loop stopped at the failed notification")
+
     def test_first_attempt_does_not_pay_for_the_lookup(self):
         seen = []
         self.patch(B, "sh", lambda *c, inp=None, check=True: seen.append(c) or "[]")
@@ -436,6 +529,7 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
 
 
 _REAL_MERGE = B.do_merge
+_REAL_TASK = B.do_task
 
 
 class TestOtherPublishCallers(unittest.TestCase):

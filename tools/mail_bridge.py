@@ -47,7 +47,7 @@ TRANSIENT_RE = re.compile(
     r"Merge already in progress|RPC failed|remote end hung up|unable to access .*(?:50\d|timed out|Could not resolve)|"
     r"Connection (?:reset|timed out)", re.I)
 TRANSIENT = "GITHUB_TRANSIENT"
-TASK_LIST_LIMIT = 200   # предел выборки карточек при поиске метки письма; достигнут -> TaskListTruncated
+TASK_SEARCH_LIMIT = 30   # предел выдачи поиска по метке письма; достигнут без точного совпадения -> TaskListTruncated
 MAX_RETRIES = 3     # повторов ПОСЛЕ первой попытки; затем RESULT refused «исчерпаны повторы» + ACTION
 # Старые COMMAND-строки (до #397) RESULT-строк не имеют и повторяться НЕ должны: повтор TASK создал бы дубль issue.
 RETRY_SINCE = "2026-11-04T12:58:27Z"    # момент слияния #397 (строки RESULT) — UTC, ISO: сравнимо как строка
@@ -382,25 +382,29 @@ def task_marker(msgid):
     return f"{TASK_MARK}{one_line(msgid)} -->" if one_line(msgid) else ""
 
 def find_task_issue(msgid):
-    """Карточка с меткой этого письма в теле (повтор после «создано, но таймаут»). Ответ gh не разобран —
-    RuntimeError (неизвестно != «карточки нет»: дубль хуже отложенного повтора). -> url | None"""
+    """Карточка с меткой этого письма в теле (повтор после «создано, но таймаут»). Поиск ПО МЕТКЕ
+    (`gh issue list --search`), не перебор списка: число карточек в репозитории не влияет. Ответ не разобран /
+    выдача усечена пределом TASK_SEARCH_LIMIT без точного совпадения — отказ (неизвестно != «не найдено»:
+    дубль хуже отложенного повтора). Совпадение проверяется по точной метке в теле. -> url | None"""
     import json
     mark = task_marker(msgid)
     if not mark:
         return None
-    raw = sh("gh", "issue", "list", "--state", "all", "--limit", str(TASK_LIST_LIMIT), "--json", "number,url,body")
+    query = f'"{one_line(msgid)}" in:body'
+    raw = sh("gh", "issue", "list", "--state", "all", "--search", query,
+             "--limit", str(TASK_SEARCH_LIMIT), "--json", "number,url,body")
     try:
         items = json.loads(raw or "[]")
     except ValueError as e:
-        raise RuntimeError(f"gh issue list: ответ не разобран: {e}")
+        raise RuntimeError(f"gh issue list --search: ответ не разобран: {e}")
     if not isinstance(items, list):
-        raise RuntimeError("gh issue list: ответ не список")
-    if len(items) >= TASK_LIST_LIMIT:
-        raise TaskListTruncated(f"gh issue list: выборка усечена пределом {TASK_LIST_LIMIT} карточек — "
-                                f"отсутствие метки письма не доказано, карточка не создаётся")
+        raise RuntimeError("gh issue list --search: ответ не список")
     for it in items:
         if mark in (it.get("body") or ""):
             return it.get("url") or f"#{it.get('number')}"
+    if len(items) >= TASK_SEARCH_LIMIT:
+        raise TaskListTruncated(f"поиск метки письма: выдача усечена пределом {TASK_SEARCH_LIMIT} без точного "
+                                f"совпадения — отсутствие карточки не доказано, карточка не создаётся")
     return None
 
 def do_task(title, body, msgid="", retry=False):
@@ -817,8 +821,12 @@ def _run():
                     timeout_failure(failures, f"{kind} {subject}: RESULT (исчерпаны повторы) не записан (предел времени)", e)
                 except Exception as le:
                     print(f"WARN: RESULT (исчерпаны повторы) не записан: {le}")
-                L.notify(f"Мост: команда {kind} «{subject[:80]}» не исполнена: {reason}. "
-                         f"Повтор — новым письмом.", L.ACTION)
+                try:
+                    L.notify(f"Мост: команда {kind} «{subject[:80]}» не исполнена: {reason}. "
+                             f"Повтор — новым письмом.", L.ACTION)
+                except Exception as ne:   # сбой Telegram не прерывает цикл: строка в журнал и в failures
+                    print(f"NOTIFY FAILED [EXHAUSTED {kind}]: {ne}", flush=True)
+                    failures.append(f"{kind} {subject}: уведомление EXHAUSTED не доставлено ({ne})")
                 print(f"EXHAUSTED {kind} {msgid}: {reason}")
                 continue
             try:
