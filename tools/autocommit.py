@@ -10,8 +10,26 @@ CLI: python3 tools/autocommit.py "<сообщение>" <путь> [<путь> .
 import os, re, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+CALL_TIMEOUT = 180       # сек на ОДИН внешний вызов (git/gh); дольше — именованный отказ CallTimeout (issue #695)
+VALIDATE_TIMEOUT = 300   # сек на validate_artifacts.py
+
+class CallTimeout(RuntimeError):
+    """Внешний вызов не вернулся за предел времени. Не «ошибка команды» и не «пусто»: вызывающий обязан
+    сделать запуск красным и НЕ писать RESULT ok (повтор — по журналу)."""
+
+def run_limited(cmd, timeout=None, **kw):
+    """subprocess.run с обязательным пределом. Истёк -> строка в журнал запуска (какой вызов, сколько ждал)
+    и CallTimeout. Процесс убивает сам subprocess.run."""
+    timeout = CALL_TIMEOUT if timeout is None else timeout
+    try:
+        return subprocess.run(cmd, timeout=timeout, **kw)
+    except subprocess.TimeoutExpired:
+        what = " ".join(str(c) for c in cmd)[:200]
+        print(f"TIMEOUT: вызов не завершился за {timeout}s и убит: {what}", flush=True)
+        raise CallTimeout(f"TIMEOUT {timeout}s: {what}")
+
 def sh(*cmd, check=True, env=None):
-    r = subprocess.run(cmd, capture_output=True, text=True, env=env)
+    r = run_limited(cmd, capture_output=True, text=True, env=env)
     if check and r.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd)}: {r.stderr.strip()[:500]}")
     return r.stdout.strip()
@@ -31,8 +49,8 @@ def publish(paths, message, author="consilium-auto"):
     sh("git", "fetch", "origin", "main")
     base = sh("git", "merge-base", "origin/main", "HEAD")
     env = dict(os.environ, BASE=base, HEAD="HEAD")
-    v = subprocess.run([sys.executable, "tools/validate_artifacts.py"],
-                       capture_output=True, text=True, env=env)
+    v = run_limited([sys.executable, "tools/validate_artifacts.py"], timeout=VALIDATE_TIMEOUT,
+                    capture_output=True, text=True, env=env)
     print(v.stdout)
     sh("gh", "pr", "create", "--base", "main", "--head", branch,
        "--title", f"[auto] {message}",
@@ -51,8 +69,8 @@ def publish(paths, message, author="consilium-auto"):
             print("WARN: notify failed:", repr(e)[:200])
         return False
     for attempt in range(3):
-        r = subprocess.run(["gh", "pr", "merge", branch, "--squash", "--delete-branch"],
-                           capture_output=True, text=True)
+        r = run_limited(["gh", "pr", "merge", branch, "--squash", "--delete-branch"],
+                        capture_output=True, text=True)
         if r.returncode == 0:
             break
         print(f"autocommit: merge попытка {attempt + 1}: {r.stderr.strip()[:300]}")

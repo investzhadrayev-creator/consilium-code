@@ -24,7 +24,9 @@ Secrets: GMAIL_ADDRESS, GMAIL_APP_PASSWORD, MAIL_AUTH_TOKEN; опц. CONSILIUM_P
 """
 import sys
 sys.path.insert(0, __import__("os").path.dirname(__file__))
-import base64, datetime as dt, email, email.header, hashlib, imaplib, os, re, subprocess, sys, time
+import base64, datetime as dt, email, email.header, hashlib, imaplib, os, re, socket, subprocess, sys, threading, time
+import autocommit
+from autocommit import CallTimeout, run_limited
 import llm_clients as L
 
 LOG = "journal/architect_commands.log"
@@ -60,8 +62,11 @@ def parse_command(subject):
 PROTECTED = (".github/", "tools/", "CONSILIUM_REPO", "mailbox/DECISION_",
              "mailbox/PREREG_", "mailbox/MANDATE_", "CODEOWNERS", "CLAUDE.md")
 
+IMAP_TIMEOUT = 60        # сек на одну сетевую операцию IMAP (connect/recv); issue #695
+MAIN_LIMIT = 8 * 60      # сек: общий сторож main(); дольше — стек на печать, ALARM, выход с ошибкой
+
 def sh(*cmd, inp=None, check=True):
-    r = subprocess.run(cmd, capture_output=True, text=True, input=inp)
+    r = run_limited(cmd, capture_output=True, text=True, input=inp)
     if check and r.returncode != 0:
         raise RuntimeError(f"{cmd}: {r.stderr[:400]}")
     return r.stdout
@@ -93,7 +98,6 @@ def log_command(kind, subject, raw, msgid="", token=""):
     entry = f"{ts} | {kind} | {subject} | body_sha={body_sha(raw, token)} | msgid={msgid or 'НЕТ'}"
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(entry + "\n")
-    import autocommit
     if not autocommit.publish([LOG],
                               f"bridge: log architect command [{kind}]", author="consilium-bridge"):
         raise RuntimeError("лог команды не прошёл проверку — команда НЕ исполняется")
@@ -108,7 +112,6 @@ def log_result(kind, subject, msgid, status, detail):
              f"{one_line(detail) or 'причина не названа'} | msgid={one_line(msgid) or 'НЕТ'}")
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(entry + "\n")
-    import autocommit
     if not autocommit.publish([LOG], f"bridge: result {kind}", author="consilium-bridge"):
         print(f"WARN: RESULT не опубликован: {entry}")
         return
@@ -167,7 +170,6 @@ def log_direct_tasks(now=None):
         return 0
     with open(LOG, "a", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
-    import autocommit
     if not autocommit.publish([LOG], "bridge: log architect command [TASK-DIRECT]", author="consilium-bridge"):
         raise RuntimeError("строки TASK-DIRECT не прошли проверку публикации")
     for ln in lines:
@@ -278,7 +280,7 @@ def close_stale_log_prs(now=None):
     closed = []
     for p in stale_log_prs(json.loads(raw) if (raw or "").strip() else [], now):
         n = str(p["number"])
-        r = subprocess.run(["gh", "pr", "close", n, "--delete-branch", "--comment",
+        r = run_limited(["gh", "pr", "close", n, "--delete-branch", "--comment",
                             f"Мост: висячий служебный PR лога (ветка {p['headRefName']}) старше "
                             f"{STALE_PR_MINUTES} мин — закрыт и ветка удалена (issue #404)."],
                            capture_output=True, text=True)
@@ -350,7 +352,7 @@ def repo_url():
 
 def do_task(title, body):
     issue_body = body + "\n\n@claude Исполни задачу выше. Правила репозитория — в CLAUDE.md; append-only; именованные отказы; результат через PR."
-    out = subprocess.run(["gh", "issue", "create", "--title", title,
+    out = run_limited(["gh", "issue", "create", "--title", title,
                           "--body", issue_body], capture_output=True, text=True, env=gh_env())
     print("issue:", out.stdout or out.stderr)
     if out.returncode != 0:
@@ -468,7 +470,7 @@ def do_merge(subject, body, now=None):
     if why:
         _refuse_merge(n, why)
     title = pr.get("title") or f"PR #{n}"
-    r = subprocess.run(["gh", "pr", "merge", n, "--squash", "--delete-branch",
+    r = run_limited(["gh", "pr", "merge", n, "--squash", "--delete-branch",
                         "--match-head-commit", sha,
                         "--subject", f"[CONSILIUM-MERGE] {title} (#{n})",
                         "--body", "Слит мостом без оператора (DECISION_2026-11-01_KOD_AUTOPILOT)."],
@@ -512,7 +514,6 @@ def do_file(subject, body):
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
     if not protected:
-        import autocommit
         if not autocommit.publish([path], f"architect via bridge: {path}", author="consilium-bridge"):
             raise CommandFailed(f"FILE {path}: публикация не прошла проверку")
         print(f"FILE published: {path}")
@@ -520,7 +521,7 @@ def do_file(subject, body):
     sh("git", "add", path)
     sh("git", "commit", "-m", f"architect via bridge: {path}")
     sh("git", "push", "-u", "origin", br)
-    r = subprocess.run(["gh", "pr", "create", "--fill", "--title",
+    r = run_limited(["gh", "pr", "create", "--fill", "--title",
                         f"[ТРЕБУЕТ ОДОБРЕНИЯ ОПЕРАТОРА] {path}",
                         "--body", operator_pr_body(content)],
                        capture_output=True, text=True, env=dict(os.environ))
@@ -596,7 +597,51 @@ def recent_commands(M, days=WINDOW_DAYS):
             found.append((msg, subject))
     return found
 
+def _hard_exit(code):
+    """Жёсткий выход из потока-сторожа (sys.exit в не-главном потоке процесс не завершает). Отдельная
+    функция, чтобы тест мог подменить её и не убить прогон тестов."""
+    sys.stdout.flush(); sys.stderr.flush()
+    os._exit(code)
+
+def _main_thread_stack():
+    import traceback
+    fr = sys._current_frames().get(threading.main_thread().ident)
+    return "".join(traceback.format_stack(fr)) if fr else "(стек главного потока недоступен)"
+
+def _watchdog_fire(limit):
+    """main() не уложился в предел: назвать, на чём стоит, ALARM, выход с ошибкой (код 2)."""
+    stack = _main_thread_stack()
+    print(f"WATCHDOG: main() не завершился за {limit}s — процесс завершается с ошибкой. Стоит здесь:\n{stack}",
+          flush=True)
+    try:
+        L.notify(f"Мост завис: main() не завершился за {limit}s и снят сторожем. "
+                 f"Где стоял: {stack.strip().splitlines()[-2:]}", L.ALARM)
+    except Exception as e:
+        print(f"WARN: ALARM сторожа не отправлен: {e!r}", flush=True)
+    _hard_exit(2)
+
 def main():
+    """Сторож: _run() дольше MAIN_LIMIT -> печать стека, ALARM, exit 2. Второй рубеж — faulthandler
+    (C-поток, срабатывает и при зависании самого сторожа/уведомления/завершения интерпретера)."""
+    import faulthandler
+    limit = MAIN_LIMIT
+    timer = threading.Timer(limit, _watchdog_fire, (limit,))
+    timer.daemon = True
+    timer.start()
+    faulthandler.dump_traceback_later(limit + 90, exit=True)
+    try:
+        _run()
+    except CallTimeout as e:   # вызов без ответа вне try-блоков _run: именованный отказ, не голая трассировка
+        print(f"TIMEOUT (нет перехвата выше): {e}", flush=True)
+        try:
+            L.notify(f"Мост: вызов не вернулся за предел времени: {str(e)[:200]}", L.ALARM)
+        finally:
+            sys.exit(1)
+    finally:
+        timer.cancel()
+        faulthandler.cancel_dump_traceback_later()
+
+def _run():
     addr = os.environ["GMAIL_ADDRESS"]; pwd = os.environ["GMAIL_APP_PASSWORD"]
     token = os.environ.get("MAIL_AUTH_TOKEN", "")
     sh("git", "config", "user.name", "consilium-bridge")
@@ -612,14 +657,22 @@ def main():
     try:   # служебная уборка не зависит ни от почты, ни от TASK-DIRECT и красным job не делает
         closed = close_stale_log_prs()
         print(f"bridge: закрыто висячих PR лога моста: {len(closed)} {closed or ''}".rstrip())
+    except CallTimeout as e:   # уборка красным не делает, но ЗАВИСАНИЕ вызова молчанием не бывает
+        print(f"TIMEOUT: уборка висячих PR лога: {e}")
+        failures.append(f"уборка PR лога: {e}")
     except Exception as e:
         print(f"WARN: уборка висячих PR лога не выполнена: {e}")
-    M = imaplib.IMAP4_SSL("imap.gmail.com")
-    M.login(addr, pwd); box = open_mailbox(M)
-    print(f"bridge: mailbox {box}")
-    cands = recent_commands(M)
-    M.logout()
-    print(f"bridge: {len(cands)} command-subject message(s) in last {WINDOW_DAYS}d")
+    try:
+        M = imaplib.IMAP4_SSL("imap.gmail.com", timeout=IMAP_TIMEOUT)
+        M.login(addr, pwd); box = open_mailbox(M)
+        print(f"bridge: mailbox {box}")
+        cands = recent_commands(M)
+        M.logout()
+    except (socket.timeout, TimeoutError) as e:   # IMAP молчит дольше IMAP_TIMEOUT на одной операции
+        print(f"TIMEOUT: IMAP не ответил за {IMAP_TIMEOUT}s: {e!r}")
+        failures.append(f"IMAP: нет ответа за {IMAP_TIMEOUT}s — почта не прочитана, команды не разобраны")
+        cands = []
+    print(f"bridge: {len(cands)} command-subject message(s) in last {WINDOW_DAYS}d", flush=True)
     for msg, subject in cands:
         kind, rest = parse_command(subject)
         sender = decode_hdr(msg["From"])
@@ -681,6 +734,13 @@ def main():
             else:
                 log_result(kind, subject, msgid, "ok",
                            result if isinstance(result, str) else "исполнитель не вернул описание результата")
+        except CallTimeout as e:   # вызов завис: исход неизвестен -> RESULT НЕ пишем (ни ok, ни refused), повтор по журналу
+            print(f"TIMEOUT [{kind}] {subject}: {e} — RESULT не записан, повтор на следующем запуске")
+            failures.append(f"{kind} {subject}: {e} (RESULT не записан, повтор на следующем запуске)")
+            try:
+                sh("git", "checkout", "main", check=False)
+            except CallTimeout as ce:
+                print(f"TIMEOUT при возврате на main: {ce}")
         except Exception as e:
             sh("git", "checkout", "main", check=False)
             if is_transient(str(e)):   # RESULT НЕ пишем: его отсутствие и есть сигнал повтора; job не красный

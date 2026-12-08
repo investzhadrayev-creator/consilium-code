@@ -348,7 +348,7 @@ class TestBridgeLevels(Base):
             __import__("email").message_from_bytes(
                 b"From: op@example.com\r\nSubject: [CONSILIUM-FILE] x.md\r\nMessage-ID: <z@x>\r\n\r\nno block\r\n"),
             "[CONSILIUM-FILE] x.md")])
-        self.patch(B.imaplib, "IMAP4_SSL", lambda host: types.SimpleNamespace(
+        self.patch(B.imaplib, "IMAP4_SSL", lambda host, **k: types.SimpleNamespace(
             login=lambda *a: None, select=lambda *a, **k: ("OK", [b"1"]), logout=lambda: None))
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
             B.main()
