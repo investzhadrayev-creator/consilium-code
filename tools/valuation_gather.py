@@ -187,7 +187,7 @@ def _fact(rec, name, note=None):
 
 
 def _missing(name, end, why=None):
-    return refusal("NOT_READ", "нет показателя «%s» за ФГ %s%s" % (name, end, (": " + why) if why else ""))
+    return refusal("NOT_READ", "нет показателя «%s» за финансовый год, закончившийся %s%s" % (name, end, (": " + why) if why else ""))
 
 
 def series(facts, name, ends, as_of, spec=None):
@@ -201,7 +201,7 @@ def series(facts, name, ends, as_of, spec=None):
     top = ends[0] if ends else None
     ok = [c for c in cands if top and top in c[3]] or [c for c in cands if c[3]]
     if not ok:
-        return [refusal("NOT_READ", "нет показателя «%s» ни под одним из допустимых названий (%s) за ФГ %s" % (
+        return [refusal("NOT_READ", "нет показателя «%s» ни под одним из допустимых названий (%s) за финансовый год, закончившийся %s" % (
             name, ", ".join(t for _, t in spec["tags"]), e)) if e else refusal("ABSENT", "годового отчёта за этот год нет") for e in ends]
     best = max(ok, key=lambda c: (len(c[3]), -cands.index(c)))
     _, tag, rows, _ = best

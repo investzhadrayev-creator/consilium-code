@@ -9,6 +9,7 @@ import copy
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -374,8 +375,9 @@ class TestEngineARun(unittest.TestCase):
         self.assertNotIn("V", R["steps"])
         T = VAL.render_text(R)
         self.assertIn("прибыль за 3 года не подтверждена деньгами", T)
-        self.assertEqual(T.count("свободный денежный поток"), 3 + T.count("свободный денежный поток") - 3)    # таблица по годам печатается
-        self.assertIn("вложения в основные средства", T)
+        for y, ni in (("2025", "15,0"), ("2024", "14,0"), ("2023", "13,0")):         # таблица по годам печатается, у каждой строки -- год
+            self.assertRegex(T, r"%s: прибыль %s млн \$, деньги от основной деятельности 4,0 млн \$, вложения 3,0 млн \$, свободный поток 1,0 млн \$" % (y, ni))
+        self.assertIn("за три года свободный поток составил 7 % от прибыли — проверка не пройдена", T)
         self.assertIn("Панель качества", T)                 # показатели, от остановившего входа не зависящие, печатаются
         self.assertIn("Возраст данных", T)
 
@@ -436,6 +438,74 @@ class TestEngineARun(unittest.TestCase):
 
 
 # ----------------------------------------------------------------------------- движок Б
+
+JARGON = re.compile(r"\b(E[013]|S0|V[12]|T)\b|T−\d|\bg =|\bD =|\bM:")
+
+
+def prose(T):
+    """Текст без дат дд.мм.гггг (в них точки законны)."""
+    return re.sub(r"\d\d\.\d\d\.\d{4}", "дата", T)
+
+
+class TestHumanBlockLanguage(unittest.TestCase):    # язык блока для человека: пп. 3.10, 5.x и замечание архитектора
+    def texts(self):
+        return {"A": VAL.render_text(A()), "B": VAL.render_text(A(5.0, facts=loss_facts())),
+                "refused": VAL.render_text(A(facts=make_facts(NetCashProvidedByUsedInOperatingActivities=fact_rows({y: 4 * M for y in YEARS}))))}
+
+    def test_no_law_notation_in_human_text_for_either_engine_or_refusal(self):
+        for k, T in self.texts().items():
+            self.assertIsNone(JARGON.search(T), (k, JARGON.search(T)))
+            self.assertNotIn("ФГ", T)
+
+    def test_decimal_comma_everywhere_and_space_in_thousands(self):
+        for k, T in self.texts().items():
+            self.assertIsNone(re.search(r"\d\.\d", prose(T)), (k, re.search(r".{20}\d\.\d.{10}", prose(T))))
+        self.assertEqual(VAL.usd(1234567.891), "$1 234 567,89")
+        self.assertEqual(VAL.usd(63.86), "$63,86")
+        self.assertEqual(VAL.pct(0.15), "15,0 %")
+        self.assertEqual(VAL.usd_big(10.05e9), "10,05 млрд $")
+        self.assertEqual(VAL.usd_big(336e6), "336,0 млн $")
+        self.assertEqual(VAL.usd_big(-10e6), "−10,0 млн $")
+
+    def test_values_are_labelled_with_years_not_offsets(self):
+        T = self.texts()["A"]
+        self.assertIn("Прибыль на акцию по годам: 2025 — 1,50; 2024 — 1,40; 2023 — 1,30", T)
+        self.assertIn("К1 отдача на капитал по годам: 2025 — 7,4 %; 2024 — 7,1 %; 2023 — 6,9 %; 2022 — 6,6 %; 2021 — 6,3 %", T)
+        self.assertIn("2025: прибыль 15,0 млн $, деньги от основной деятельности 18,0 млн $, вложения 3,0 млн $, свободный поток 15,0 млн $", T)
+        self.assertIn("за три года свободный поток составил 107 % от прибыли — проверка пройдена", T)
+        B = self.texts()["B"]
+        self.assertIn("Расход денег по годам: 2025 — 11,0 млн $; 2024 — 11,0 млн $; 2023 — 11,0 млн $", B)
+        self.assertIn("Свободный денежный поток по годам: 2025 — −11,0 млн $; 2024", B)
+
+    def test_words_instead_of_notation(self):
+        A_ = self.texts()["A"]
+        for w in ("Прибыль на акцию за последний год: 1,50; средняя за три года: 1,40", "База расчёта: 1,50", "Рост в расчёте:",
+                  "Дивиденд в расчёте:", "Стоимость без роста: $12,50", "Стоимость с ростом: $15,24", "Оценка: большая из двух", "цена покупки: оценка ÷ 1,3"):
+            self.assertIn(w, A_)
+        B = self.texts()["B"]
+        for w in ("число акций: 10 000 000", "целевая маржа: 20 %", "Валовая маржа за последний год (2025): 63,3 %"):
+            self.assertIn(w, B)
+
+    def test_debt_cash_and_difference_are_one_line(self):
+        T = self.texts()["A"]
+        self.assertIn("Долг: 40,0 млн $; Деньги: 50,0 млн $; Долг минус Деньги: −10,0 млн $\n", T)
+        self.assertEqual(sum(1 for l in T.split("\n") if l.startswith("Долг")), 1)
+
+    def test_plural_agrees_with_the_number(self):
+        for n, w in ((1, "день"), (2, "дня"), (5, "дней"), (11, "дней"), (21, "день"), (22, "дня"), (112, "дней"), (342, "дня"), (0, "дней")):
+            self.assertEqual(VAL.plural(n, ("день", "дня", "дней")), w, n)
+        for n, w in ((1, "раз"), (2, "раза"), (5, "раз"), (11, "раз"), (23, "раза")):
+            self.assertEqual(VAL.plural(n, ("раз", "раза", "раз")), w, n)
+        for n, w in ((1, "год"), (3, "года"), (5, "лет"), (12, "лет"), (21, "год")):
+            self.assertEqual(VAL.plural(n, ("год", "года", "лет")), w, n)
+        self.assertEqual(VAL.frac_count(4.5, 1, ("год", "года", "лет")), "4,5 года")
+        self.assertEqual(VAL.frac_count(25.1, 1, ("раз", "раза", "раз")), "25,1 раза")
+        T = self.texts()
+        self.assertIn("прошло 342 дня", T["A"])
+        self.assertIn("выручка за 10 лет должна вырасти в 25,1 раза", T["B"])
+        self.assertIn("Срок жизни денег: 4,5 года", T["B"])
+        self.assertIn("в 50,3 раза больше сегодняшней", T["B"])
+
 
 class TestEngineBRun(unittest.TestCase):
     def test_loss_company_gets_engine_b_and_no_buy_price(self):

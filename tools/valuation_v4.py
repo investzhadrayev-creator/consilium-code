@@ -139,7 +139,7 @@ def one_off_check(ni, opi):
 def base_e0(e1, e3, fcf_t, ni_t, one_off):
     """п. 2.2. -> (E0, [названные условия словами]). Условия (а), (б), (в) -- строгие неравенства; нет входа -> отказ."""
     if not num(e1) or not num(e3):
-        return refusal("BASE_UNREAD", "не рассчитано: нет E1 или E3"), []
+        return refusal("BASE_UNREAD", "не рассчитано: нет прибыли на акцию за последний год или средней за три года"), []
     if not num(fcf_t) or not num(ni_t):
         return refusal("FCF_UNDEFINED", "не рассчитано: денежный поток не определён"), []
     why = []
@@ -185,8 +185,8 @@ def growth_g(eps_g5, eps_g3, rev_g5, rev_g3):
     out = {"all": allr, "raw_min": lo, "revenue_only": not eps, "negative": lo < 0, "capped": False}
     if lo < 0:
         out["g"] = 0.0
-        out["line"] = ("прибыль или выручка на акцию сокращаются: рост принят нулевым, оценка может быть завышена (фактический темп %.1f %% в год)"
-                       % (lo * 100))
+        out["line"] = ("прибыль или выручка на акцию сокращаются: рост принят нулевым, оценка может быть завышена (фактический темп %s %% в год)"
+                       % ("%.1f" % (lo * 100)).replace(".", ",").replace("-", "−"))
         return out
     if _F(lo) > GROWTH_CAP_A:
         out["g"], out["capped"] = float(GROWTH_CAP_A), True
@@ -363,6 +363,11 @@ def k4_cash_share(fcf3, ni3):
     return {"value": sum(fcf3[:3]) / s}
 
 
+def _years_ru(y):
+    """«4,5 года» / «12,0 года»: дробное число лет -- родительный падеж единственного числа."""
+    return ("%.1f года" % y).replace(".", ",")
+
+
 def k5_debt(debt, cash, fcf3):
     """К5: долг. Предупреждение -- больше 5 лет или «поток не покрывает долг»."""
     if not num(debt):
@@ -377,7 +382,7 @@ def k5_debt(debt, cash, fcf3):
         avg = sum(fcf3[:3]) / 3
         if avg > 0:
             y = (debt - cash) / avg
-            return {"text": "чистый долг покрывается потоком за %.1f лет" % y, "years": y, "warn": y > 5}
+            return {"text": "чистый долг покрывается потоком за %s" % _years_ru(y), "years": y, "warn": y > 5}
     return {"text": "поток не покрывает долг: свободный денежный поток не положителен", "warn": True, "years": None}
 
 
@@ -460,9 +465,10 @@ def place_line(ranking, ticker, fy):
     if me is None:
         why = next((x["reason"] for x in ranking["excluded"] if x["ticker"] == ticker), "компании нет в списке")
         return "место в списке: не посчитано (%s)" % why
-    return ("место %d из %d в списке по сочетанию отдачи на капитал и цены (доходность прибыли %.1f %%, отдача на капитал %.1f %%); "
+    return ("место %d из %d в списке по сочетанию отдачи на капитал и цены (доходность прибыли %s %%, отдача на капитал %s %%); "
             "не вошло в упорядочивание: %d; прибыль — за год %s, цена — на день расчёта"
-            % (me["place"], ranking["M"], me["earn_yield"] * 100, me["k1"] * 100, len(ranking["excluded"]), fy))
+            % (me["place"], ranking["M"], ("%.1f" % (me["earn_yield"] * 100)).replace(".", ","), ("%.1f" % (me["k1"] * 100)).replace(".", ","),
+               len(ranking["excluded"]), fy))
 
 
 # ----------------------------------------------------------------------------- раздел 4: движок Б

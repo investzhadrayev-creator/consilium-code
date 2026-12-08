@@ -16,6 +16,7 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 import sys
 from fractions import Fraction
 
@@ -362,24 +363,52 @@ def guarded(R, text=None):
 
 # ----------------------------------------------------------------------------- вывод: блок для человека
 
+def _ru(s):
+    """Десятичная запятая вместо точки."""
+    return s.replace(".", ",")
+
+
 def fm(x, f="%.2f", none="не определено"):
-    return (f % x) if num(x) else none
+    """Число с десятичной запятой и пробелом в тысячах."""
+    if not num(x):
+        return none
+    m = re.match(r"%\.(\d)f$", f)
+    nd = int(m.group(1)) if m else 2
+    return format(x, ",.%df" % nd).replace(",", " ").replace(".", ",").replace("-", "−")
 
 
 def usd(x):
-    return ("$%s" % format(x, ",.2f").replace(",", " ")) if num(x) else "не определено"
+    return ("$" + fm(x)) if num(x) else "не определено"
 
 
 def usd_big(x):
     if not num(x):
         return "не определено"
     a = abs(x)
-    s = "%.2f млрд $" % (a / 1e9) if a >= 1e9 else "%.1f млн $" % (a / 1e6) if a >= 1e6 else "%.0f $" % a
+    s = ("%s млрд $" % fm(a / 1e9) if a >= 1e9 else "%s млн $" % fm(a / 1e6, "%.1f") if a >= 1e6 else "%s $" % fm(a, "%.0f"))
     return ("−" if x < 0 else "") + s
 
 
 def pct(x, nd=1):
-    return (("%." + str(nd) + "f %%") % (x * 100)) if num(x) else "не определено"
+    return (fm(x * 100, "%." + str(nd) + "f") + " %") if num(x) else "не определено"
+
+
+def plural(n, forms):
+    """Согласование с числительным: forms = (1 день, 2 дня, 5 дней)."""
+    n = abs(int(n))
+    if 11 <= n % 100 <= 14:
+        return forms[2]
+    return forms[0] if n % 10 == 1 else forms[1] if 2 <= n % 10 <= 4 else forms[2]
+
+
+def count(n, forms):
+    return "%d %s" % (n, plural(n, forms))
+
+
+def frac_count(x, nd, forms):
+    """Число с десятичной частью: «4,5 года», «25,1 раза»; если запятой нет (nd=0) -- обычное согласование."""
+    s = fm(x, "%%.%df" % nd)
+    return "%s %s" % (s, forms[1] if nd > 0 else plural(round(x), forms))
 
 
 def ru_date(iso):
@@ -389,13 +418,28 @@ def ru_date(iso):
     return "%s.%s.%s" % (d, m, y)
 
 
+def _year(I, i):
+    """Подпись года по индексу ряда: год конца финансового года; если года нет в списке -- по соседним."""
+    ends = I.get("ends") or []
+    e = at(ends, i)
+    if e:
+        return e[:4]
+    if ends and ends[0]:
+        return str(int(ends[0][:4]) - i)
+    return "год %d назад" % i
+
+
+def _by_year(I, items, f, sep="; "):
+    return sep.join("%s — %s" % (_year(I, i), f(x)) for i, x in enumerate(items))
+
+
 def _sources(R):
     I = R["inputs"]
     T = at(I.get("ends"), 0)
     acc = sorted({a for lst in (I.get("series") or {}).values() for x in lst if isinstance(x, dict) and x.get("end") == T and x.get("accn")
                   for a in ([x["accn"]] if isinstance(x["accn"], str) else x["accn"])})
     p = I.get("price") or {}
-    return "Источники: годовые отчёты SEC (форма 10-K) за ФГ %s%s; цена — %s, закрытие %s" % (
+    return "Источники: годовые отчёты SEC (форма 10-K) за финансовый год, закончившийся %s%s; цена — %s, закрытие %s" % (
         ru_date(T), (", номера документов: " + ", ".join(acc)) if acc else "", p.get("source", "не получена"), ru_date(p.get("date")))
 
 
@@ -405,7 +449,8 @@ def _age_lines(ref):
     if a.get("days") is None:
         out.append("Возраст данных: " + (a.get("line") or "определить не удалось"))
     else:
-        out.append("Возраст данных: конец ФГ %s, прошло %d дн. до дня расчёта" % (ru_date(a["fy_end"]), a["days"]))
+        out.append("Возраст данных: финансовый год закончился %s, до дня расчёта прошло %s" % (
+            ru_date(a["fy_end"]), count(a["days"], ("день", "дня", "дней"))))
         if a.get("line"):
             out.append(a["line"])
     if a.get("quarterlies_line"):
@@ -413,13 +458,13 @@ def _age_lines(ref):
     return out
 
 
-def _panel_lines(P):
+def _panel_lines(P, I):
     if not P:
         return ["Панель качества: не определена (входы не прочитаны)"]
     L = ["Панель качества (справка, на ответ не влияет; оценки одним словом нет):"]
     k1 = P["K1"]
-    L.append("  К1 отдача на капитал: %s по годам; медиана %s%s" % (
-        ", ".join(pct(r.get("value")) if r.get("value") is not None else "не определено (%s)" % r.get("why") for r in k1["rows"]),
+    L.append("  К1 отдача на капитал по годам: %s; медиана %s%s" % (
+        _by_year(I, k1["rows"], lambda r: pct(r.get("value")) if r.get("value") is not None else "не определено (%s)" % r.get("why")),
         pct(k1.get("median")), "" if k1.get("median") is not None else " — " + k1.get("why", "")))
     k2 = P["K2"]
     L.append("  К2 валовая прибыль к активам: последний год %s; медиана %s%s" % (
@@ -442,23 +487,23 @@ def _pe_lines(pe):
     if not pe:
         return []
     pts = [p for p in pe["points"] if p.get("pe") is not None]
-    L = ["История «цена / прибыль» (справка): " + (", ".join("%s — %.1f" % (p["fy_end"][:4], p["pe"]) for p in pts) if pts else "не определено"),
-         "  сейчас: " + (("%.1f" % pe["current"]) if pe.get("current") is not None else pe["current_why"]), "  " + pe["line"]]
+    L = ["История «цена / прибыль» (справка): " + (", ".join("%s — %s" % (p["fy_end"][:4], fm(p["pe"], "%.1f")) for p in pts) if pts else "не определено"),
+         "  сейчас: " + (fm(pe["current"], "%.1f") if pe.get("current") is not None else pe["current_why"]), "  " + pe["line"]]
     return L
 
 
-def _debt_cash_lines(R):
+def _debt_cash_line(R):
+    """Долг, Деньги и их разность -- одной строкой."""
     ref = R["reference"]
     dd, cc = ref.get("debt") or {}, ref.get("cash") or {}
-    L = []
     if is_ref(dd):
-        L.append("Долг: не определён (%s)" % dd["reason"])
+        parts = ["Долг: не определён (%s)" % dd["reason"]]
     else:
-        L.append("Долг: %s%s" % (usd_big(dd.get("value")), (" — " + dd["note"]) if dd.get("liabilities_instead") else ""))
-    L.append("Деньги: %s" % (usd_big(cc.get("value")) if not is_ref(cc) else "не определены (%s)" % cc["reason"]))
+        parts = ["Долг: %s%s" % (usd_big(dd.get("value")), (" (" + dd["note"] + ")") if dd.get("liabilities_instead") else "")]
+    parts.append("Деньги: %s" % (usd_big(cc.get("value")) if not is_ref(cc) else "не определены (%s)" % cc["reason"]))
     if ref.get("debt_minus_cash") is not None:
-        L.append("Долг минус Деньги: %s" % usd_big(ref["debt_minus_cash"]))
-    return L
+        parts.append("Долг минус Деньги: %s" % usd_big(ref["debt_minus_cash"]))
+    return "; ".join(parts)
 
 
 def _place_line(R):
@@ -467,6 +512,20 @@ def _place_line(R):
     if rc:
         return "Панель качества и место в списке при пересчёте на новую цену не пересчитываются: они посчитаны на %s" % ru_date(ref.get("computed_on"))
     return V.NO_RANK_LINE
+
+
+def _cash_check_lines(I, rows, verdict):
+    L = ["  Денежная проверка по годам:"]
+    for i, r in enumerate(rows):
+        L.append("    %s: прибыль %s, деньги от основной деятельности %s, вложения %s, свободный поток %s" % (
+            _year(I, i), usd_big(r["net_income"]), usd_big(r["ocf"]), usd_big(r["capex"]), usd_big(r["fcf"])))
+    ok = all(num(r["fcf"]) and num(r["net_income"]) for r in rows) and len(rows) >= 3
+    sn = sum(r["net_income"] for r in rows) if ok else None
+    if ok and sn > 0:
+        L.append("    за три года свободный поток составил %s от прибыли — %s" % (pct(sum(r["fcf"] for r in rows) / sn, 0), verdict))
+    else:
+        L.append("    за три года свободный поток к прибыли не определён — %s" % verdict)
+    return L
 
 
 def _text_a(R):
@@ -479,24 +538,25 @@ def _text_a(R):
     L += R["lines"]
     L.append("")
     L.append("Расчёт по шагам (движок А, требуемая доходность 12 % в год, горизонт 10 лет):")
-    L.append("  Прибыль на акцию за три года (T, T−1, T−2): %s; E1 = %s; E3 = %s" % (", ".join(fm(x) for x in s["E"]), fm(s["E1"]), fm(s["E3"])))
-    L.append("  База E0 = %s%s" % (fm(s["E0"]), ("; взята меньшая из E1 и E3, потому что: " + "; ".join(s["base_why"])) if s["base_why"] else "; взята E1"))
-    L.append("  Денежная проверка (3 года, пройдена): " + "; ".join("чистая прибыль %s, деньги от основной деятельности %s, вложения %s, свободный поток %s" % (
-        usd_big(r["net_income"]), usd_big(r["ocf"]), usd_big(r["capex"]), usd_big(r["fcf"])) for r in s["cash_check"]))
+    L.append("  Прибыль на акцию по годам: %s" % _by_year(I, s["E"], fm))
+    L.append("  Прибыль на акцию за последний год: %s; средняя за три года: %s" % (fm(s["E1"]), fm(s["E3"])))
+    L.append("  База расчёта: %s%s" % (fm(s["E0"]), ("; взята меньшая из этих двух величин, потому что: " + "; ".join(s["base_why"])) if s["base_why"]
+                                       else "; взята прибыль на акцию за последний год"))
+    L += _cash_check_lines(I, s["cash_check"], "проверка пройдена")
     gg = s["growth"]
-    L.append("  Темпы роста: прибыль на акцию за 5 лет %s, за 3 года %s; выручка на акцию за 5 лет %s, за 3 года %s" % (
+    L.append("  Темпы роста в год: прибыль на акцию за 5 лет %s, за 3 года %s; выручка на акцию за 5 лет %s, за 3 года %s" % (
         pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
     g = s["g"]
-    L.append("  Взят g = %s в год%s%s" % (pct(g["g"]), " (ограничение 15 %)" if g["capped"] else "", "; рост взят только по выручке" if g["revenue_only"] else ""))
+    L.append("  Рост в расчёте: %s в год%s%s" % (pct(g["g"]), " (ограничение 15 %)" if g["capped"] else "", "; рост взят только по выручке" if g["revenue_only"] else ""))
     d = s["D"]
-    L.append("  Дивиденд D = %s на акцию%s" % (fm(d["value"]), (" — " + d["note"]) if d["note"] else ""))
-    L.append("  V1 (стоимость без роста) = E0 / 0,12 = %s" % usd(s["V1"]))
+    L.append("  Дивиденд в расчёте: %s на акцию%s" % (fm(d["value"]), (" — " + d["note"]) if d["note"] else ""))
+    L.append("  Стоимость без роста: %s (база расчёта ÷ 0,12)" % usd(s["V1"]))
     p2 = s["V2_parts"]
-    L.append("  V2 (стоимость с ростом) = %s: прибыль десятого года %s, выход ×15 даёт %s, дивиденды за 10 лет %s" % (
+    L.append("  Стоимость с ростом: %s (прибыль десятого года %s, выход ×15 даёт %s, дивиденды за 10 лет %s)" % (
         usd(s["V2"]), fm(p2["e10"]), fm(p2["exit"]), fm(p2["dividends"])))
-    L.append("  Оценка V = большая из V1 и V2 = %s; цена покупки = V / 1,3 = %s" % (usd(s["V"]), usd(s["buy_price"])))
+    L.append("  Оценка: большая из двух стоимостей — %s; цена покупки: оценка ÷ 1,3 — %s" % (usd(s["V"]), usd(s["buy_price"])))
     ig = s["implied_growth"]
-    L.append("  Рост, заложенный в цене: %s в год на 10 лет" % (pct(ig["value"]) if ig["value"] is not None else ig["line"]))
+    L.append("  Рост, заложенный в цене: %s" % ((pct(ig["value"]) + " в год на 10 лет") if ig["value"] is not None else ig["line"]))
     L.append("  Строгая линейка (для сравнения): %s%s" % (usd(s["strict"]["value"]) if s["strict"]["value"] is not None else "не определено",
                                                           (" — " + s["strict"]["line"]) if s["strict"]["value"] is not None else ""))
     pf = R.get("portfolio")
@@ -508,13 +568,13 @@ def _text_a(R):
 def _text_b(R):
     s, I = R["steps"], R["inputs"]
     L = []
-    price = val(I["price"])
     if R["status"] != "OK":
         return L
     L.append("ОТВЕТ: %s. Цены покупки этот движок не называет." % R["answer_text"])
     b, dl, mg = s["burn"], s["dilution"], s["margin"]
     if s["subtype"] == "WITH_REVENUE" and mg["M"] is not None:
-        x = "чтобы цена дала 20 %% в год, выручка за 10 лет должна вырасти в %s раз (на %s в год) при марже %s" % (fm(s.get("n"), "%.1f"), pct(s.get("x")), pct(mg["M"], 0))
+        x = "чтобы цена давала 20 %% в год, выручка за 10 лет должна вырасти в %s (на %s в год) при марже %s" % (
+            frac_count(s.get("n"), 1, ("раз", "раза", "раз")) if num(s.get("n")) else "не определено", pct(s.get("x")), pct(mg["M"], 0))
         L.append(x + ("; фактический рост за 3 года — %s в год" % pct(s.get("g3")) if s.get("g3") is not None else ""))
     elif s["subtype"] == "LOW_REVENUE":
         L.append("выручка через 10 лет должна быть не меньше %s при марже 10 %%" % usd_big(s.get("r10")))
@@ -525,24 +585,26 @@ def _text_b(R):
     L.append("")
     L.append("Расчёт по шагам (движок Б, требуемая доходность 20 % в год, горизонт 10 лет):")
     L.append("  Подтип: %s" % ("с выручкой" if s["subtype"] == "WITH_REVENUE" else "почти без выручки или мало истории выручки"))
-    L.append("  Капитализация (приближённо): %s; число акций S0 = %s" % (usd_big(s["market_cap"]), fm(s["s0"], "%.0f")))
+    L.append("  Капитализация (приближённо): %s; число акций: %s" % (usd_big(s["market_cap"]), fm(s["s0"], "%.0f")))
     L.append("  Чистая денежная позиция на акцию: %s (это строка баланса, а не нижняя граница цены)" % (usd(s["net_cash_ps"]) if s["net_cash_ps"] is not None else "не определено: долг не определён"))
-    L.append("  Расход денег по годам (T, T−1, T−2): %s; взят %s%s" % (", ".join(usd_big(x) if x is not None else "не определён" for x in b["by_year"]),
-                                                                   usd_big(b["burn"]), ("; " + b["note"]) if b["note"] else ""))
-    L.append("  Срок жизни денег: %s" % (b["life_line"] if b["life_line"] else "%.1f лет" % b["life_years"]))
-    L.append("  Свободный денежный поток по годам: " + ", ".join(usd_big(x) if x is not None else "не определён" for x in b["fcf_by_year"]))
+    L.append("  Расход денег по годам: %s; взят %s%s" % (_by_year(I, b["by_year"], lambda x: usd_big(x) if x is not None else "не определён"),
+                                                       usd_big(b["burn"]), ("; " + b["note"]) if b["note"] else ""))
+    L.append("  Срок жизни денег: %s" % (b["life_line"] if b["life_line"] else frac_count(b["life_years"], 1, ("год", "года", "лет"))))
+    L.append("  Свободный денежный поток по годам: " + _by_year(I, b["fcf_by_year"], lambda x: usd_big(x) if x is not None else "не определён"))
     L.append("  Размывание: от роста числа акций %s%s; от расхода денег %s; взято %s в год. %s" % (
         pct(dl["a"]), (" (" + dl["note"] + ")") if dl["note"] else "", pct(dl["b"]), pct(dl["d"]), dl["line"]))
-    L.append("  Валовая маржа года T: %s; целевая маржа M: %s" % (pct(s["gross_margin"]), pct(mg["M"], 0) if mg["M"] is not None else "не выбрана (%s)" % mg["why"]))
+    L.append("  Валовая маржа за последний год (%s): %s; целевая маржа: %s" % (_year(I, 0), pct(s["gross_margin"]),
+                                                                          pct(mg["M"], 0) if mg["M"] is not None else "не выбрана (%s)" % mg["why"]))
     if mg["M"] is not None:
         L.append("  Требуемая выручка через 10 лет: %s" % usd_big(s["r10"]))
     if s["risk"]:
         L.append("  Признаки высокого риска: " + "; ".join(s["risk"]))
     L.append("  Таблица обратного расчёта (требуемая выручка через 10 лет при марже):")
     for r in s["table"]:
-        L.append("    маржа %s: %s%s" % (pct(r["M"], 0), usd_big(r["R10"]), (", в %.1f раз больше сегодняшней, %s в год" % (r["N"], pct(r["X"]))) if "N" in r else ""))
+        L.append("    маржа %s: %s%s" % (pct(r["M"], 0), usd_big(r["R10"]), (", в %s больше сегодняшней, %s в год" % (
+            frac_count(r["N"], 1, ("раз", "раза", "раз")), pct(r["X"]))) if "N" in r else ""))
     if num(s["market_cap"]) and num((s.get("rev") or [None])[0]) and s["rev"][0] > 0:
-        L.append("  Капитализация к выручке: %.1f" % (s["market_cap"] / s["rev"][0]))
+        L.append("  Капитализация к выручке: %s" % fm(s["market_cap"] / s["rev"][0], "%.1f"))
     return L
 
 
@@ -558,9 +620,9 @@ def render_text(R):
     else:
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
     L.append("")
-    L += _debt_cash_lines(R)
+    L.append(_debt_cash_line(R))
     L += _age_lines(ref)
-    L += _panel_lines(ref.get("panel"))
+    L += _panel_lines(ref.get("panel"), I)
     L += _pe_lines(ref.get("pe_history"))
     L.append(_place_line(R))
     if R["inputs"].get("recalc_from"):
@@ -576,18 +638,15 @@ def render_text(R):
 
 def _not_computed_values(R):
     """п. 2.9: при «не рассчитано» -- величины, из-за которых расчёт остановлен."""
-    s = R.get("steps") or {}
+    s, I = R.get("steps") or {}, R["inputs"]
     L = []
     if s.get("E"):
-        L.append("Прибыль на акцию за три года: " + ", ".join(fm(x) for x in s["E"]))
+        L.append("Прибыль на акцию по годам: " + _by_year(I, s["E"], fm))
     if s.get("cash_check"):
-        L.append("Денежная проверка по годам (T, T−1, T−2):")
-        for r in s["cash_check"]:
-            L.append("  чистая прибыль %s, деньги от основной деятельности %s, вложения в основные средства %s, свободный денежный поток %s" % (
-                usd_big(r["net_income"]), usd_big(r["ocf"]), usd_big(r["capex"]), usd_big(r["fcf"])))
+        L += _cash_check_lines(I, s["cash_check"], "проверка не пройдена")
     if s.get("growth"):
         gg = s["growth"]
-        L.append("Темпы роста: прибыль на акцию %s / %s, выручка на акцию %s / %s (5 лет / 3 года)" % (pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
+        L.append("Темпы роста в год (за 5 лет / за 3 года): прибыль на акцию %s / %s, выручка на акцию %s / %s" % (pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
     return L
 
 

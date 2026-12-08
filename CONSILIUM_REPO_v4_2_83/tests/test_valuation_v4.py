@@ -169,7 +169,7 @@ class TestGrowth(unittest.TestCase):             # п. 2.5
         r = V.growth_g(0.1, -0.03, 0.1, 0.1)
         self.assertEqual(r["g"], 0.0)
         self.assertTrue(r["negative"])
-        self.assertIn("-3.0", r["line"])                                         # фактическое значение напечатано
+        self.assertIn("−3,0", r["line"])                                         # фактическое значение напечатано
 
     def test_eps_negative_alone_makes_buy_impossible(self):
         r = V.growth_g(-0.5, 0.1, 0.1, 0.1)
