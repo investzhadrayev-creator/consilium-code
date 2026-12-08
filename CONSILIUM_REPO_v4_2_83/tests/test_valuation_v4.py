@@ -466,8 +466,9 @@ class TestEngineBParts(unittest.TestCase):       # раздел 4
         ok = dict(life_years=5, debt=0, cash=100, burn_amt=10, d=0.05, gross_margin=0.4, sub="WITH_REVENUE")
         self.assertEqual(V.high_risk(**ok), [])
         for ch in ({"life_years": 1.99}, {"debt": None}, {"debt": 101}, {"d": 0.1501}, {"gross_margin": 0.0},
-                   {"gross_margin": None}, {"sub": "LOW_REVENUE"}):
+                   {"gross_margin": -0.1}, {"sub": "LOW_REVENUE"}):
             self.assertEqual(len(V.high_risk(**dict(ok, **ch))), 1, ch)
+        self.assertEqual(V.high_risk(**dict(ok, gross_margin=None)), [])     # маржа не прочитана -- не риск (п. 4.11)
         self.assertEqual(V.high_risk(**dict(ok, life_years=2)), [])          # ровно 2 года -- не риск
         self.assertEqual(V.high_risk(**dict(ok, d=0.15)), [])                # ровно 15 % -- не риск
         self.assertEqual(V.high_risk(**dict(ok, debt=101, burn_amt=0)), [])  # долг больше денег, но расхода нет
@@ -530,6 +531,14 @@ class TestEngineBWhole(unittest.TestCase):
         self.assertTrue(o["risk"])
         self.assertIsNone(o["cmp"])
         self.assertEqual(o["answer"]["answer"], "SPEC_HIGH_RISK")
+
+    def test_unread_cogs_is_not_high_risk(self):
+        o = self.run_b(cogs_t=None)
+        self.assertEqual(o["status"], "OK")
+        self.assertIsNone(o["gross_margin"])
+        self.assertEqual(o["risk"], [])
+        self.assertEqual(o["answer"]["answer"], "SPEC_NO_COMPARISON")
+        self.assertIn("себестоимость не прочитана", o["answer"]["text"])
 
     def test_unread_revenue_not_computed(self):
         o = self.run_b(rev3=[None, 1.0, 1.0, 1.0])

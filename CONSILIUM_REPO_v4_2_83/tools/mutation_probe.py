@@ -1883,6 +1883,7 @@ CASES = [
     ('v4-171', '../tools/valuation_rank.py', 'return 0 if any(x["ticker"] == t for x in r["ranked"]) else 4', 'return 0', 'test_valuation_run.TestRankCommand.test_cli_prints_place_line_for_ticker_and_named_refusal_without_data', 'a company outside the ranking exits 4'),
     ('v4-172', '../tools/valuation_rank.py', 'or str(rec.get("calc_date") or "") > as_of:', 'or False:', 'test_valuation_run.TestRankCommand.test_calculation_dated_after_the_as_of_day_is_not_ranked', 'calculations after the as-of day are not ranked'),
     ('v4-173', '../tools/valuation_v4.py', '    if len(fcf3) < 3 or not all(num(x) for x in fcf3[:3]):\n        return {"text": "не определено: свободный', '    if False:\n        return {"text": "не определено: свободный', 'test_valuation_run.TestEngineARun.test_k5_unread_flow_is_not_a_warning_of_debt_not_covered', 'unread flow is not reported as debt not covered (law 3.6, 0.8)'),
+    ('v4-174', '../tools/valuation_v4.py', '    if num(gross_margin) and gross_margin <= 0:', '    if not num(gross_margin) or gross_margin <= 0:', 'test_valuation_v4.TestEngineBWhole.test_unread_cogs_is_not_high_risk', 'unread gross margin is not high risk (law 4.11 vs 4.8/4.12)'),
     # ---- tools/valuation.py: live path (gather), refusals one by one, JSON guard, provenance (audit #555, task #556) ----
     # ---- tools/valuation.py: audit #563 (assumption loophole, price freshness, exit codes, sole publication path; task #565) ----
     # ---- investor_inbox (issue #577): own block, appended; existing lines untouched ----

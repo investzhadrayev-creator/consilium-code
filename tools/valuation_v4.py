@@ -584,8 +584,8 @@ def high_risk(life_years, debt, cash, burn_amt, d, gross_margin, sub):
         why.append("долг больше денег при расходе денег")
     if num(d) and _F(d) > RISK_DILUTION:
         why.append("размывание больше 15 % в год")
-    if not num(gross_margin) or gross_margin <= 0:
-        why.append("валовая маржа не положительна или не определена")
+    if num(gross_margin) and gross_margin <= 0:          # не прочитана -- не риск, а п. 4.8 / 4.12
+        why.append("валовая маржа не положительна")
     if sub == "LOW_REVENUE":
         why.append("почти без выручки или мало истории выручки")
     return why
