@@ -677,19 +677,69 @@ def open_mailbox(M):
         raise CommandFailed("IMAP: не удалось выбрать ни All Mail, ни INBOX")
     return "INBOX"
 
-def recent_commands(M, days=WINDOW_DAYS):
+HDR_FIELDS = "(BODY.PEEK[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID)])"
+HDR_BATCH = 100          # номеров писем в одном пакетном запросе заголовков
+
+def _fetch_headers(M, chunk):
+    """Пакетный запрос заголовков -> {номер(bytes): bytes заголовка}. PEEK: флаги не меняются."""
+    _, md = M.fetch(b",".join(chunk), HDR_FIELDS)
+    got = {}
+    for item in md or []:
+        if isinstance(item, tuple) and item[0]:
+            got[item[0].split()[0]] = item[1]
+    return got
+
+def recent_commands(M, days=WINDOW_DAYS, stats=None):
     """Письма за N дней с тегом в теме. Флаг UNSEEN не используется; PEEK — флаги не меняются.
-    IMAP SUBJECT — подстрока, поэтому точный отбор делается на клиенте (parse_command)."""
+    IMAP SUBJECT — подстрока, поэтому точный отбор делается на клиенте (parse_command).
+    Issue #695: сначала ТОЛЬКО заголовки (пакетами), тело целиком — лениво, через full_message(), и только
+    для писем-команд, которые по журналу ещё не исполнены. Письмо, чей заголовок не вернулся, грузится
+    целиком как раньше (неизвестное не отбрасывается молча). stats: found / commands / bodies."""
+    stats = stats if stats is not None else {}
     since = (dt.date.today() - dt.timedelta(days=days)).strftime("%d-%b-%Y")
     _, data = M.search(None, f'(SINCE {since} SUBJECT "[CONSILIUM-")')
+    nums = data[0].split()
+    stats.update(found=len(nums), commands=0, bodies=0)
+
+    def loader(i):
+        def load():
+            stats["bodies"] += 1
+            _, md = M.fetch(i, "(BODY.PEEK[])")
+            return email.message_from_bytes(md[0][1])
+        return load
+
     found = []
-    for i in data[0].split():
-        _, md = M.fetch(i, "(BODY.PEEK[])")
-        msg = email.message_from_bytes(md[0][1])
-        subject = decode_hdr(msg["Subject"])
-        if parse_command(subject):
-            found.append((msg, subject))
+    for k in range(0, len(nums), HDR_BATCH):
+        chunk = nums[k:k + HDR_BATCH]
+        got = _fetch_headers(M, chunk)
+        for i in chunk:
+            if i in got:
+                msg = email.message_from_bytes(got[i])
+                msg._bridge_load_body = loader(i)
+            else:
+                msg = loader(i)()         # заголовок не вернулся: полный разбор, а не молчаливый пропуск
+                print(f"WARN: IMAP не вернул заголовок письма {i!r} — загружено целиком", flush=True)
+            subject = decode_hdr(msg["Subject"])
+            if parse_command(subject):
+                found.append((msg, subject))
+    stats["commands"] = len(found)
     return found
+
+def full_message(msg):
+    """Письмо целиком: для заголовочного — ленивая загрузка тела (PEEK); полное письмо возвращается как есть."""
+    load = getattr(msg, "_bridge_load_body", None)
+    return load() if load else msg
+
+def skip_by_msgid(origin_text, msgid):
+    """Письмо уже исполнено по Message-ID (тело для решения не нужно). Те же правила, что в decide()."""
+    if not msgid:
+        return False
+    local = ""
+    if os.path.exists(LOG):
+        with open(LOG, encoding="utf-8") as f:
+            local = f.read()
+    text = (origin_text or "") + "\n" + local
+    return msgid in parse_journal(text)[0] and disposition(msgid, command_state(text)) not in ("retry", "exhausted")
 
 def _hard_exit(code):
     """Жёсткий выход из потока-сторожа (sys.exit в не-главном потоке процесс не завершает). Отдельная
@@ -765,6 +815,7 @@ def _run():
     sh("git", "config", "user.name", "consilium-bridge")
     sh("git", "config", "user.email", "actions@github.com")
     failures = []
+    imap_stats, M = {}, None
     try:   # прямые задачи архитектора не зависят от почты: ошибка IMAP ниже их не отменяет
         with stage("TASK-DIRECT"):
             sh("git", "checkout", "main", check=False)
@@ -785,15 +836,15 @@ def _run():
         print(f"WARN: уборка висячих PR лога не выполнена: {e}")
     try:
         with stage("IMAP"):
-            M = imaplib.IMAP4_SSL("imap.gmail.com", timeout=IMAP_TIMEOUT)
+            M = imaplib.IMAP4_SSL("imap.gmail.com", timeout=IMAP_TIMEOUT)   # открыт до конца цикла: тела — лениво
             M.login(addr, pwd); box = open_mailbox(M)
             print(f"bridge: mailbox {box}")
-            cands = recent_commands(M)
-            M.logout()
+            cands = recent_commands(M, stats=imap_stats)
     except (socket.timeout, TimeoutError) as e:   # IMAP молчит дольше IMAP_TIMEOUT на одной операции
         print(f"TIMEOUT: IMAP не ответил за {IMAP_TIMEOUT}s: {e!r}")
         failures.append(f"IMAP: нет ответа за {IMAP_TIMEOUT}s — почта не прочитана, команды не разобраны")
         cands = []
+    print(f"bridge: IMAP: найдено поиском {imap_stats.get('found', 0)} писем, команд {len(cands)}", flush=True)
     print(f"bridge: {len(cands)} command-subject message(s) in last {WINDOW_DAYS}d", flush=True)
     snap, snap_err = None, ""    # ОДНО чтение журнала origin перед циклом: по нему решается SKIP (журнал только дописывается)
     if cands:
@@ -810,11 +861,20 @@ def _run():
             kind, rest = parse_command(subject)
             sender = decode_hdr(msg["From"])
             msgid = (msg["Message-ID"] or "").strip()
-            raw, flowed, delsp = body_parts(msg)
             if snap is None:
                 print(f"JOURNAL UNREADABLE, command skipped [{kind}] {subject}: {snap_err}")
                 failures.append(f"{kind} {subject}: журнал origin/main не прочитан ({snap_err})")
                 continue
+            if skip_by_msgid(snap, msgid):    # решение по Message-ID: тело не грузится
+                print(f"SKIP (уже исполнено) {kind} {msgid}")
+                continue
+            try:
+                msg = full_message(msg)
+            except Exception as e:            # IMAP-сбой/таймаут при загрузке тела: именованный отказ, цикл идёт дальше
+                print(f"IMAP BODY FAILED, command skipped [{kind}] {subject}: {e!r}", flush=True)
+                failures.append(f"{kind} {subject}: тело письма не загружено ({e!r}), повтор на следующем запуске")
+                continue
+            raw, flowed, delsp = body_parts(msg)
             disp, skip = decide(snap, msgid, kind, subject, raw, token)
             if skip:
                 print(f"SKIP (уже исполнено) {kind} {msgid or '(без Message-ID)'}")
@@ -905,6 +965,13 @@ def _run():
                     failures.append(f"{kind} {subject}: RESULT (refused) не записан: {te}")
                 except Exception as le:
                     print(f"WARN: RESULT (refused) не записан: {le}")
+    print(f"bridge: IMAP: найдено {imap_stats.get('found', 0)}, команд {imap_stats.get('commands', 0)}, "
+          f"тел загружено {imap_stats.get('bodies', 0)}", flush=True)
+    if M is not None:
+        try:
+            M.logout()
+        except Exception as e:
+            print(f"WARN: IMAP logout: {e!r}", flush=True)
     print(f"STAGE весь запуск: {time.monotonic() - t_run:.1f}s", flush=True)
     if failures:
         L.notify(f"Мост: не исполнено {len(failures)} команд(ы): " + "; ".join(f[:120] for f in failures[:3]), L.ALARM)

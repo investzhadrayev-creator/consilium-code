@@ -344,7 +344,7 @@ class TestBridgeLevels(Base):
         open(B.LOG, "w").close()
         self.env(GMAIL_ADDRESS="op@example.com", GMAIL_APP_PASSWORD="x", MAIL_AUTH_TOKEN="")
         self.patch(B, "sh", lambda *a, **k: "")
-        self.patch(B, "recent_commands", lambda M, days=7: [(
+        self.patch(B, "recent_commands", lambda M, days=7, stats=None: [(
             __import__("email").message_from_bytes(
                 b"From: op@example.com\r\nSubject: [CONSILIUM-FILE] x.md\r\nMessage-ID: <z@x>\r\n\r\nno block\r\n"),
             "[CONSILIUM-FILE] x.md")])

@@ -187,8 +187,23 @@ class FakeIMAP:
         FakeIMAP.searches.append(crit)
         return "OK", [b" ".join(FakeIMAP.mails)]   # permissive server: the client must filter
 
+    fetch_log = []         # все строки запросов fetch
+    headers_fetches = []   # номера, запрошенные пакетами заголовков
+    body_fetches = []      # номера, чьё тело загружено целиком
+
     def fetch(self, i, what):
         FakeIMAP.fetched = what
+        FakeIMAP.fetch_log.append(what)
+        if "HEADER.FIELDS" in what:   # пакет: i = b"1,2,3"; ответ как у imaplib: (мета, данные) + b")"
+            nums = i.split(b",")
+            FakeIMAP.headers_fetches.append(nums)
+            out = []
+            for n in nums:
+                raw = FakeIMAP.mails[n]
+                hdr = raw.split(b"\r\n\r\n", 1)[0] + b"\r\n\r\n"
+                out += [(n + b" (BODY[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID)] {%d}" % len(hdr), hdr), b")"]
+            return "OK", out
+        FakeIMAP.body_fetches.append(i)
         return "OK", [(b"1", FakeIMAP.mails[i])]
 
     def store(self, *a):
@@ -207,6 +222,7 @@ class TestBridgeMain(Patched):
             f.write("# header\n")
         self.env(GMAIL_ADDRESS="op@example.com", GMAIL_APP_PASSWORD="x", MAIL_AUTH_TOKEN="TOK")
         FakeIMAP.mails, FakeIMAP.searches, FakeIMAP.stored, FakeIMAP.selected = {}, [], [], []
+        FakeIMAP.headers_fetches, FakeIMAP.body_fetches = [], []
         FakeIMAP.refuse, FakeIMAP.listing = (), []
         self.patch(B.imaplib, "IMAP4_SSL", FakeIMAP)
         self.patch(B, "sh", lambda *a, **k: "")
