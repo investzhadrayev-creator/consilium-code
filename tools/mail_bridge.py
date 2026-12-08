@@ -33,7 +33,11 @@ LOG = "journal/architect_commands.log"
 WINDOW_DAYS = 7
 COMMAND_RE = re.compile(r"^\s*\[CONSILIUM-(TASK|MERGE|FILE|NOTIFY)\](.*)$", re.S)
 
-class TaskListTruncated(RuntimeError):
+class TaskListUnknown(RuntimeError):
+    """Наличие карточки письма НЕ установлено (ошибка/неразобранный ответ перечня, нет времени COMMAND, предел
+    страниц). TASK не исполняется, RESULT не пишется (повтор на следующем запуске), запуск красный + ALARM."""
+
+class TaskListTruncated(TaskListUnknown):
     """Список карточек усечён пределом выборки: «метки нет» НЕИЗВЕСТНО, а не «не найдено». TASK не исполняется,
     RESULT не пишется (повтор на следующем запуске), запуск красный (issue #695)."""
 
@@ -47,7 +51,8 @@ TRANSIENT_RE = re.compile(
     r"Merge already in progress|RPC failed|remote end hung up|unable to access .*(?:50\d|timed out|Could not resolve)|"
     r"Connection (?:reset|timed out)", re.I)
 TRANSIENT = "GITHUB_TRANSIENT"
-TASK_SEARCH_LIMIT = 30   # предел выдачи поиска по метке письма; достигнут без точного совпадения -> TaskListTruncated
+TASK_LIST_PER_PAGE = 100  # перечень карточек при повторе TASK: страниц не больше TASK_LIST_PAGES;
+TASK_LIST_PAGES = 10      # полная последняя страница без метки -> TaskListTruncated
 MAX_RETRIES = 3     # повторов ПОСЛЕ первой попытки; затем RESULT refused «исчерпаны повторы» + ACTION
 # Старые COMMAND-строки (до #397) RESULT-строк не имеют и повторяться НЕ должны: повтор TASK создал бы дубль issue.
 RETRY_SINCE = "2026-11-04T12:58:27Z"    # момент слияния #397 (строки RESULT) — UTC, ISO: сравнимо как строка
@@ -381,35 +386,60 @@ TASK_MARK = "<!-- consilium-bridge msgid="
 def task_marker(msgid):
     return f"{TASK_MARK}{one_line(msgid)} -->" if one_line(msgid) else ""
 
-def find_task_issue(msgid):
-    """Карточка с меткой этого письма в теле (повтор после «создано, но таймаут»). Поиск ПО МЕТКЕ
-    (`gh issue list --search`), не перебор списка: число карточек в репозитории не влияет. Ответ не разобран /
-    выдача усечена пределом TASK_SEARCH_LIMIT без точного совпадения — отказ (неизвестно != «не найдено»:
-    дубль хуже отложенного повтора). Совпадение проверяется по точной метке в теле. -> url | None"""
+def first_command_ts(msgid, path=LOG):
+    """Время первой COMMAND-строки письма в рабочей копии журнала (после pull). None — строки нет (неизвестно)."""
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        e = command_state(f.read()).get(msgid)
+    return (e or {}).get("first")
+
+def _since_param(first_ts):
+    """ts первой COMMAND минус 1 час -> ISO-8601 UTC для параметра since. Не разобрано — RuntimeError."""
+    try:
+        t = dt.datetime.strptime(first_ts, "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        raise TaskListUnknown(f"время первой COMMAND неизвестно или не разобрано ({first_ts!r}): окно перечня не определить, карточка не создаётся")
+    return (t - dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def _issues_page(since, page):
     import json
+    slug = os.environ.get("GITHUB_REPOSITORY") or "{owner}/{repo}"
+    r = run_limited(["gh", "api", f"repos/{slug}/issues?state=all&since={since}&per_page={TASK_LIST_PER_PAGE}&page={page}"],
+                    capture_output=True, text=True, env=gh_env())
+    if r.returncode != 0:
+        raise TaskListUnknown(f"перечень карточек (стр. {page}): {(r.stderr or '').strip()[:300]}")
+    try:
+        items = json.loads(r.stdout or "[]")
+    except ValueError as e:
+        raise TaskListUnknown(f"перечень карточек (стр. {page}): ответ не разобран: {e}")
+    if not isinstance(items, list):
+        raise TaskListUnknown(f"перечень карточек (стр. {page}): ответ не список")
+    return items
+
+def find_task_issue(msgid, first_ts):
+    """Повтор после «создано, но таймаут»: карточка с точной меткой письма в теле. Перечень
+    GET /repos/{repo}/issues?state=all&since=<COMMAND-1ч>, ВСЕ страницы (не поиск: у поиска задержка индексации,
+    «0 найдено» ничего не доказывает; перечень согласован сразу). Предел TASK_LIST_PAGES страниц достигнут полной
+    страницей без совпадения — TaskListTruncated; ошибка/тайм-аут — исключение. PR из перечня пропускаются.
+    Не найдена на полном перечне -> None. Найдена -> url."""
     mark = task_marker(msgid)
     if not mark:
         return None
-    query = f'"{one_line(msgid)}" in:body'
-    raw = sh("gh", "issue", "list", "--state", "all", "--search", query,
-             "--limit", str(TASK_SEARCH_LIMIT), "--json", "number,url,body")
-    try:
-        items = json.loads(raw or "[]")
-    except ValueError as e:
-        raise RuntimeError(f"gh issue list --search: ответ не разобран: {e}")
-    if not isinstance(items, list):
-        raise RuntimeError("gh issue list --search: ответ не список")
-    for it in items:
-        if mark in (it.get("body") or ""):
-            return it.get("url") or f"#{it.get('number')}"
-    if len(items) >= TASK_SEARCH_LIMIT:
-        raise TaskListTruncated(f"поиск метки письма: выдача усечена пределом {TASK_SEARCH_LIMIT} без точного "
-                                f"совпадения — отсутствие карточки не доказано, карточка не создаётся")
-    return None
+    since = _since_param(first_ts)
+    for page in range(1, TASK_LIST_PAGES + 1):
+        items = _issues_page(since, page)
+        for it in items:
+            if "pull_request" not in it and mark in (it.get("body") or ""):
+                return it.get("html_url") or it.get("url") or f"#{it.get('number')}"
+        if len(items) < TASK_LIST_PER_PAGE:
+            return None
+    raise TaskListTruncated(f"перечень карточек усечён пределом {TASK_LIST_PAGES} страниц без совпадения — "
+                            f"отсутствие карточки не доказано, карточка не создаётся")
 
-def do_task(title, body, msgid="", retry=False):
+def do_task(title, body, msgid="", retry=False, first_ts=None):
     if retry:
-        found = find_task_issue(msgid)
+        found = find_task_issue(msgid, first_ts)
         if found:
             print(f"TASK: карточка этого письма уже есть ({found}) — дубль не создаю")
             return f"issue {found} (уже создан прежней попыткой, дубль не создан)"
@@ -845,7 +875,7 @@ def _run():
                 continue
             try:
                 with stage(f"команда {kind}"):
-                    result = {"TASK": lambda: do_task(rest or "Задача архитектора", body, msgid, disp == "retry"),
+                    result = {"TASK": lambda: do_task(rest or "Задача архитектора", body, msgid, disp == "retry", first_command_ts(msgid)),
                               "MERGE": lambda: do_merge(subject, body),
                               "FILE": lambda: do_file(subject, body),
                               "NOTIFY": lambda: do_notify(rest, body)}[kind]()
@@ -857,8 +887,8 @@ def _run():
             except CallTimeout as e:   # вызов завис: исход неизвестен -> RESULT НЕ пишем (ни ok, ни refused), повтор по журналу
                 timeout_failure(failures, f"{kind} {subject} (RESULT не записан, повтор на следующем запуске)", e)
                 _back_to_main(failures)
-            except TaskListTruncated as e:   # «карточки нет» не доказано: не создавать, RESULT не писать, красный
-                print(f"TASK-LIST-TRUNCATED [{kind}] {subject}: {e} — RESULT не записан, повтор на следующем запуске", flush=True)
+            except TaskListUnknown as e:   # «карточки нет» не доказано (усечение/ошибка перечня): не создавать, RESULT не писать, красный
+                print(f"TASK-LIST-UNKNOWN [{kind}] {subject}: {e} — RESULT не записан, повтор на следующем запуске", flush=True)
                 failures.append(f"{kind} {subject}: {e} (RESULT не записан, повтор на следующем запуске)")
                 _back_to_main(failures)
             except Exception as e:

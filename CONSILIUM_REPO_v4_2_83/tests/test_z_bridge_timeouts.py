@@ -354,153 +354,177 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
     def undo_merge_patch(self):
         self.patch(B, "do_merge", _REAL_MERGE)   # RetryBase replaced it with a fake; this test needs the real one
 
-    def test_task_retry_does_not_create_a_duplicate_when_the_card_exists(self):
-        import json
-        created = []
-        def sh(*cmd, inp=None, check=True):
-            return json.dumps([{"number": 5, "url": "https://x/issues/5",
-                                "body": "t\n\n" + B.task_marker("<t1@x>")}])
-        self.patch(B, "sh", sh)
-        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
-        r = B.do_task("T", "body", "<t1@x>", retry=True)
-        self.assertEqual(created, [])
-        self.assertIn("https://x/issues/5", r)
+    # --- TASK retry: listing of issues since (first COMMAND - 1h), all pages; no search (index lag) ---
+    FIRST = "2026-12-08T06:00:00Z"
 
-    def test_task_retry_creates_when_no_card_has_the_marker_and_embeds_it(self):
-        import json
-        created = []
-        self.patch(B, "sh", lambda *c, inp=None, check=True: json.dumps(
-            [{"number": 5, "url": "u", "body": "other " + B.task_marker("<other@x>")}]))
-        def rl(cmd, **k):
-            created.append(cmd)
-            return type("R", (), {"returncode": 0, "stdout": "https://x/issues/9\n", "stderr": ""})()
-        self.patch(B, "run_limited", rl)
-        B.do_task("T", "body", "<t1@x>", retry=True)
-        self.assertEqual(len(created), 1)
-        self.assertIn(B.task_marker("<t1@x>"), created[0][created[0].index("--body") + 1])
-
-    def test_task_retry_with_unreadable_card_list_is_a_refusal_not_a_blind_create(self):
-        created = []
-        self.patch(B, "sh", lambda *c, inp=None, check=True: "not json")
-        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
-        with self.assertRaises(RuntimeError):
-            B.do_task("T", "body", "<t1@x>", retry=True)
-        self.assertEqual(created, [])
-
-    def _cards(self, n, with_mark=None):
-        import json
-        items = [{"number": i, "url": f"https://x/issues/{i}", "body": "other"} for i in range(n)]
+    def _cards(self, n, with_mark=None, start=0):
+        items = [{"number": start + i, "html_url": f"https://x/issues/{start + i}", "body": "other"} for i in range(n)]
         if with_mark:
-            items.append({"number": 999, "url": "https://x/issues/999", "body": "t\n" + B.task_marker(with_mark)})
-        return json.dumps(items)
+            items.append({"number": 999, "html_url": "https://x/issues/999", "body": "t\n" + B.task_marker(with_mark)})
+        return items
 
-    def _search_sh(self, answer, seen=None):
-        def sh(*cmd, inp=None, check=True):
-            if seen is not None:
-                seen.append(cmd)
-            if cmd[:3] == ("gh", "issue", "list"):
-                return answer
-            return ""
-        return sh
+    def _gh(self, pages, seen=None, created=None, rc=0, stderr=""):
+        """run_limited fake: `gh api .../issues?...&page=N` answers pages[N-1] (empty past the end);
+        `gh issue create` is recorded in `created`."""
+        import json, re
+        def rl(cmd, **k):
+            R_ = lambda out, code=0, err="": type("R", (), {"returncode": code, "stdout": out, "stderr": err})()
+            if cmd[:2] == ["gh", "api"]:
+                if seen is not None:
+                    seen.append(cmd[2])
+                n = int(re.search(r"[?&]page=(\d+)", cmd[2]).group(1))
+                if rc:
+                    return R_("", rc, stderr)
+                body = pages[n - 1] if n - 1 < len(pages) else []
+                return R_(body if isinstance(body, str) else json.dumps(body))
+            if cmd[:3] == ["gh", "issue", "create"]:
+                if created is not None:
+                    created.append(cmd)
+                return R_("https://x/issues/9\n")
+            return R_("")
+        return rl
 
-    def test_lookup_is_a_search_by_marker_not_a_walk_over_the_list(self):
-        seen = []
-        self.patch(B, "sh", self._search_sh("[]", seen))
-        self.assertIsNone(B.find_task_issue("<t1@x>"))
-        (cmd,) = seen
-        self.assertIn("--search", cmd)
-        self.assertIn("<t1@x>", cmd[cmd.index("--search") + 1])
-        self.assertIn("in:body", cmd[cmd.index("--search") + 1])
-        self.assertEqual(cmd[cmd.index("--limit") + 1], str(B.TASK_SEARCH_LIMIT))
-
-    def test_outcome_found_returns_the_existing_card_and_nothing_is_created(self):
-        created = []
-        self.patch(B, "sh", self._search_sh(self._cards(3, with_mark="<t1@x>")))
-        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
-        r = B.do_task("T", "body", "<t1@x>", retry=True)
+    def test_outcome_found_on_a_later_page_returns_the_card_and_nothing_is_created(self):
+        created, seen = [], []
+        self.patch(B, "run_limited", self._gh([self._cards(100), self._cards(3, with_mark="<t1@x>", start=100)], seen, created))
+        r = B.do_task("T", "body", "<t1@x>", retry=True, first_ts=self.FIRST)
         self.assertIn("https://x/issues/999", r)
         self.assertEqual(created, [])
+        self.assertEqual(len(seen), 2)
 
-    def test_outcome_zero_found_creates_the_card(self):
-        created = []
-        self.patch(B, "sh", self._search_sh("[]"))
-        def rl(cmd, **k):
-            created.append(cmd)
-            return type("R", (), {"returncode": 0, "stdout": "https://x/issues/9\n", "stderr": ""})()
-        self.patch(B, "run_limited", rl)
-        r = B.do_task("T", "body", "<t1@x>", retry=True)
+    def test_outcome_not_found_on_the_full_listing_creates_the_card_with_the_marker(self):
+        created, seen = [], []
+        self.patch(B, "run_limited", self._gh([self._cards(100), self._cards(5, start=100)], seen, created))
+        r = B.do_task("T", "body", "<t1@x>", retry=True, first_ts=self.FIRST)
         self.assertEqual(len(created), 1)
         self.assertIn("https://x/issues/9", r)
+        self.assertIn(B.task_marker("<t1@x>"), created[0][created[0].index("--body") + 1])
+        self.assertEqual(len(seen), 2, "the walk must stop at the first short page")
 
-    def test_search_hits_without_the_exact_marker_are_not_a_match(self):
-        # the search is fuzzy: a card mentioning another letter must not block creation
-        self.patch(B, "sh", self._search_sh(self._cards(3)))
-        self.assertIsNone(B.find_task_issue("<t1@x>"))
+    def test_listing_is_by_since_first_command_minus_one_hour_state_all_per_page_100(self):
+        seen = []
+        self.patch(B, "run_limited", self._gh([[]], seen))
+        self.assertIsNone(B.find_task_issue("<t1@x>", self.FIRST))
+        (q,) = seen
+        self.assertIn("since=2026-12-08T05:00:00Z", q)
+        self.assertIn("state=all", q)
+        self.assertIn("per_page=100", q)
+        self.assertNotIn("search", q)
 
-    def test_outcome_truncated_search_without_match_is_a_named_refusal(self):
-        created = []
-        self.patch(B, "sh", self._search_sh(self._cards(B.TASK_SEARCH_LIMIT)))
-        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
+    def test_an_issue_with_a_similar_but_not_exact_marker_is_not_a_match(self):
+        mention = [{"number": 7, "html_url": "u", "body": "see the letter <t1@x> in the mailbox"}]
+        self.patch(B, "run_limited", self._gh([mention + self._cards(3, with_mark="<t1@x.evil>")]))
+        self.assertIsNone(B.find_task_issue("<t1@x>", self.FIRST))
+
+    def test_a_pull_request_in_the_listing_is_not_a_card(self):
+        pr = [{"number": 1, "pull_request": {}, "html_url": "u", "body": B.task_marker("<t1@x>")}]
+        self.patch(B, "run_limited", self._gh([pr]))
+        self.assertIsNone(B.find_task_issue("<t1@x>", self.FIRST))
+
+    def test_outcome_page_limit_reached_is_a_named_refusal_and_nothing_is_created(self):
+        created, seen = [], []
+        pages = [self._cards(100, start=100 * i) for i in range(B.TASK_LIST_PAGES + 3)]
+        self.patch(B, "run_limited", self._gh(pages, seen, created))
         with self.assertRaises(B.TaskListTruncated) as cm:
-            B.find_task_issue("<t1@x>")
-        self.assertIn("усечена", str(cm.exception))
-        with self.assertRaises(B.TaskListTruncated):
-            B.do_task("T", "body", "<t1@x>", retry=True)
+            B.do_task("T", "body", "<t1@x>", retry=True, first_ts=self.FIRST)
+        self.assertIn("усечён", str(cm.exception))
+        self.assertEqual(len(seen), B.TASK_LIST_PAGES, "the walk exceeded the page limit")
         self.assertEqual(created, [], "a card was created although absence of the marker is unproven")
 
-    def test_full_page_that_contains_the_marker_is_still_found(self):
-        self.patch(B, "sh", self._search_sh(self._cards(B.TASK_SEARCH_LIMIT - 1, with_mark="<t1@x>")))
-        self.assertIn("999", B.find_task_issue("<t1@x>"))
+    def test_marker_on_the_last_allowed_page_is_still_found(self):
+        pages = [self._cards(100, start=100 * i) for i in range(B.TASK_LIST_PAGES - 1)]
+        pages.append(self._cards(100, start=5000)[:99] + self._cards(0, with_mark="<t1@x>") +
+                     [{"number": 999, "html_url": "https://x/issues/999", "body": B.task_marker("<t1@x>")}])
+        self.patch(B, "run_limited", self._gh(pages))
+        self.assertIn("999", B.find_task_issue("<t1@x>", self.FIRST))
 
-    def test_search_failure_is_a_refusal_not_a_blind_create(self):
-        for bad in ("not json", '{"a": 1}'):
+    def test_outcome_listing_error_is_a_named_refusal_not_a_blind_create(self):
+        for label, kw in (("rc", dict(pages=[[]], rc=1, stderr="HTTP 502")),
+                          ("not json", dict(pages=["not json"])),
+                          ("not a list", dict(pages=['{"a": 1}']))):
             created = []
-            self.patch(B, "sh", self._search_sh(bad))
-            self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
-            with self.assertRaises(RuntimeError):
-                B.do_task("T", "body", "<t1@x>", retry=True)
-            self.assertEqual(created, [])
+            self.patch(B, "run_limited", self._gh(kw["pages"], None, created, kw.get("rc", 0), kw.get("stderr", "")))
+            with self.assertRaises(B.TaskListUnknown, msg=label):
+                B.do_task("T", "body", "<t1@x>", retry=True, first_ts=self.FIRST)
+            self.assertEqual(created, [], label)
 
-    def test_ordinary_task_executes_when_the_repo_has_more_cards_than_any_limit(self):
-        # repository with thousands of cards: the search by marker finds none -> TASK runs normally
-        mail = self.mail("[CONSILIUM-TASK] ordinary", msgid=MID)
-        T.FakeIMAP.mails[b"1"] = mail
-        self.seed(R.cmd_line(kind="TASK", subject="ordinary"))   # one attempt, no RESULT -> retry path
+    def test_retry_without_a_known_command_time_is_a_named_refusal(self):
         created = []
-        base = B.sh
-        def sh(*cmd, inp=None, check=True):
-            if cmd[:3] == ("gh", "issue", "list"):
-                return "[]"          # the search answers for the marker, whatever the total number of cards
-            return base(*cmd, inp=inp, check=check)
-        self.patch(B, "sh", sh)
-        def rl(cmd, **k):
-            created.append(cmd)
-            return type("R", (), {"returncode": 0, "stdout": "https://x/issues/9\n", "stderr": ""})()
-        self.patch(B, "run_limited", rl)
+        self.patch(B, "run_limited", self._gh([[]], None, created))
+        for bad in (None, "", "yesterday"):
+            with self.assertRaises(B.TaskListUnknown):
+                B.do_task("T", "body", "<t1@x>", retry=True, first_ts=bad)
+        self.assertEqual(created, [])
+
+    def test_first_attempt_does_not_pay_for_the_lookup(self):
+        seen, created = [], []
+        self.patch(B, "run_limited", self._gh([[]], seen, created))
+        B.do_task("T", "body", "<t1@x>", retry=False)
+        self.assertEqual(seen, [])
+        self.assertEqual(len(created), 1)
+
+    def test_first_command_ts_reads_the_earliest_command_of_the_letter(self):
+        self.seed(R.cmd_line(ts="2026-12-08T06:00:00Z", kind="TASK", subject="a"),
+                  R.cmd_line(ts="2026-12-08T07:00:00Z", kind="TASK", subject="a"))
+        self.assertEqual(B.first_command_ts(MID), "2026-12-08T06:00:00Z")
+        self.assertIsNone(B.first_command_ts("<unknown@x>"))
+
+    # --- through main() ---
+    def _main_task(self, subject, pages, seed=True, rc=0):
+        T.FakeIMAP.mails[b"1"] = self.mail(f"[CONSILIUM-TASK] {subject}", msgid=MID)
+        if seed:
+            self.seed(R.cmd_line(ts=self.FIRST, kind="TASK", subject=f"[CONSILIUM-TASK] {subject}"))
+        created, seen = [], []
+        self.patch(B, "run_limited", self._gh(pages, seen, created, rc))
         self.patch(B, "do_task", _REAL_TASK)
         code, out = self.run_main()
+        return code, out, created, seen
+
+    def test_ordinary_first_task_executes_without_any_listing_however_many_cards_exist(self):
+        code, out, created, seen = self._main_task("ordinary", [self._cards(100)] * 20, seed=False)
         self.assertEqual(code, 0, out)
+        self.assertEqual(seen, [], "the first attempt listed issues")
         self.assertEqual(len(created), 1)
         self.assertTrue([r for r in self.results() if "| ok |" in r])
 
-    def test_truncated_list_in_main_is_red_alarm_and_leaves_no_result_so_it_is_retried(self):
-        mail = self.mail("[CONSILIUM-TASK] truncated", msgid=MID)
-        T.FakeIMAP.mails[b"1"] = mail
-        self.seed(f"2026-12-08T06:00:00Z | TASK | truncated | {MID} | COMMAND")
-        created = []
-        base = B.sh
-        def sh(*cmd, inp=None, check=True):
-            if cmd[:3] == ("gh", "issue", "list"):
-                return self._cards(B.TASK_SEARCH_LIMIT)
-            return base(*cmd, inp=inp, check=check)
-        self.patch(B, "sh", sh)
-        self.patch(B, "run_limited", lambda cmd, **k: created.append(cmd))
-        self.patch(B, "do_task", lambda t, b, m="", retry=False: B.find_task_issue(m) or "issue created")
+    def test_retry_found_in_main_writes_ok_with_the_link_and_creates_nothing(self):
+        code, out, created, seen = self._main_task("dup", [self._cards(2, with_mark=MID)])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(created, [])
+        ok = [r for r in self.results() if "| ok |" in r]
+        self.assertTrue(ok and "https://x/issues/999" in ok[0], ok)
+
+    def test_retry_not_found_in_main_creates_the_card(self):
+        code, out, created, seen = self._main_task("fresh", [self._cards(3)])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(created), 1)
+
+    def test_retry_with_unknown_listing_in_main_is_red_alarm_and_leaves_no_result(self):
+        for pages, rc in (([self._cards(100, start=100 * i) for i in range(B.TASK_LIST_PAGES)], 0), ([[]], 1)):
+            self.levels.clear()
+            code, out, created, seen = self._main_task("unknown", pages, rc=rc)
+            self.assertEqual(code, 1, out)
+            self.assertIn("TASK-LIST-UNKNOWN", out)
+            self.assertEqual([r for r in self.results() if "TASK" in r], [], "RESULT written for an unproven TASK")
+            self.assertEqual(created, [])
+            self.assertIn(B.L.ALARM, self.levels)
+            T.FakeIMAP.mails.clear()
+            open(B.LOG, "w").close()
+
+    def test_timeout_of_the_listing_in_main_is_red_alarm_and_leaves_no_result(self):
+        T.FakeIMAP.mails[b"1"] = self.mail("[CONSILIUM-TASK] slow", msgid=MID)
+        self.seed(R.cmd_line(ts=self.FIRST, kind="TASK", subject="[CONSILIUM-TASK] slow"))
+        base = self._gh([[]])
+        def rl(cmd, **k):
+            if cmd[:2] == ["gh", "api"]:
+                raise B.CallTimeout("TIMEOUT 180s: gh api issues")
+            return base(cmd, **k)
+        self.patch(B, "run_limited", rl)
+        self.patch(B, "do_task", _REAL_TASK)
         code, out = self.run_main()
         self.assertEqual(code, 1, out)
-        self.assertIn("TASK-LIST-TRUNCATED", out)
-        self.assertEqual([r for r in self.results() if "TASK" in r], [], "RESULT written for an unproven TASK")
-        self.assertEqual(created, [])
+        self.assertIn("TIMEOUT", out)
+        self.assertEqual([r for r in self.results() if "TASK" in r], [])
         self.assertIn(B.L.ALARM, self.levels)
 
     def test_exhausted_notify_failure_is_logged_and_the_loop_continues(self):
@@ -519,13 +543,6 @@ class TestRetryAfterDoneButTimedOut(TimeoutBase):
         self.assertIn("NOTIFY FAILED", out)
         self.assertIn("EXHAUSTED", out)
         self.assertIn(second, self.runs, "the loop stopped at the failed notification")
-
-    def test_first_attempt_does_not_pay_for_the_lookup(self):
-        seen = []
-        self.patch(B, "sh", lambda *c, inp=None, check=True: seen.append(c) or "[]")
-        self.patch(B, "run_limited", lambda cmd, **k: type("R", (), {"returncode": 0, "stdout": "u", "stderr": ""})())
-        B.do_task("T", "body", "<t1@x>", retry=False)
-        self.assertEqual(seen, [])
 
 
 _REAL_MERGE = B.do_merge
