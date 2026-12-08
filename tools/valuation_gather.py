@@ -239,8 +239,15 @@ def cash_fact(facts, end, as_of):
         return {"value": c["val"] + s["val"], "source": SOURCE_SEC, "accn": sorted({c["accn"], s["accn"]}), "filed": max(c["filed"], s["filed"]),
                 "tag": " + ".join(x["tag"] for x in (c, s)), "unit": "USD", "period": "ФГ, закончившийся %s" % end, "end": end,
                 "input": "cash", "components": comps, "note": "денежные средства и краткосрочные вложения: сумма двух строк"}
-    have = "есть только %s" % (c or s)["tag"] if (c or s) else "нет ни одной из строк"
-    return refusal("CASH_UNREAD", "Деньги не прочитаны: нужна общая строка либо денежные средства и краткосрочные вложения вместе (%s)" % have)
+    if c and not s:
+        miss, have = "краткосрочных вложений", c["tag"]
+    elif s and not c:
+        miss, have = "денежных средств", s["tag"]
+    else:
+        miss, have = "общая строка, строка денежных средств и строка краткосрочных вложений", None
+    r = refusal("CASH_UNREAD", "Деньги не прочитаны: не найдена строка %s%s" % (miss, " (есть только %s)" % have if have else ""))
+    r["missing"] = miss
+    return r
 
 
 def debt_fact(facts, end, as_of):

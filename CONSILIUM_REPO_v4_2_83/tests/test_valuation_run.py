@@ -182,6 +182,11 @@ class TestGatherRules(unittest.TestCase):
         self.assertEqual(c["value"], 50 * M)
         c = inputs(facts=make_facts(drop=("ShortTermInvestments",)))["cash"]
         self.assertEqual(c["refused"], "CASH_UNREAD")
+        self.assertEqual(c["missing"], "краткосрочных вложений")                   # называем, какой именно строки нет
+        self.assertIn("не найдена строка краткосрочных вложений", c["reason"])
+        c = inputs(facts=make_facts(drop=("CashAndCashEquivalentsAtCarryingValue",)))["cash"]
+        self.assertEqual(c["refused"], "CASH_UNREAD")
+        self.assertIn("не найдена строка денежных средств", c["reason"])
         self.assertEqual(inputs(facts=make_facts(CashCashEquivalentsAndShortTermInvestments=fact_rows({2025: 77 * M}, duration=False)))["cash"]["value"], 77 * M)
 
     def test_debt_sums_lines_without_double_counting(self):

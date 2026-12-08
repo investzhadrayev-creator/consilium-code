@@ -1890,6 +1890,7 @@ CASES = [
     ('v4-178', '../tools/valuation.py', '    return "; ".join(parts)\n', '    return "\\n".join(parts)\n', 'test_valuation_run.TestHumanBlockLanguage.test_debt_cash_and_difference_are_one_line', 'debt, cash and their difference on one line'),
     ('v4-179', '../tools/valuation.py', 'forms[1] if nd > 0 else plural(round(x), forms)', 'forms[2] if nd > 0 else plural(round(x), forms)', 'test_valuation_run.TestHumanBlockLanguage.test_plural_agrees_with_the_number', 'fractional count takes the genitive singular (4,5 года)'),
     ('v4-180', '../tools/valuation.py', '    L.append("  База расчёта: %s%s"', '    L.append("  База E0: %s%s"', 'test_valuation_run.TestHumanBlockLanguage.test_no_law_notation_in_human_text_for_either_engine_or_refusal', 'no law notation (E0) in the human text'),
+    ('v4-181', '../tools/valuation_gather.py', 'miss, have = "краткосрочных вложений", c["tag"]', 'miss, have = "денежных средств", c["tag"]', 'test_valuation_run.TestGatherRules.test_cash_needs_both_parts', 'the cash refusal names the missing line (law 0.11, architect round 3)'),
     # ---- tools/valuation.py: live path (gather), refusals one by one, JSON guard, provenance (audit #555, task #556) ----
     # ---- tools/valuation.py: audit #563 (assumption loophole, price freshness, exit codes, sole publication path; task #565) ----
     # ---- investor_inbox (issue #577): own block, appended; existing lines untouched ----
