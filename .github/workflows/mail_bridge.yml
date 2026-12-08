@@ -16,7 +16,7 @@ concurrency: { group: bridge, cancel-in-progress: false }
 jobs:
   bridge:
     runs-on: ubuntu-latest
-    timeout-minutes: 10           # 08.12.2026: два запуска зависли на 20+ минут и держали очередь команд; обычный запуск — 1–2 минуты
+    timeout-minutes: 30           # 08.12.2026: запуски шли 10 и 22+ минут вместо 1–2 и держали очередь команд; предел — от бесконечного ожидания
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
