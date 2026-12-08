@@ -719,7 +719,9 @@ def addendum_on(info):
 def addendum_accepted(info, root=None):
     """Замок по файлу (как law_accepted): файл дополнения 1 лежит в репозитории, и sha256 в выходе совпадает с ним."""
     path = os.path.join(root or ROOT, ADDENDUM1_FILE)
-    if not isinstance(info, dict) or info.get("file") != ADDENDUM1_FILE or not os.path.isfile(path):
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM1_FILE:
+        return False
+    if not os.path.isfile(path):
         return False
     with open(path, "rb") as fh:
         return isinstance(info.get("sha256"), str) and info["sha256"] == hashlib.sha256(fh.read()).hexdigest()
