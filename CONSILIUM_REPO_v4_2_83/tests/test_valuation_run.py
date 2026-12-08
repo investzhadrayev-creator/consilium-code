@@ -215,6 +215,16 @@ class TestGatherRules(unittest.TestCase):
         late = make_subs(extra_forms=[("10-Q", "2026-12-09", "X", "2026-09-30")])
         self.assertEqual(inputs(subs=late)["filings"]["quarterlies"]["count"], 2)     # поданный после дня расчёта не в счёт
 
+    def test_quarterly_filed_before_the_annual_report_is_not_counted(self):
+        subs = make_subs(extra_forms=[("10-Q", "2025-11-01", "OLD", "2025-09-30")])
+        self.assertEqual(inputs(subs=subs)["filings"]["quarterlies"]["count"], 2)
+
+    def test_less_than_three_years_with_profit_is_history_refusal_not_unread(self):
+        two = {k: fact_rows({y: 5 * M for y in (2024, 2025)}, unit=("shares" if "Shares" in k else "USD")) for k in (
+            "NetIncomeLoss", "RevenueFromContractWithCustomerExcludingAssessedTax", "WeightedAverageNumberOfDilutedSharesOutstanding")}
+        R = A(facts=make_facts(**two))
+        self.assertEqual(R["refusal"]["refused"], "HISTORY_SHORT")
+
     def test_year_gap_breaks_the_series(self):
         rev = fact_rows({2020: 1 * M, 2021: 1 * M, 2023: 1 * M, 2024: 1 * M, 2025: 1 * M})
         ni = fact_rows({2020: 1 * M, 2021: 1 * M, 2023: 1 * M, 2024: 1 * M, 2025: 1 * M})
@@ -266,6 +276,11 @@ class TestSplits(unittest.TestCase):
         R = A(splits=[("2026-01-10", 2.0)])        # сплит до подачи годового отчёта: акции в нём уже пересчитаны
         self.assertAlmostEqual(R["steps"]["E"][0], A()["steps"]["E"][0])
 
+    def test_engine_b_share_count_is_on_the_current_base(self):
+        R = run(inputs(facts=loss_facts(), rows=make_rows(2.5, splits=[("2026-06-01", 2.0)])))
+        self.assertEqual(R["steps"]["s0"], 10 * M * 2)
+        self.assertAlmostEqual(R["steps"]["market_cap"], 2.5 * 20 * M)
+
     def test_split_changes_share_base_but_not_the_answer_when_price_is_on_the_same_base(self):
         # цена 15 до сплита 2:1 и 7.5 после: ответ должен быть тем же
         r1 = A(15.0)
@@ -315,6 +330,15 @@ class TestEngineARun(unittest.TestCase):
         self.assertEqual(A(buy + 0.01)["answer"], "WAIT")
         self.assertEqual(A(v)["answer"], "WAIT")
         self.assertEqual(A(v + 0.01)["answer"], "DONT_BUY")
+
+    def test_age_of_data_and_quarterlies_are_printed(self):
+        a = A()["reference"]["age"]
+        self.assertEqual((a["days"], a["stale"], a["quarterlies"]), (342, True, 2))
+        self.assertEqual(a["line"], V.STALE_LINE)
+        self.assertIn("подано квартальных отчётов (10-Q): 2", VAL.render_text(A()))
+        self.assertFalse(run(inputs(subs=make_subs()))["reference"]["age"]["quarterlies"] is None)
+        nolist = G.build_inputs("TST", AS_OF, make_facts(), None, make_rows(), "NASDAQ")
+        self.assertIn("определить не удалось", VAL.compute(nolist)["reference"]["age"]["quarterlies_line"])
 
     def test_balance_by_year_feeds_k1_and_k2(self):
         P = A()["reference"]["panel"]
@@ -677,6 +701,8 @@ class TestRankCommand(unittest.TestCase):
         with redirect_stdout(buf):
             self.assertEqual(RANK.main(["--dir", d, "--as-of", AS_OF, "--ticker", "AAA"]), 0)
         self.assertIn("место 1 из 2 в списке по сочетанию отдачи на капитал и цены", buf.getvalue())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(RANK.main(["--dir", d, "--as-of", AS_OF, "--ticker", "CCC"]), 4)
         buf = io.StringIO()
         with redirect_stdout(buf):
             self.assertEqual(RANK.main(["--dir", tempfile.mkdtemp(), "--as-of", AS_OF, "--ticker", "AAA"]), 4)
@@ -688,6 +714,15 @@ class TestRankCommand(unittest.TestCase):
         old["as_of"] = "2026-12-01"
         with open(os.path.join(d, "AAA_2026-12-01_valuation.json"), "w", encoding="utf-8") as fh:
             json.dump(VAL.compute(old), fh, ensure_ascii=False)
+        recs = {x["ticker"]: x for x in RANK.records_from_dir(d, AS_OF)}
+        self.assertEqual(recs["AAA"]["calc_date"], AS_OF)
+
+    def test_calculation_dated_after_the_as_of_day_is_not_ranked(self):
+        d = self.folder(self.items())
+        fut = inputs(500.0, ticker="AAA")
+        fut["as_of"] = "2026-12-20"
+        with open(os.path.join(d, "AAA_2026-12-20_valuation.json"), "w", encoding="utf-8") as fh:
+            json.dump(VAL.compute(fut), fh, ensure_ascii=False)
         recs = {x["ticker"]: x for x in RANK.records_from_dir(d, AS_OF)}
         self.assertEqual(recs["AAA"]["calc_date"], AS_OF)
 
