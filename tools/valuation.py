@@ -547,7 +547,29 @@ def _place_line(R):
     return V.NO_RANK_LINE
 
 
-def _cash_check_lines(I, rows, verdict):
+CASH_VERDICT_RU = {"CASH_NOT_CONFIRMED": "проверка не пройдена", "FCF_UNDEFINED": "проверка не определена"}
+CASH_PASSED_RU = "проверка пройдена"
+CASH_UNKNOWN_RU = "проверка: состояние не определено"
+
+
+def cash_verdict_ru(rows):
+    """Слово-вывод денежной проверки -- ТОЛЬКО из результата самой проверки п. 2.3 (V.cash_check), а не из ветки печати.
+    «Пройдена» -- лишь при явном положительном результате: проверка вернула «нет отказа» И таблица полна (три года, свободный поток и
+    прибыль определены). Нет результата, он неполон или состояние неизвестно -- «состояние не определено», а не «пройдена»."""
+    try:
+        ref, table = V.cash_check([r["net_income"] for r in rows], [r["ocf"] for r in rows], [r["capex"] for r in rows])
+    except (KeyError, TypeError, IndexError):
+        return CASH_UNKNOWN_RU
+    if ref is None:
+        complete = isinstance(table, list) and len(table) >= 3 and all(num(r.get("fcf")) and num(r.get("net_income")) for r in table)
+        return CASH_PASSED_RU if complete else CASH_UNKNOWN_RU
+    if not isinstance(ref, dict):
+        return CASH_UNKNOWN_RU
+    return CASH_VERDICT_RU.get(ref.get("refused"), CASH_UNKNOWN_RU)
+
+
+def _cash_check_lines(I, rows):
+    verdict = cash_verdict_ru(rows)
     L = ["  Денежная проверка по годам:"]
     for i, r in enumerate(rows):
         L.append("    %s: прибыль %s, деньги от основной деятельности %s, вложения %s, свободный поток %s" % (
@@ -575,7 +597,7 @@ def _text_a(R):
     L.append("  Прибыль на акцию за последний год: %s; средняя за три года: %s" % (fm(s["E1"]), fm(s["E3"])))
     L.append("  База расчёта: %s%s" % (fm(s["E0"]), ("; взята меньшая из этих двух величин, потому что: " + "; ".join(s["base_why"])) if s["base_why"]
                                        else "; взята прибыль на акцию за последний год"))
-    L += _cash_check_lines(I, s["cash_check"], "проверка пройдена")
+    L += _cash_check_lines(I, s["cash_check"])
     gg = s["growth"]
     L.append("  Темпы роста в год: прибыль на акцию за 5 лет %s, за 3 года %s; выручка на акцию за 5 лет %s, за 3 года %s" % (
         pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
@@ -641,6 +663,21 @@ def _text_b(R):
     return L
 
 
+def bridge_lines(I):
+    """Видимость шва показателей (решение #709): по одной строке на вход, где год взят из показателя с другим названием."""
+    L = []
+    for name, ru in G.BRIDGE_INPUTS.items():
+        yrs, common = [], []
+        for i, x in enumerate((I.get("series") or {}).get(name) or []):
+            if isinstance(x, dict) and x.get("bridge"):
+                yrs.append(_year(I, i))
+                common = x["bridge"]["common_years"]
+        if yrs:
+            L.append("%s за %s %s взята из показателя с другим названием; в общих годах (%s) значения совпадают" % (
+                ru[0].upper() + ru[1:], ", ".join(yrs), "год" if len(yrs) == 1 else "годы", ", ".join(common)))
+    return L
+
+
 def render_text(R):
     I = R["inputs"]
     ref = R["reference"]
@@ -652,6 +689,7 @@ def render_text(R):
         L += _not_computed_values(R)
     else:
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
+    L += bridge_lines(I)
     L.append("")
     L.append(_debt_cash_line(R))
     if not is_ref(ref.get("debt") or {}) and (ref.get("debt") or {}).get("basis_note"):
@@ -678,7 +716,7 @@ def _not_computed_values(R):
     if s.get("E"):
         L.append("Прибыль на акцию по годам: " + _by_year(I, s["E"], fm))
     if s.get("cash_check"):
-        L += _cash_check_lines(I, s["cash_check"], "проверка не пройдена")
+        L += _cash_check_lines(I, s["cash_check"])
     if s.get("growth"):
         gg = s["growth"]
         L.append("Темпы роста в год (за 5 лет / за 3 года): прибыль на акцию %s / %s, выручка на акцию %s / %s" % (pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
