@@ -553,7 +553,8 @@ CASH_VERDICT_RU = {None: "проверка пройдена", "CASH_NOT_CONFIRME
 def cash_verdict_ru(rows):
     """Слово-вывод денежной проверки -- ТОЛЬКО из результата самой проверки п. 2.3 (V.cash_check), а не из ветки печати."""
     ref, _ = V.cash_check([r["net_income"] for r in rows], [r["ocf"] for r in rows], [r["capex"] for r in rows])
-    return CASH_VERDICT_RU[(ref or {}).get("refused")]
+    code = (ref or {}).get("refused")
+    return CASH_VERDICT_RU.get(code, "проверка: состояние не определено")
 
 
 def _cash_check_lines(I, rows):
@@ -651,6 +652,21 @@ def _text_b(R):
     return L
 
 
+def bridge_lines(I):
+    """Видимость шва показателей (решение #709): по одной строке на вход, где год взят из показателя с другим названием."""
+    L = []
+    for name, ru in G.BRIDGE_INPUTS.items():
+        yrs, common = [], []
+        for i, x in enumerate((I.get("series") or {}).get(name) or []):
+            if isinstance(x, dict) and x.get("bridge"):
+                yrs.append(_year(I, i))
+                common = x["bridge"]["common_years"]
+        if yrs:
+            L.append("%s за %s %s взята из показателя с другим названием; в общих годах (%s) значения совпадают" % (
+                ru[0].upper() + ru[1:], ", ".join(yrs), "год" if len(yrs) == 1 else "годы", ", ".join(common)))
+    return L
+
+
 def render_text(R):
     I = R["inputs"]
     ref = R["reference"]
@@ -662,6 +678,7 @@ def render_text(R):
         L += _not_computed_values(R)
     else:
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
+    L += bridge_lines(I)
     L.append("")
     L.append(_debt_cash_line(R))
     if not is_ref(ref.get("debt") or {}) and (ref.get("debt") or {}).get("basis_note"):

@@ -30,6 +30,7 @@ YEARS_BACK = 6                         # T, T−1 … T−5: пять лет р�
 ANNUAL_FORM = "10-K"                   # п. 0.9: только годовые 10-K; поправки 10-K/A не берутся
 DURATION_DAYS = (350, 380)
 BRIDGE_MIN_OVERLAP = 2                 # шов двух показателей одного входа: не меньше стольких общих лет с РАВНЫМИ значениями
+BRIDGE_INPUTS = {"revenue": "выручка", "cost_of_revenue": "себестоимость"}   # решение архитектора (#709, 08.12): шов ТОЛЬКО для этих входов
 US_EXCHANGES = ("NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "NYSE AMERICAN", "AMEX", "BATS", "CBOE")
 SOURCE_SEC = "SEC EDGAR, годовой отчёт 10-K (companyfacts)"
 
@@ -197,7 +198,9 @@ def _missing(name, end, why=None):
 
 
 def series(facts, name, ends, as_of, spec=None):
-    """Ряд входа по годам ends (T первым): список фактов или отказов. Один показатель на весь ряд (без склейки)."""
+    """Ряд входа по годам ends (T первым): список фактов или отказов. Один показатель на весь ряд. Единственное исключение -- шов
+    _bridge() для выручки и себестоимости (BRIDGE_INPUTS; решение архитектора в #709, 08.12); у каждой величины ряда свой показатель
+    (поле tag) и документ (accn), у шовной величины ещё поле bridge. Для остальных входов шва нет."""
     spec = spec or INPUT_TABLE[name]
     cands = []
     for tax, tag in spec["tags"]:
@@ -224,25 +227,28 @@ def series(facts, name, ends, as_of, spec=None):
 
 
 def _bridge(name, ends, i, best, cands):
-    """Год ends[i] пуст у выбранного показателя, но есть у другого показателя ТОГО ЖЕ входа из перечня (п. 0.3). Берётся только при
-    доказанном шве (урок MA: непроверенный шов даёт ложный темп): оба показателя дают РАВНЫЕ значения во всех общих годах окна, таких
-    годов не меньше BRIDGE_MIN_OVERLAP, и пустой год стоит рядом с общим годом. Иначе -- None (пропуск остаётся пропуском).
-    Причина появления: компания переименовала показатель между годовыми отчётами, и каждый показатель покрывает свои годы (GOOG, выручка)."""
-    _, tag, rows, have = best
+    """Год ends[i] пуст у выбранного показателя, но есть у другого показателя ТОГО ЖЕ входа из перечня (п. 0.3). Только для входов
+    BRIDGE_INPUTS. Берётся только при доказанном шве (урок MA: непроверенный шов даёт ложный темп): оба показателя дают РАВНЫЕ и
+    не нулевые значения во всех общих годах окна, таких годов не меньше BRIDGE_MIN_OVERLAP, и пустой год стоит рядом с общим годом.
+    Иначе -- None (пропуск остаётся пропуском)."""
+    if name not in BRIDGE_INPUTS:
+        return None
+    _, tag, rows, _ = best
     e = ends[i]
     near = [ends[j] for j in (i - 1, i + 1) if 0 <= j < len(ends) and ends[j]]
     for tax2, tag2, rows2, have2 in cands:
         if tag2 == tag or e not in rows2:
             continue
         common = [x for x in ends if x and x in rows and x in rows2]
-        if len(common) < BRIDGE_MIN_OVERLAP or any(rows[x]["val"] != rows2[x]["val"] for x in common):
+        if len(common) < BRIDGE_MIN_OVERLAP or any(rows[x]["val"] != rows2[x]["val"] or not rows[x]["val"] for x in common):
             continue
         if not any(x in common for x in near):
             continue
-        note = "шов показателей %s и %s: значения равны во всех %d общих годах (%s), год взят из второго показателя" % (
-            tag, tag2, len(common), ", ".join(common))
-        spec = INPUT_TABLE[name]
-        return _fact(rows2[e], name, "; ".join(x for x in ((spec.get("note_tags") or {}).get(tag2), note) if x))
+        yrs = sorted(x[:4] for x in common)
+        note = "шов показателей %s и %s: значения равны во всех общих годах (%s), год взят из второго показателя" % (tag, tag2, ", ".join(yrs))
+        f = _fact(rows2[e], name, "; ".join(x for x in ((INPUT_TABLE[name].get("note_tags") or {}).get(tag2), note) if x))
+        f["bridge"] = {"from_tag": tag2, "main_tag": tag, "common_years": yrs}
+        return f
     return None
 
 

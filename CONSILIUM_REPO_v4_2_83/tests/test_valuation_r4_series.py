@@ -79,6 +79,39 @@ class TestCashVerdictWordFollowsTheCheck(unittest.TestCase):
         self.assertIn("— проверка пройдена", t)
 
 
+class TestCashVerdictUnknownStateAndAllSurfaces(unittest.TestCase):
+    def test_unknown_check_state_is_a_named_refusal_in_text_not_keyerror(self):
+        orig = V.cash_check
+        try:
+            V.cash_check = lambda ni, ocf, cx: ({"refused": "СОСТОЯНИЕ_ИЗ_БУДУЩЕГО"}, None)
+            r = rows([10 * M] * 3, [18 * M] * 3, [3 * M] * 3)
+            self.assertEqual(VAL.cash_verdict_ru(r), "проверка: состояние не определено")
+            self.assertTrue(VAL._cash_check_lines({"ends": END}, r)[-1].endswith("проверка: состояние не определено"))
+        finally:
+            V.cash_check = orig
+
+    def test_word_does_not_depend_on_print_branch_states_x_branches(self):
+        # СВОЙСТВО: слово-вывод в каждом тексте = слово, посчитанное из результата проверки по тем же строкам, для всех состояний × ветвей печати
+        facts = {"pass": None,
+                 "fail": {"NetCashProvidedByUsedInOperatingActivities": T.fact_rows({y: 4 * M for y in T.YEARS})},
+                 "undefined": {"NetCashProvidedByUsedInOperatingActivities": T.fact_rows({y: 18 * M for y in T.YEARS if y != 2023})}}
+        seen = set()
+        for state, over in facts.items():
+            R = T.A(facts=T.make_facts(**over) if over else None)
+            cc = (R.get("steps") or {}).get("cash_check")
+            self.assertTrue(cc, state)
+            word = VAL.cash_verdict_ru(cc)
+            seen.add(word)
+            texts = {"render_text": VAL.render_text(R), "outputs_txt": VAL.render_outputs(R)[1],
+                     "lines": "\n".join(VAL._cash_check_lines(R["inputs"], cc))}
+            others = {"проверка пройдена", "проверка не пройдена", "проверка не определена"} - {word}
+            for branch, t in texts.items():
+                self.assertIn("— " + word, t, (state, branch))
+                for o in others:
+                    self.assertNotIn("— " + o, t, (state, branch, o))
+        self.assertEqual(len(seen), 3, "все три состояния проверки должны встретиться")
+
+
 class TestSeamBetweenTwoTagsOfOneInput(unittest.TestCase):
     def series(self, f):
         return G.series(f, "revenue", END, T.AS_OF)
@@ -117,6 +150,59 @@ class TestSeamBetweenTwoTagsOfOneInput(unittest.TestCase):
         x = s[END.index(T.end(2022))]
         self.assertEqual(x["refused"], "NOT_READ")
         self.assertNotIn("value", x)
+
+    def test_seam_with_zero_in_common_years_is_not_taken(self):
+        f = T.make_facts(**{NEW: rev({2025: 0, 2024: 0, 2023: 0, 2021: 0, 2020: 0}), OLD: rev({2024: 0, 2023: 0, 2022: 121, 2021: 0, 2020: 0})})
+        self.assertNotIn("value", self.series(f)[END.index(T.end(2022))])
+
+    def test_seam_for_input_outside_the_two_allowed_is_not_taken(self):
+        # capex: те же условия шва выполнены (равные значения, 4 общих года, пропуск рядом), но вход не выручка/себестоимость
+        A, B = "PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"
+        base = {2020: 10, 2021: 11, 2022: 12, 2023: 13, 2024: 14, 2025: 15}
+        f = T.make_facts(**{A: rev({y: base[y] for y in (2025, 2024, 2023, 2021, 2020)}), B: rev({y: base[y] for y in (2024, 2023, 2022, 2021, 2020)})})
+        x = G.series(f, "capex", END, T.AS_OF)[END.index(T.end(2022))]
+        self.assertEqual(x["refused"], "NOT_READ")
+        self.assertNotIn("value", x)
+
+    def test_seam_works_for_cost_of_revenue_too(self):
+        A, B = "CostOfRevenue", "CostOfGoodsAndServicesSold"
+        base = {2020: 10, 2021: 11, 2022: 12, 2023: 13, 2024: 14, 2025: 15}
+        f = T.make_facts(**{A: rev({y: base[y] for y in (2025, 2024, 2023, 2021, 2020)}), B: rev({y: base[y] for y in (2024, 2023, 2022, 2021, 2020)})})
+        x = G.series(f, "cost_of_revenue", END, T.AS_OF)[END.index(T.end(2022))]
+        self.assertEqual(x["value"], 12 * M)
+        self.assertEqual(x["tag"], "us-gaap:" + B)
+
+    def test_each_value_carries_its_own_tag_and_document_in_json(self):
+        s = T.inputs(facts=goog_like())["series"]["revenue"]
+        i = END.index(T.end(2022))
+        self.assertEqual(s[i]["tag"], "us-gaap:" + OLD)
+        self.assertEqual(s[0]["tag"], "us-gaap:" + NEW)
+        self.assertNotEqual(s[i]["accn"], s[0]["accn"])
+        self.assertEqual(s[i]["bridge"]["common_years"], ["2020", "2021", "2023", "2024"])
+        self.assertNotIn("bridge", s[0])
+
+    def test_visibility_line_printed_in_every_branch_where_the_series_prints(self):
+        want = "Выручка за 2022 год взята из показателя с другим названием; в общих годах (2020, 2021, 2023, 2024) значения совпадают"
+        computed = T.A(facts=goog_like())
+        self.assertEqual(computed["status"], "OK")
+        self.assertIn(want, VAL.render_text(computed))
+        stopped = T.A(facts=T.make_facts(**{NEW: rev({2025: 161, 2024: 146, 2023: 133, 2021: 110, 2020: 100}),
+                                           OLD: rev({2024: 146, 2023: 133, 2022: 121, 2021: 110, 2020: 100}),
+                                           "NetCashProvidedByUsedInOperatingActivities": T.fact_rows({y: 4 * M for y in T.YEARS})}))
+        self.assertNotEqual(stopped["status"], "OK")
+        self.assertIn(want, VAL.render_text(stopped))
+        for R in (computed, stopped):
+            self.assertIn(want, VAL.render_outputs(R)[1])
+        self.assertNotIn("другим названием", VAL.render_text(T.A()))
+
+    def test_visibility_line_printed_by_engine_b(self):
+        f = copy.deepcopy(T.loss_facts())
+        g = goog_like()
+        f["facts"]["us-gaap"][NEW] = g["facts"]["us-gaap"][NEW]
+        f["facts"]["us-gaap"][OLD] = g["facts"]["us-gaap"][OLD]
+        R = T.A(facts=f)
+        self.assertEqual(R.get("engine"), "B")
+        self.assertIn("Выручка за 2022 год взята из показателя с другим названием", VAL.render_text(R))
 
     def test_missing_shares_for_old_years_are_not_invented(self):
         f = T.make_facts(WeightedAverageNumberOfDilutedSharesOutstanding=T.fact_rows({y: 10 * M for y in (2022, 2023, 2024, 2025)}, unit="shares"))
