@@ -42,7 +42,7 @@ PIN_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN.md"
 PREREG_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK.md"
 LAW_FILE = V.LAW_V4_FILE
 TOOL_PATHS = ("tools/", "config/", "CONSILIUM_REPO_v4_2_83/")   # после закрепления в этих путях изменений быть не должно
-ALLOWED_AFTER_PIN = ("mailbox/", ".github/")                     # сам файл закрепления и рабочий процесс запуска
+ALLOWED_AFTER_PIN = ("mailbox/", "journal/", "Reports/")         # сюда постоянно пишет автоматика; .github/, tools/, config/, код -- нет
 
 # ----------------------------------------------------------------------------- константы порядка (сверяются с его текстом тестом)
 TICKERS = ("ADBE", "AMZN", "ASTS", "AVGO", "CBRS", "CELH", "DLO", "FOUR", "GOOG", "IONQ", "ISRG", "LLY", "MA", "MELI", "META", "MP", "MSFT",
@@ -79,6 +79,11 @@ TELEGRAM_RULE = {OV_FAIL: "Включение сообщений «покупа�
 TELEGRAM_OTHER = "Решает оператор новым законом; до его решения сообщения выключены (п. 7.1 закона)."
 
 YES, NO, UNK = "да", "нет", "не определено"
+SIC_BASIS = "код SIC — на день выгрузки, истории кода у SEC нет"
+EXCHANGE_BASIS = "биржа — по данным Tiingo на день выгрузки, истории биржи нет"
+NO_10K_UNKNOWN = "не удалось установить, есть ли годовой отчёт, поданный раньше D"
+CALC_ERROR_REASON = "ошибка расчёта"
+PROVISIONAL = "вывод предварительный: есть ошибки расчёта, применяется п. 8.3 порядка"
 
 
 def run_params():
@@ -231,10 +236,10 @@ def check_lock(root=ROOT, git_fn=None, pin_path=None):
         rc, _ = git_fn(["merge-base", "--is-ancestor", str(rec), exp["commit"]]) if rec else (1, "")
         if rc != 0:
             raise NamedRefusal("PIN_COMMIT_MISMATCH", "коммит %s не совпадает с записанным в закреплении (%s) и не является его потомком" % (exp["commit"], rec))
-        rc, names = git_fn(["diff", "--name-only", rec, exp["commit"]])
+        rc, names = git_fn(["diff", "--name-only", "--no-renames", rec, exp["commit"]])
         bad = [n for n in names.splitlines() if n and not n.startswith(ALLOWED_AFTER_PIN)]
         if rc != 0 or bad:
-            raise NamedRefusal("PIN_COMMIT_MISMATCH", "после закреплённого коммита изменены файлы вне mailbox/ и .github/: %s" % ", ".join(bad[:5] or ["git diff не выполнился"]))
+            raise NamedRefusal("PIN_COMMIT_MISMATCH", "после закреплённого коммита изменены файлы вне mailbox/, journal/, Reports/: %s" % ", ".join(bad[:5] or ["git diff не выполнился"]))
     rc, dirty = git_fn(["status", "--porcelain", "--"] + list(TOOL_PATHS))
     if rc != 0 or dirty:
         raise NamedRefusal("PIN_TREE_DIRTY", "в рабочем дереве есть неучтённые изменения кода: %s" % (dirty.splitlines()[:3] or "git status не выполнился"))
@@ -284,6 +289,20 @@ def filter_facts(facts, D):
             for unit, lst in (node.get("units") or {}).items():
                 node["units"][unit] = [f for f in lst if (f.get("filed") or "9999") < D]
     return out
+
+
+def count_undated(facts, subs):
+    """Записи без даты подачи: фильтр их не использует (считаются «будущими»), но они считаются и печатаются. -> {"facts": n, "subs": n}."""
+    n_f = n_s = 0
+    if isinstance(facts, dict):
+        for tax in (facts.get("facts") or {}).values():
+            for node in tax.values():
+                for lst in (node.get("units") or {}).values():
+                    n_f += sum(1 for f in lst if not f.get("filed"))
+    if isinstance(subs, dict):
+        rec = (subs.get("filings") or {}).get("recent") or {}
+        n_s = sum(1 for d in (rec.get("filingDate") or []) if not d)
+    return {"facts": n_f, "subs": n_s}
 
 
 def filter_submissions(subs, D):
@@ -409,9 +428,9 @@ def classify(I, R, price_ok, source_errors):
         add(G_NODATA, "в Tiingo нет цены закрытия на день D")
     filings = I.get("filings")
     has_10k = filings.get("has_10k") if isinstance(filings, dict) else None
-    if has_10k is None:
-        has_10k = bool(I.get("has_data"))
-    if not has_10k or not I.get("has_data"):
+    if has_10k is None:                                   # неизвестное не выводится из другого поля: именованный отказ
+        add(G_NODATA, NO_10K_UNKNOWN)
+    elif not has_10k or not I.get("has_data"):
         add(G_NODATA, "нет годового отчёта 10-K, поданного раньше D")
     sic = VAL.val(I.get("sic"))
     if V.num(sic) and sic in V.FIN_SIC:
@@ -433,7 +452,9 @@ def classify(I, R, price_ok, source_errors):
         group = min((r["group"] for r in reasons), key=GROUPS.index)
     else:
         group = R["answer"]
-    return {"group": group, "reasons": reasons, "engine": engine}
+    sic_used = V.num(sic) and (group == G_OUT or engine is not None)
+    return {"group": group, "reasons": reasons, "engine": engine, "sic_basis": SIC_BASIS if sic_used else None,
+            "has_10k_unknown": has_10k is None}
 
 
 def strict_block(I, price):
@@ -454,7 +475,10 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     rows = book_rows(book, D) if book else {}
     price_ok = bool(book) and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
-    row = {"ticker": ticker, "date": D}
+    und = count_undated(facts, subs)
+    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "undated": und, "notes": [], "sic_basis": None}
+    if und["facts"] or und["subs"]:
+        row["notes"].append("записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (und["facts"], und["subs"]))
     I = None
     try:
         I = G.build_inputs(ticker, D, f, s, rows, exchange)
@@ -463,6 +487,9 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         enrich_provenance(I, f)
         R = VAL.compute(I)
         cl = classify(I, R, price_ok, source_errors)
+        row["sic_basis"], row["has_10k_unknown"] = cl["sic_basis"], cl["has_10k_unknown"]
+        if cl["sic_basis"]:
+            row["notes"].append(cl["sic_basis"])
         row.update(group=cl["group"], reasons=cl["reasons"], engine=cl["engine"], price=(VAL.val(I["price"]) if price_ok else None),
                    value=None, buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None,
                    latest_report=(I.get("filings") or {}).get("latest_10k") if isinstance(I.get("filings"), dict) else None)
@@ -473,7 +500,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
             row.update(strict_value=sb["strict_value"], strict_buy_price=sb["buy_price"], strict_answer=sb["answer"], strict_reason=sb["reason"])
     except Exception as e:                      # ошибка КОДА: фиксируется, в тишине не теряется (п. 3.6)
         attempt.update(ok=False, error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-1500:])
-        row.update(group=G_NC, reasons=[{"group": G_NC, "reason": "ошибка расчёта: %s" % attempt["error"]}], engine=None, price=None, value=None,
+        row.update(calc_error=True, group=G_NC, reasons=[{"group": G_NC, "reason": "%s: %s" % (CALC_ERROR_REASON, attempt["error"])}], engine=None, price=None, value=None,
                    buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None, latest_report=None)
     return row, I, attempt
 
@@ -518,7 +545,8 @@ def group_stats(items, n_days, g_voo):
 
 def date_summary(rows, n_days, g_voo):
     """пп. 5.2-5.3, 6.6: счётчики групп, статистики по основным и строгим ответам, упущенные."""
-    s = {"counts": {g: sum(1 for r in rows if r["group"] == g) for g in GROUPS}, "main": {}, "strict": {}}
+    s = {"counts": {g: sum(1 for r in rows if r["group"] == g) for g in GROUPS}, "main": {}, "strict": {},
+         "calc_errors": sum(1 for r in rows if r.get("calc_error"))}          # ошибка кода -- отдельная графа, не «не рассчитано» по существу
     for g in ANSWER_GROUPS:
         s["main"][g] = group_stats([r for r in rows if r["group"] == g], n_days, g_voo)
     s["main"]["BUY+WAIT"] = group_stats([r for r in rows if r["group"] in (G_BUY, G_WAIT)], n_days, g_voo)
@@ -769,6 +797,8 @@ class LiveSource:
             return self._get("sec_subs_%s" % key, "https://data.sec.gov/submissions/CIK%010d.json" % int(key), {"User-Agent": self.sec_ua})
         if kind == "sec_subs_page":
             return self._get("sec_subs_page_%s" % key, "https://data.sec.gov/submissions/%s" % key, {"User-Agent": self.sec_ua})
+        if kind == "sec_tickers":
+            return self._get("sec_tickers", "https://www.sec.gov/files/company_tickers.json", {"User-Agent": self.sec_ua})
         if kind == "tiingo_prices":
             url = "https://api.tiingo.com/tiingo/daily/%s/prices?startDate=%s&endDate=%s&token=%s" % (key, TIINGO_START, END, self.token)
             return self._get("tiingo_prices_%s" % key, url, {"User-Agent": "Consilium valuation history"}, self.token)
@@ -804,24 +834,24 @@ def load_company(src, cik, tiingo):
 
 # ----------------------------------------------------------------------------- запуск
 
-def run_check(src, companies):
+def run_check(src, companies, tickers=TICKERS):
     """Полный прогон: -> результат (JSON-вид), inputs {имя: I}, список выгрузок. companies: {тикер: {cik, tiingo, share_class}}."""
     data, fetched = {}, []
-    for t in TICKERS:
+    for t in tickers:
         data[t] = load_company(src, companies[t]["cik"], companies[t]["tiingo"])
         fetched += data[t]["fetched"]
     voo = load_company(src, None, BENCH)
     fetched += voo["fetched"]
-    books = {t: data[t]["book"] or {} for t in TICKERS}
+    books = {t: data[t]["book"] or {} for t in tickers}
     books[BENCH] = voo["book"] or {}
-    return assemble(data, books, voo["errors"]), fetched
+    return assemble(data, books, voo["errors"], tickers), fetched
 
 
-def assemble(data, books, bench_errors=()):
+def assemble(data, books, bench_errors=(), tickers=TICKERS):
     attempts, inputs, dates = [], {}, {}
     for D in (D1, D2):
         rows = []
-        for t in TICKERS:
+        for t in tickers:
             d = data[t]
             row, I, att = compute_cell(t, D, d["facts"], d["subs"], d["book"], d["exchange"], d["errors"])
             rows.append(row)
@@ -830,7 +860,7 @@ def assemble(data, books, bench_errors=()):
         voo = attach_returns(rows, books, D, END, BENCH)
         dates[D] = {"rows": rows, "voo": voo, "summary": date_summary(rows, voo["days"], voo["G"]), "state": date_state(rows)}
     panel, outcomes = [], {}
-    for t in TICKERS:
+    for t in tickers:
         d = data[t]
         rec, att = panel_for(t, d["facts"], d["subs"], d["book"], d["exchange"], d["errors"])
         panel.append(rec)
@@ -838,11 +868,21 @@ def assemble(data, books, bench_errors=()):
         outcomes[t] = outcome_for(t, d["facts"], rec["margin_median"])
     states = [dates[D]["state"]["state"] for D in (D1, D2)]
     deviations = []
-    for t in TICKERS:
+    for t in tickers:
         deviations += ["%s: %s" % (t, e) for e in data[t]["errors"]]
     deviations += ["%s: %s" % (BENCH, e) for e in bench_errors]
     deviations += ["%s на %s: %s" % (a["ticker"], a["date"], a["error"]) for a in attempts if not a["ok"]]
-    return {"dates": dates, "overall": overall_conclusion(states), "states": states, "panel": panel, "outcomes": outcomes,
+    for D in (D1, D2):
+        for r in dates[D]["rows"]:
+            if r.get("has_10k_unknown"):
+                deviations.append("%s на %s: %s (группа 1, п. 4.3)" % (r["ticker"], D, NO_10K_UNKNOWN))
+    for r in dates[D1]["rows"]:                  # записи без даты подачи не используются, но считаются (по компании; от D не зависят)
+        if r["undated"]["facts"] or r["undated"]["subs"]:
+            deviations.append("%s: записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (
+                r["ticker"], r["undated"]["facts"], r["undated"]["subs"]))
+    calc_errors = sum(1 for a in attempts if not a["ok"])
+    return {"basis": {"sic": SIC_BASIS, "exchange": EXCHANGE_BASIS}, "calc_errors": calc_errors, "provisional": calc_errors > 0,
+            "dates": dates, "overall": overall_conclusion(states), "states": states, "panel": panel, "outcomes": outcomes,
             "lists": build_lists(panel, outcomes), "attempts": attempts, "deviations": deviations, "_inputs": inputs}
 
 
@@ -870,19 +910,24 @@ def _stats_line(name, st, n_days):
     return base + "; бумаг с определённой доходностью меньше %d -- медиана и набор не печатаются; бумаги: %s" % (MIN_PAPERS, ", ".join(st["tickers"]) or "—")
 
 
-def render_report(res, meta):
-    L = ["## ДЛЯ ОПЕРАТОРА",
+def render_report(res, meta, probe=False):
+    L = [PROBE_BANNER, ""] if probe else []
+    L += ["## ДЛЯ ОПЕРАТОРА",
          "- Что меняется: ничего в правилах — это отчёт исторической проверки правил оценки по заранее записанному порядку.",
          "- Тип: ЗАКОН (отчёт проверки; от вывода зависит, включать ли сообщения «покупать» в Telegram) — прочитать «Вывод» ниже.",
          "- Риск, если слить с ошибкой: неверный вывод повлияет на решение о сообщениях «покупать»; проверяют два внешних рецензента (п. 8.1).", "",
-         "# REPORT — проверка правил оценки на истории (редакция 4)", "", "## Вывод (раздел 6 порядка), простыми словами", "",
-         "**%s.**" % (res["overall"][:1].upper() + res["overall"][1:]), NOT_CONFIRMATION,
+         "# REPORT — проверка правил оценки на истории (редакция 4)", "",
+         "Основания данных: %s; %s." % (res["basis"]["sic"], res["basis"]["exchange"]), "",
+         "## Вывод (раздел 6 порядка), простыми словами", ""]
+    if res.get("provisional"):
+        L += ["**%s** (попыток расчёта с ошибкой кода: %d)." % (PROVISIONAL, res["calc_errors"]), ""]
+    L += ["**%s.**" % (res["overall"][:1].upper() + res["overall"][1:]), NOT_CONFIRMATION,
          TELEGRAM_RULE.get(res["overall"], TELEGRAM_OTHER), ""]
     for D, st in zip((D1, D2), res["states"]):
         s = res["dates"][D]["state"]
         L.append("- Дата %s: **%s** (бумаг с ответами «Покупать» и «Ждать»: %d; из них отстали от VOO больше чем на 5,00 п.п. в год: %d; без определённой доходности: %d)" % (
             D, STATE_RU[st], s["n"], s["k"], s["undefined"]))
-    L += ["", "Две даты между собой не складываются; список из %d компаний составлен сегодня и состоит из выживших (пп. 1.2, 2.3)." % len(TICKERS), ""]
+    L += ["", "Две даты между собой не складываются; список из %d компаний составлен сегодня и состоит из выживших (пп. 1.2, 2.3)." % len(res["dates"][D1]["rows"]), ""]
     for D in (D1, D2):
         d = res["dates"][D]
         S, voo = d["summary"], d["voo"]
@@ -894,11 +939,14 @@ def render_report(res, meta):
               "|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for r in d["rows"]:
             L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-                r["ticker"], GROUP_RU[r["group"]], "; ".join("%s: %s" % (GROUP_RU[x["group"]], x["reason"]) for x in r["reasons"]) or "—",
+                r["ticker"], GROUP_RU[r["group"]] + (" [ошибка расчёта]" if r.get("calc_error") else ""),
+                "; ".join(["%s: %s" % (GROUP_RU[x["group"]], x["reason"]) for x in r["reasons"]] + list(r.get("notes") or [])) or "—",
                 ru(r["price"]), ru(r["value"]), ru(r["buy_price"]), ru(r["strict_value"]),
                 (STRICT_RU[r["strict_answer"]] + (" (%s)" % r["strict_reason"] if r.get("strict_reason") else "")) if r.get("strict_answer") else "—",
                 pc(r["R"]) if r["R"] is not None else "не определена (%s)" % r["return_undefined_reason"], pc(r["G"]), pc(voo["G"]), pp(r["diff_pp"])))
-        L += ["", "### Сводка (п. 5.2)", "", "Число компаний по группам: " + "; ".join("%s — %d" % (GROUP_RU[g], S["counts"][g]) for g in GROUPS), ""]
+        L += ["", "### Сводка (п. 5.2)", "", "Число компаний по группам: " + "; ".join(
+            "%s — %d%s" % (GROUP_RU[g], S["counts"][g], (" (из них ошибка расчёта: %d — отдельная графа, не содержательное «не рассчитано»)" % S["calc_errors"])
+                           if g == G_NC else "") for g in GROUPS), ""]
         L += [_stats_line(GROUP_RU[g], S["main"][g], voo["days"]) for g in ANSWER_GROUPS]
         L += [_stats_line("Покупать + Ждать (для состояния даты)", S["main"]["BUY+WAIT"], voo["days"]), "",
               "**Строгая линейка** (отдельное сопоставление, вывода раздела 6 не меняет): " + "; ".join(
@@ -955,6 +1003,10 @@ def render_report(res, meta):
     return "\n".join(L) + "\n"
 
 
+PROBE_BANNER = "ПРОБА ФОРМАТА на компаниях вне списка — не проверка правил"
+WATCHLIST_FILE = "config/watchlist.csv"
+
+
 INTERPRETATIONS = (
     "Правило «поданы строго раньше D» (п. 3.3) реализовано фильтром входных данных перед вызовом рабочего расчёта; рабочие модули не менялись.",
     "Отраслевой код SIC берётся из сведений SEC на день выгрузки (истории кода SIC источник не даёт).",
@@ -969,7 +1021,7 @@ INTERPRETATIONS = (
 
 # ----------------------------------------------------------------------------- вывод на диск и командная строка
 
-def write_run(out, res, fetched, meta):
+def write_run(out, res, fetched, meta, probe=False):
     os.makedirs(os.path.join(out, "raw"), exist_ok=True)
     os.makedirs(os.path.join(out, "inputs"), exist_ok=True)
     files = []
@@ -988,7 +1040,7 @@ def write_run(out, res, fetched, meta):
     with open(os.path.join(out, "run_info.json"), "w", encoding="utf-8") as fh:
         json.dump({"meta": meta, "fetched": files}, fh, ensure_ascii=False, indent=1)
     with open(os.path.join(out, "REPORT.md"), "w", encoding="utf-8") as fh:
-        fh.write(render_report(body, meta))
+        fh.write(render_report(body, meta, probe))
 
 
 def run_meta(git_fn, pin_path):
@@ -999,9 +1051,62 @@ def run_meta(git_fn, pin_path):
             "python": sys.version.split()[0], "dependencies": deps, "tool_sha256": _file_sha(os.path.abspath(__file__))}
 
 
+def read_watchlist(root=ROOT):
+    """Тикеры config/watchlist.csv (первый столбец, заголовок ticker). Файла нет -- отказ, не пустой список."""
+    path = os.path.join(root, WATCHLIST_FILE)
+    if not os.path.isfile(path):
+        raise NamedRefusal("WATCHLIST_MISSING", "нет %s: проверить, что тикеры пробы вне списка, нельзя" % WATCHLIST_FILE)
+    with open(path, encoding="utf-8") as fh:
+        rows = [ln.split(",")[0].strip().upper() for ln in fh.read().splitlines()[1:] if ln.strip()]
+    if not rows:
+        raise NamedRefusal("WATCHLIST_MISSING", "%s пуст: проверить, что тикеры пробы вне списка, нельзя" % WATCHLIST_FILE)
+    return set(rows)
+
+
+def check_probe_tickers(tickers, root=ROOT):
+    """Проба -- только для компаний, которых НЕТ в списке. Любой тикер из списка (и из порядка проверки) -- отказ."""
+    ts = [t.strip().upper() for t in tickers if t and t.strip()]
+    if not ts or len(set(ts)) != len(ts):
+        raise NamedRefusal("SELFTEST_TICKERS", "нужен непустой список тикеров без повторов: --tickers A,B")
+    inside = sorted((set(ts) & read_watchlist(root)) | (set(ts) & set(TICKERS)) | (set(ts) & {BENCH}))
+    if inside:
+        raise NamedRefusal("SELFTEST_IN_WATCHLIST", "тикеры из списка пробе недоступны (расчёт по списку -- только после закрепления): %s" % ", ".join(inside))
+    return ts
+
+
+def check_probe_out(out, root=ROOT):
+    """Результаты пробы в mailbox/ не пишутся."""
+    real, mb = os.path.realpath(out), os.path.realpath(os.path.join(root, "mailbox"))
+    if real == mb or real.startswith(mb + os.sep):
+        raise NamedRefusal("SELFTEST_OUT_IN_MAILBOX", "результаты пробы не пишутся в mailbox/: %s" % out)
+
+
+def selftest(src, tickers, out, root=ROOT):
+    """Полный путь (SEC, Tiingo, фильтр даты, расчёт, отчёт) на компаниях вне списка. Файл закрепления не нужен и ничего не обходит:
+    команда run по-прежнему идёт только через check_lock."""
+    ts = check_probe_tickers(tickers, root)
+    check_probe_out(out, root)
+    f = src.fetch("sec_tickers", "")
+    if f.error or not isinstance(f.data, dict):
+        raise NamedRefusal("SELFTEST_NO_SEC_TICKERS", "не удалось получить список тикеров SEC: %s" % (f.error or "пустой ответ"))
+    cik = {str(v.get("ticker", "")).upper(): v.get("cik_str") for v in f.data.values() if isinstance(v, dict)}
+    missing = [t for t in ts if not cik.get(t)]
+    if missing:
+        raise NamedRefusal("SELFTEST_NO_CIK", "в списке тикеров SEC нет: %s" % ", ".join(missing))
+    companies = {t: {"cik": str(cik[t]), "tiingo": t, "share_class": ""} for t in ts}
+    res, fetched = run_check(src, companies, ts)
+    fetched = [f] + fetched
+    meta = {"commit": None, "pin_sha256": None, "table_sha256": G.table_info()["sha256"], "table_version": G.TABLE_VERSION,
+            "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "python": sys.version.split()[0], "dependencies": [],
+            "probe": True, "tickers": ts}
+    write_run(out, res, fetched, meta, probe=True)
+    return res
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("mode", nargs="?", choices=["run"], help="run -- исторический прогон (после закрепления)")
+    ap.add_argument("mode", nargs="?", choices=["run", "selftest"], help="run -- исторический прогон (после закрепления); selftest -- проба формата вне списка")
+    ap.add_argument("--tickers", help="только для selftest: тикеры вне config/watchlist.csv через запятую")
     ap.add_argument("--make-pin", action="store_true", help="напечатать содержимое будущего файла закрепления (ничего не пишет)")
     ap.add_argument("--out", help="папка запуска (исходные ответы, входы, результат, отчёт)")
     a = ap.parse_args(argv)
@@ -1009,8 +1114,14 @@ def main(argv=None):
         if a.make_pin:
             print(make_pin())
             return 0
-        if a.mode != "run" or not a.out:
-            ap.error("нужно: run --out <папка> или --make-pin")
+        if a.mode == "selftest":
+            if not a.out or not a.tickers:
+                ap.error("нужно: selftest --tickers A,B --out <папка>")
+            res = selftest(LiveSource(), a.tickers.split(","), a.out)
+            print("проба готова: %s (не проверка правил)" % a.out)
+            return 4 if res["deviations"] else 0
+        if a.mode != "run" or not a.out or a.tickers:
+            ap.error("нужно: run --out <папка> или --make-pin (--tickers -- только у selftest)")
         git_fn = git_runner(ROOT)
         pin, companies = check_lock(ROOT, git_fn)
         src = LiveSource()

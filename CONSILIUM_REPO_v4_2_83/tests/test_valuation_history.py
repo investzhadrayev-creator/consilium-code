@@ -172,14 +172,17 @@ class TestBoundaryCases(unittest.TestCase):
 
 # ----------------------------------------------------------------------------- замок закрепления
 
-def fake_git(head="a" * 40, ancestor=True, changed=(), dirty="", fail_rev=False):
+def fake_git(head="a" * 40, ancestor=True, changed=(), dirty="", fail_rev=False, renamed=()):
     def run(args):
         if args[:2] == ["rev-parse", "HEAD"]:
             return (1, "") if fail_rev else (0, head)
         if args[0] == "merge-base":
             return (0 if ancestor else 1), ""
         if args[0] == "diff":
-            return 0, "\n".join(changed)
+            names = list(changed) + [new for old, new in renamed]
+            if "--no-renames" in args:                         # без поиска переименований git показывает и старый путь
+                names += [old for old, new in renamed]
+            return 0, "\n".join(names)
         if args[0] == "status":
             return 0, dirty
         return 1, ""
@@ -221,12 +224,22 @@ class TestLock(unittest.TestCase):
             fh.write("нет блока json")
         self.assertEqual(self.code(), "PIN_UNREADABLE")
 
-    def test_a_different_commit_refuses_unless_it_is_a_descendant_with_only_mailbox_and_workflow_changes(self):
+    def test_a_different_commit_refuses_unless_it_is_a_descendant_with_only_mailbox_journal_and_reports_changes(self):
         self.pin(mutate=lambda e: e.update(commit="b" * 40))
         self.assertEqual(self.code(fake_git(ancestor=False)), "PIN_COMMIT_MISMATCH")
         self.assertEqual(self.code(fake_git(ancestor=True, changed=["tools/valuation.py"])), "PIN_COMMIT_MISMATCH")
-        pin, _ = H.check_lock(REPO, fake_git(ancestor=True, changed=["mailbox/PIN.md", ".github/workflows/run.yml"]), self.path)
+        pin, _ = H.check_lock(REPO, fake_git(ancestor=True, changed=["mailbox/PIN.md", "journal/a.log", "Reports/x/y.md"]), self.path)
         self.assertEqual(pin["commit"], "b" * 40)
+
+    def test_after_the_pin_a_change_anywhere_but_mailbox_journal_reports_refuses(self):
+        self.pin(mutate=lambda e: e.update(commit="b" * 40))
+        for path in (".github/workflows/run.yml", "tools/valuation.py", "config/watchlist.csv", "CONSILIUM_REPO_v4_2_83/tests/t.py", "README.md",
+                     "mailbox_x/a.md", "Reports_old/a.md"):
+            self.assertEqual(self.code(fake_git(ancestor=True, changed=["mailbox/PIN.md", path])), "PIN_COMMIT_MISMATCH", path)
+
+    def test_a_rename_out_of_code_into_mailbox_does_not_hide_the_deleted_code_path(self):
+        self.pin(mutate=lambda e: e.update(commit="b" * 40))
+        self.assertEqual(self.code(fake_git(ancestor=True, renamed=[("tools/valuation.py", "mailbox/valuation.py")])), "PIN_COMMIT_MISMATCH")
 
     def test_a_dirty_code_tree_refuses(self):
         self.pin()
@@ -888,6 +901,229 @@ class TestSubmissionMerge(unittest.TestCase):
         self.assertIn("OLD", m["filings"]["recent"]["accessionNumber"])
         self.assertEqual(len(m["filings"]["recent"]["form"]), 2)
         self.assertEqual(len(main["filings"]["recent"]["form"]), 1)       # исходный ответ не меняется
+
+
+# ----------------------------------------------------------------------------- доработка по аудиту (пп. 1-7 задания архитектора)
+
+def subs_page_source(page_rows):
+    """Основной ответ SEC о компании без документов + одна дополнительная страница подач (старые документы)."""
+    class Src(FakeSource):
+        def fetch(self, kind, key):
+            if kind == "sec_subs":
+                m = hsubs(years=[])
+                m["filings"]["files"] = [{"name": "CIK0000001000-submissions-001.json"}]
+                return H.Fetched("sec_subs_%s" % key, "fake://subs", json.dumps(m).encode())
+            if kind == "sec_subs_page":
+                return H.Fetched("sec_subs_page_%s" % key, "fake://page", json.dumps(page_rows).encode())
+            return super().fetch(kind, key)
+    return Src()
+
+
+class TestUnknownAnnualReportIsARefusal(unittest.TestCase):
+    def test_a_filings_list_that_cannot_be_read_is_group_1_with_the_named_reason_and_not_derived_from_the_data(self):
+        r, _, att = cell(subs={"sic": "7372"})                                    # данные SEC есть, списка подач нет, сбоя источника не объявлено
+        self.assertTrue(att["ok"])
+        self.assertEqual(r["group"], "NO_DATA")
+        self.assertEqual([x["reason"] for x in r["reasons"]], [H.NO_10K_UNKNOWN])
+        self.assertTrue(r["has_10k_unknown"])
+        self.assertIsNone(r["value"])
+        self.assertIsNone(r["strict_answer"])
+
+    def test_a_known_absence_keeps_its_own_reason_and_is_not_marked_unknown(self):
+        r = cell(subs=hsubs(years=[]))[0]
+        self.assertFalse(r["has_10k_unknown"])
+        self.assertEqual([x["reason"] for x in r["reasons"]], ["нет годового отчёта 10-K, поданного раньше D"])
+
+    def test_the_unknown_report_is_listed_in_the_deviations(self):
+        src = FakeSource(fail=["sec_subs_1000"])
+        res, _ = H.run_check(src, {c["ticker"]: c for c in COMPANIES})
+        text = [d for d in res["deviations"] if H.NO_10K_UNKNOWN in d]
+        self.assertEqual(len(text), 2)                                  # ADBE на обе даты
+        self.assertTrue(all(d.startswith("ADBE на ") for d in text))
+
+
+def undated_facts():
+    f = hfacts()
+    f["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"] += [
+        {"end": "2030-12-31", "start": "2030-01-01", "val": 999 * M, "accn": "X-%d" % i, "fy": 2030, "fp": "FY", "form": "10-K"} for i in range(3)]
+    return f
+
+
+class UndatedSource(FakeSource):
+    def fetch(self, kind, key):
+        if kind == "sec_facts":
+            return H.Fetched("sec_facts_%s" % key, "fake://f", json.dumps(undated_facts()).encode())
+        if kind == "sec_subs":
+            s = hsubs()
+            for k in s["filings"]["recent"]:
+                s["filings"]["recent"][k].append("")
+            return H.Fetched("sec_subs_%s" % key, "fake://s", json.dumps(s).encode())
+        return super().fetch(kind, key)
+
+
+class TestUndatedRecords(unittest.TestCase):
+    def test_records_without_a_filing_date_are_not_used_but_are_counted(self):
+        base = cell()[0]
+        r = cell(facts=undated_facts())[0]
+        self.assertEqual(r["undated"], {"facts": 3, "subs": 0})
+        self.assertEqual((r["group"], r["value"], r["price"]), (base["group"], base["value"], base["price"]))     # в расчёт не попали
+        self.assertEqual(base["undated"], {"facts": 0, "subs": 0})
+        self.assertFalse(any("без даты подачи" in n for n in base["notes"]))
+        self.assertTrue(any("без даты подачи" in n and "показателей SEC 3" in n for n in r["notes"]))
+
+    def test_undated_documents_of_the_filings_list_are_counted_too(self):
+        s = hsubs()
+        for k in s["filings"]["recent"]:
+            s["filings"]["recent"][k].append("")
+        self.assertEqual(H.count_undated(hfacts(), s), {"facts": 0, "subs": 1})
+        self.assertEqual(H.count_undated(None, None), {"facts": 0, "subs": 0})
+
+    def test_the_count_is_in_the_reasons_column_and_in_the_deviations_for_every_company(self):
+        res, fetched = H.run_check(UndatedSource(), {c["ticker"]: c for c in COMPANIES})
+        dev = [d for d in res["deviations"] if "записей без даты подачи" in d]
+        self.assertEqual(len(dev), 34)                                  # по компании, не по датам
+        self.assertIn("показателей SEC 3, документов в списке подач 1", dev[0])
+        text = H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"})
+        self.assertIn("записей без даты подачи не использовано: показателей SEC 3", text.split("### Сводка")[0])
+
+
+class TestSicBasis(unittest.TestCase):
+    def test_a_row_where_sic_chose_the_group_or_the_engine_says_the_sic_is_as_of_the_fetch_day(self):
+        for r in (row_at(20.0), row_at(20.0, subs=hsubs(sic="6021")), row_at(20.0, facts=hfacts(ni={y: -5 * M for y in range(2012, 2026)}))):
+            self.assertEqual(r["sic_basis"], H.SIC_BASIS)
+            self.assertIn(H.SIC_BASIS, r["notes"])
+            self.assertEqual(H.SIC_BASIS, "код SIC — на день выгрузки, истории кода у SEC нет")
+
+    def test_a_row_without_a_known_sic_makes_no_such_claim(self):
+        r = row_at(20.0, subs=hsubs(sic=None))
+        self.assertIsNone(r["sic_basis"])
+        self.assertNotIn(H.SIC_BASIS, r["notes"])
+
+    def test_the_basis_is_in_the_report_header_the_json_and_the_table_rows(self):
+        res, _ = H.run_check(FakeSource(), {c["ticker"]: c for c in COMPANIES})
+        self.assertEqual(res["basis"]["sic"], H.SIC_BASIS)
+        self.assertEqual(res["basis"]["exchange"], H.EXCHANGE_BASIS)
+        text = H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"})
+        head = text.split("## Вывод")[0]
+        self.assertIn(H.SIC_BASIS, head)
+        self.assertIn(H.EXCHANGE_BASIS, head)
+        self.assertIn(H.SIC_BASIS, text.split("### Сводка")[0].split("| ADBE |")[1].splitlines()[0])
+
+
+class TestCalcErrorIsNotASubstantiveNotComputed(unittest.TestCase):
+    def test_a_code_error_row_is_flagged_and_a_content_refusal_row_is_not(self):
+        with mock.patch.object(H.VAL, "compute", side_effect=RuntimeError("сломано")):
+            r = cell()[0]
+        self.assertEqual((r["group"], r["calc_error"]), ("NOT_COMPUTED", True))
+        poor = row_at(20.0, facts=hfacts(ocf={y: 1 * M for y in range(2012, 2026)}))
+        self.assertEqual((poor["group"], poor["calc_error"]), ("NOT_COMPUTED", False))
+
+    def test_the_summary_counts_calc_errors_in_their_own_column(self):
+        rows = [dict(mk("A", "NOT_COMPUTED"), calc_error=True), dict(mk("B", "NOT_COMPUTED"), calc_error=False), mk("C", "BUY")]
+        S = H.date_summary(rows, 1795, 0.1)
+        self.assertEqual((S["counts"]["NOT_COMPUTED"], S["calc_errors"]), (2, 1))
+
+    def test_the_conclusion_is_marked_provisional_before_it_when_any_calculation_failed(self):
+        with mock.patch.object(H.VAL, "compute", side_effect=RuntimeError("x")):
+            res, _ = H.run_check(FakeSource(), {c["ticker"]: c for c in COMPANIES})
+        self.assertTrue(res["provisional"])
+        self.assertEqual(res["calc_errors"], 34 * 3)
+        text = H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"})
+        self.assertIn(H.PROVISIONAL, text)
+        self.assertLess(text.index(H.PROVISIONAL), text.index(H.NOT_CONFIRMATION))
+        self.assertIn("[ошибка расчёта]", text)
+        self.assertIn("из них ошибка расчёта: 34", text)
+        clean, _ = H.run_check(FakeSource(), {c["ticker"]: c for c in COMPANIES})
+        self.assertFalse(clean["provisional"])
+        self.assertNotIn(H.PROVISIONAL, H.render_report({k: v for k, v in clean.items() if k != "_inputs"}, {"commit": "x"}))
+
+
+class TestAdditionalSubmissionPages(unittest.TestCase):
+    PAGE = {"form": ["10-K", "10-K"], "filingDate": ["2021-02-20", "2021-12-31"], "accessionNumber": ["A-2021", "B-ON-D"],
+            "reportDate": ["2020-12-31", "2021-09-30"]}
+
+    def test_records_from_additional_pages_pass_the_same_strictly_before_D_filter(self):
+        c = H.load_company(subs_page_source(self.PAGE), "1000", "ADBE")
+        self.assertEqual(len(c["subs"]["filings"]["recent"]["form"]), 2)               # страница вошла в список
+        r, _, att = H.compute_cell("TST", H.D1, hfacts(), c["subs"], book(), "NASDAQ", [])
+        self.assertTrue(att["ok"])
+        self.assertEqual(r["latest_report"]["accn"], "A-2021")                          # поданное в день D не используется
+        r2 = H.compute_cell("TST", "2022-01-03", hfacts(), c["subs"], book(dates=("2022-01-03",)), "NASDAQ", [])[0]
+        self.assertEqual(r2["latest_report"]["accn"], "B-ON-D")                         # на следующий день -- используется
+
+
+class TestLockCannotBeBypassedByThePrerun(unittest.TestCase):
+    def test_run_refuses_the_tickers_option_and_still_needs_the_pin(self):
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as cm:
+                H.main(["run", "--out", d, "--tickers", "ZZZA"])
+        self.assertEqual(cm.exception.code, 2)
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), redirect_stderr(io.StringIO()) as err, \
+                tempfile.TemporaryDirectory() as d:
+            self.assertEqual(H.main(["run", "--out", d]), 2)
+        self.assertIn("PIN_MISSING", err.getvalue())
+
+
+class ProbeSource(FakeSource):
+    def fetch(self, kind, key):
+        if kind == "sec_tickers":
+            self.calls.append((kind, key))
+            return H.Fetched("sec_tickers", "fake://t", json.dumps({"0": {"cik_str": 7001, "ticker": "ZZZA"}, "1": {"cik_str": 7002, "ticker": "ZZZB"}}).encode())
+        return super().fetch(kind, key)
+
+
+class TestProbeOutsideTheList(unittest.TestCase):
+    def test_a_ticker_from_the_watchlist_refuses_before_any_network(self):
+        for t in ("ADBE", "msft", "VOO", "ZZZA,ADBE"):
+            with mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), redirect_stderr(io.StringIO()) as err, \
+                    tempfile.TemporaryDirectory() as d:
+                self.assertEqual(H.main(["selftest", "--tickers", t, "--out", d]), 2, t)
+            self.assertIn("SELFTEST_IN_WATCHLIST", err.getvalue())
+
+    def test_the_watchlist_is_read_from_the_file_and_an_unreadable_one_refuses(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "config"))
+            with self.assertRaises(H.NamedRefusal) as cm:
+                H.check_probe_tickers(["QQQQ"], root)
+            self.assertEqual(cm.exception.code, "WATCHLIST_MISSING")
+            with open(os.path.join(root, "config", "watchlist.csv"), "w") as fh:
+                fh.write("ticker,role\nQQQQ,watch\n")
+            with self.assertRaises(H.NamedRefusal) as cm:
+                H.check_probe_tickers(["qqqq"], root)
+            self.assertEqual(cm.exception.code, "SELFTEST_IN_WATCHLIST")
+            self.assertEqual(H.check_probe_tickers(["ZZZA"], root), ["ZZZA"])
+
+    def test_the_probe_needs_tickers_without_repeats(self):
+        for bad in ([], [""], ["ZZZA", "zzza"]):
+            with self.assertRaises(H.NamedRefusal):
+                H.check_probe_tickers(bad)
+
+    def test_results_are_never_written_into_the_mailbox(self):
+        for out in (os.path.join(REPO, "mailbox"), os.path.join(REPO, "mailbox", "probe_x")):
+            with self.assertRaises(H.NamedRefusal) as cm:
+                H.selftest(ProbeSource(), ["ZZZA"], out, REPO)
+            self.assertEqual(cm.exception.code, "SELFTEST_OUT_IN_MAILBOX")
+            self.assertFalse(os.path.exists(os.path.join(REPO, "mailbox", "probe_x")))
+
+    def test_the_full_path_runs_without_a_pin_and_the_report_starts_with_the_probe_line(self):
+        before = sorted(os.listdir(os.path.join(REPO, "mailbox")))
+        self.assertFalse(os.path.isfile(os.path.join(REPO, H.PIN_FILE)))
+        with tempfile.TemporaryDirectory() as d:
+            src = ProbeSource()
+            res = H.selftest(src, ["ZZZA", "zzzb"], d, REPO)
+            first = open(os.path.join(d, "REPORT.md"), encoding="utf-8").read().splitlines()[0]
+            self.assertTrue(os.path.isfile(os.path.join(d, "result.json")))
+        self.assertEqual(first, "ПРОБА ФОРМАТА на компаниях вне списка — не проверка правил")
+        self.assertEqual([r["ticker"] for r in res["dates"][H.D1]["rows"]], ["ZZZA", "ZZZB"])
+        self.assertTrue(any(k == "sec_facts" and v == "7001" for k, v in src.calls))
+        self.assertEqual(sorted(os.listdir(os.path.join(REPO, "mailbox"))), before)
+        self.assertNotIn(first, H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"}).splitlines()[0])
+
+    def test_a_ticker_unknown_to_sec_is_a_named_refusal_not_a_guess(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(H.NamedRefusal) as cm:
+            H.selftest(ProbeSource(), ["ZZZA", "NOPE"], d, REPO)
+        self.assertEqual(cm.exception.code, "SELFTEST_NO_CIK")
+        self.assertIn("NOPE", cm.exception.reason)
 
 
 if __name__ == "__main__":
