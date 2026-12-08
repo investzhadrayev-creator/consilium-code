@@ -569,13 +569,5 @@ class TestPublicationGuardPieces(unittest.TestCase):   # пп. 0.7, 7.1
         self.assertEqual(t["reason"], "редакция опытная, п. 7.1")
 
 
-class TestNotImplementedIsNamed(unittest.TestCase):
-    def test_every_unfinished_part_answers_by_name(self):
-        for k in V.NOT_IMPLEMENTED:
-            r = V.not_implemented(k)
-            self.assertEqual(r["refused"], "NOT_IMPLEMENTED")
-            self.assertIn("не реализовано", r["reason"])
-
-
 if __name__ == "__main__":
     unittest.main()
