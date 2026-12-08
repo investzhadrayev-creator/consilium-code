@@ -90,6 +90,34 @@ class TestCashVerdictUnknownStateAndAllSurfaces(unittest.TestCase):
         finally:
             V.cash_check = orig
 
+    def test_passed_only_from_explicit_positive_result_missing_or_incomplete_is_undetermined(self):
+        # «пройдена» не получается из ОТСУТСТВИЯ ключа отказа: нет результата / таблица неполна / отказ без ключа -> «состояние не определено»
+        r = rows([10 * M] * 3, [18 * M] * 3, [3 * M] * 3)
+        orig = V.cash_check
+        try:
+            for name, ret in (("отказ без ключа", ({}, r)), ("нет результата и таблицы", (None, None)), ("таблица пуста", (None, [])),
+                              ("таблица из двух лет", (None, r[:2])), ("поток не определён в таблице", (None, rows([10 * M] * 3, [None] * 3, [3 * M] * 3))),
+                              ("не словарь", ("ok", r))):
+                V.cash_check = lambda ni, ocf, cx, ret=ret: ret
+                self.assertEqual(VAL.cash_verdict_ru(r), "проверка: состояние не определено", name)
+            V.cash_check = lambda ni, ocf, cx: (None, r)
+            self.assertEqual(VAL.cash_verdict_ru(r), "проверка пройдена")   # явный положительный результат при полной таблице
+        finally:
+            V.cash_check = orig
+        self.assertEqual(VAL.cash_verdict_ru([{"net_income": 1}]), "проверка: состояние не определено")   # кривые строки -- не KeyError
+
+    def test_engine_b_block_prints_no_cash_check_and_no_hardcoded_cash_word(self):
+        # движок Б денежную проверку (п. 2.3) не печатает: слова-вывода «проверка пройдена/не пройдена/не определена» в его блоке быть не должно
+        R = T.A(facts=T.loss_facts())
+        self.assertEqual(R.get("engine"), "B")
+        for t in (VAL.render_text(R), VAL.render_outputs(R)[1]):
+            self.assertNotIn("Денежная проверка по годам", t)
+            for w in ("проверка пройдена", "проверка не пройдена", "проверка не определена", "состояние не определено"):
+                self.assertNotIn(w, t)
+        import inspect
+        self.assertNotIn("_cash_check_lines", inspect.getsource(VAL._text_b))
+        self.assertNotIn("cash_verdict_ru", inspect.getsource(VAL._text_b))
+
     def test_word_does_not_depend_on_print_branch_states_x_branches(self):
         # СВОЙСТВО: слово-вывод в каждом тексте = слово, посчитанное из результата проверки по тем же строкам, для всех состояний × ветвей печати
         facts = {"pass": None,
@@ -164,6 +192,39 @@ class TestSeamBetweenTwoTagsOfOneInput(unittest.TestCase):
         self.assertEqual(x["refused"], "NOT_READ")
         self.assertNotIn("value", x)
 
+    def _with_old_rows(self, mutate):
+        f = copy.deepcopy(goog_like())
+        for r in f["facts"]["us-gaap"][OLD]["units"]["USD"]:
+            mutate(r)
+        return f
+
+    def test_seam_with_different_period_length_in_a_common_year_is_not_taken(self):
+        # те же значения во всех общих годах, но у второго показателя период 357 дней вместо 364/365 -- другая длительность, шва нет
+        f = self._with_old_rows(lambda r: r.update(start=r["end"][:4] + "-01-08") if r["end"][:4] == "2021" else None)
+        self.assertNotIn("value", self.series(f)[END.index(T.end(2022))])
+        # контроль: без искажения шов берётся
+        self.assertIn("value", self.series(goog_like())[END.index(T.end(2022))])
+
+    def test_seam_with_different_period_length_in_the_filled_year_is_not_taken(self):
+        f = self._with_old_rows(lambda r: r.update(start=r["end"][:4] + "-01-08") if r["end"][:4] == "2022" else None)
+        self.assertNotIn("value", self.series(f)[END.index(T.end(2022))])
+
+    def test_seam_with_different_unit_is_not_taken(self):
+        # второй показатель опубликован в другой единице: сравнивать значения нельзя
+        orig = G.annual_rows
+
+        def relabel(facts, tax, tag, unit, kind, as_of):
+            rows_, others = orig(facts, tax, tag, unit, kind, as_of)
+            if tag == OLD:
+                rows_ = {k: dict(v, unit="EUR") for k, v in rows_.items()}
+            return rows_, others
+        G.annual_rows = relabel
+        try:
+            self.assertNotIn("value", self.series(goog_like())[END.index(T.end(2022))])
+        finally:
+            G.annual_rows = orig
+        self.assertIn("value", self.series(goog_like())[END.index(T.end(2022))])
+
     def test_seam_works_for_cost_of_revenue_too(self):
         A, B = "CostOfRevenue", "CostOfGoodsAndServicesSold"
         base = {2020: 10, 2021: 11, 2022: 12, 2023: 13, 2024: 14, 2025: 15}
@@ -230,6 +291,16 @@ class TestCoverageTool(unittest.TestCase):
         out = SC.analyse("TST", f, T.make_subs(), T.AS_OF)
         why = [g["why"] for g in out["gaps"] if g["series"] == "revenue"][0]
         self.assertIn("не прошли отбор", why)
+
+
+class TestMutationCatalogIds(unittest.TestCase):
+    def test_ids_in_catalog_are_unique(self):
+        sys.path.insert(0, os.path.join(REPO, "tools"))
+        import mutation_probe as MP
+        ids = [c[0] for c in MP.CASES]
+        self.assertGreater(len(ids), 800)
+        dup = sorted({i for i in ids if ids.count(i) > 1})
+        self.assertEqual(dup, [], "повторяющиеся идентификаторы мутаций")
 
 
 if __name__ == "__main__":

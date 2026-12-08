@@ -547,14 +547,25 @@ def _place_line(R):
     return V.NO_RANK_LINE
 
 
-CASH_VERDICT_RU = {None: "проверка пройдена", "CASH_NOT_CONFIRMED": "проверка не пройдена", "FCF_UNDEFINED": "проверка не определена"}
+CASH_VERDICT_RU = {"CASH_NOT_CONFIRMED": "проверка не пройдена", "FCF_UNDEFINED": "проверка не определена"}
+CASH_PASSED_RU = "проверка пройдена"
+CASH_UNKNOWN_RU = "проверка: состояние не определено"
 
 
 def cash_verdict_ru(rows):
-    """Слово-вывод денежной проверки -- ТОЛЬКО из результата самой проверки п. 2.3 (V.cash_check), а не из ветки печати."""
-    ref, _ = V.cash_check([r["net_income"] for r in rows], [r["ocf"] for r in rows], [r["capex"] for r in rows])
-    code = (ref or {}).get("refused")
-    return CASH_VERDICT_RU.get(code, "проверка: состояние не определено")
+    """Слово-вывод денежной проверки -- ТОЛЬКО из результата самой проверки п. 2.3 (V.cash_check), а не из ветки печати.
+    «Пройдена» -- лишь при явном положительном результате: проверка вернула «нет отказа» И таблица полна (три года, свободный поток и
+    прибыль определены). Нет результата, он неполон или состояние неизвестно -- «состояние не определено», а не «пройдена»."""
+    try:
+        ref, table = V.cash_check([r["net_income"] for r in rows], [r["ocf"] for r in rows], [r["capex"] for r in rows])
+    except (KeyError, TypeError, IndexError):
+        return CASH_UNKNOWN_RU
+    if ref is None:
+        complete = isinstance(table, list) and len(table) >= 3 and all(num(r.get("fcf")) and num(r.get("net_income")) for r in table)
+        return CASH_PASSED_RU if complete else CASH_UNKNOWN_RU
+    if not isinstance(ref, dict):
+        return CASH_UNKNOWN_RU
+    return CASH_VERDICT_RU.get(ref.get("refused"), CASH_UNKNOWN_RU)
 
 
 def _cash_check_lines(I, rows):

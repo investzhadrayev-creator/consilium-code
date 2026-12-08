@@ -155,7 +155,8 @@ def annual_rows(facts, tax, tag, unit, kind, as_of):
         cur = by_end.get(end)
         key = (filed, f.get("accn") or "")
         if cur is None or key > (cur["filed"], cur["accn"]):
-            by_end[end] = {"end": end, "val": f["val"], "accn": f.get("accn") or "", "filed": filed, "tag": "%s:%s" % (tax, tag), "unit": unit}
+            by_end[end] = {"end": end, "val": f["val"], "accn": f.get("accn") or "", "filed": filed, "tag": "%s:%s" % (tax, tag), "unit": unit,
+                           "kind": kind, "days": _days(f["start"], end) if kind == "duration" else None}
     return by_end, others
 
 
@@ -226,10 +227,19 @@ def series(facts, name, ends, as_of, spec=None):
     return out
 
 
+def _same_basis(a, b, day_tol=0):
+    """Две записи сравнимы: та же единица, тот же вид периода (годовая длительность) и та же длительность в днях. day_tol=0 -- для записей
+    ОДНОГО года двух показателей; day_tol=1 -- для записей РАЗНЫХ лет (високосный год даёт 365 вместо 364 дней)."""
+    da, db = a.get("days"), b.get("days")
+    same_len = da == db if day_tol == 0 else (da is not None and db is not None and abs(da - db) <= day_tol)
+    return a.get("unit") == b.get("unit") and a.get("kind") == b.get("kind") and same_len
+
+
 def _bridge(name, ends, i, best, cands):
     """Год ends[i] пуст у выбранного показателя, но есть у другого показателя ТОГО ЖЕ входа из перечня (п. 0.3). Только для входов
     BRIDGE_INPUTS. Берётся только при доказанном шве (урок MA: непроверенный шов даёт ложный темп): оба показателя дают РАВНЫЕ и
-    не нулевые значения во всех общих годах окна, таких годов не меньше BRIDGE_MIN_OVERLAP, и пустой год стоит рядом с общим годом.
+    не нулевые значения во всех общих годах окна, таких годов не меньше BRIDGE_MIN_OVERLAP, и пустой год стоит рядом с общим годом. Перед сравнением
+    значений сверяются единица измерения и вид/длительность периода обоих показателей (в общих годах и в пустом году); расхождение -- шва нет.
     Иначе -- None (пропуск остаётся пропуском)."""
     if name not in BRIDGE_INPUTS:
         return None
@@ -240,9 +250,13 @@ def _bridge(name, ends, i, best, cands):
         if tag2 == tag or e not in rows2:
             continue
         common = [x for x in ends if x and x in rows and x in rows2]
-        if len(common) < BRIDGE_MIN_OVERLAP or any(rows[x]["val"] != rows2[x]["val"] or not rows[x]["val"] for x in common):
+        if len(common) < BRIDGE_MIN_OVERLAP or not all(_same_basis(rows[x], rows2[x]) for x in common):
+            continue
+        if any(rows[x]["val"] != rows2[x]["val"] or not rows[x]["val"] for x in common):
             continue
         if not any(x in common for x in near):
+            continue
+        if not _same_basis(rows[common[0]], rows2[e], 1):
             continue
         yrs = sorted(x[:4] for x in common)
         note = "шов показателей %s и %s: значения равны во всех общих годах (%s), год взят из второго показателя" % (tag, tag2, ", ".join(yrs))
