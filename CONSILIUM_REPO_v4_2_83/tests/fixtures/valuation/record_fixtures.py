@@ -116,7 +116,9 @@ def record(ticker, as_of, price, price_date, px_dir, out_dir):
     sec = {"cik": cik, "as_of": as_of, "facts": t_facts, "subs": t_subs}
     px = {"exch": old["exch"], "rows": {d: list(v) for d, v in sorted(t_rows.items())},
           "source": "Tiingo: сплиты и цены концов лет -- файл записи 06.12.2026 (#563); цена дня расчёта %s = %s -- число живого прогона 08.12.2026 "
-                    "(#670), нового обращения к Tiingo нет" % (price_date, price)}
+                    "(#670), нового обращения к Tiingo нет" % (price_date, price),
+          "price_source": {"provider": "Tiingo", "kind": "цена закрытия", "date": price_date, "value": price,
+                           "origin": "Tiingo, цена закрытия %s.%s.%s; значение из живого прогона, комментарий к #670" % (price_date[8:], price_date[5:7], price_date[:4])}}
     for p, d in zip(paths, (sec, px)):
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(d, fh, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -148,6 +150,10 @@ def check(dirpath):
             bad.append("%s: в фактах показатели вне перечня: %s" % (name, ", ".join(extra)))
         if not all(isinstance(v, list) and len(v) == 2 and all(isinstance(x, (int, float)) for x in v) for v in px["rows"].values()):
             bad.append("%s: строка цен не в виде [закрытие, splitFactor]" % name)
+            continue
+        ps = px.get("price_source")
+        if not isinstance(ps, dict) or ps.get("provider") != "Tiingo" or ps.get("value") != (px["rows"].get(ps.get("date")) or [None])[0]:
+            bad.append("%s: нет поля источника цены (price_source) или оно не совпадает со строкой цен" % name)
             continue
         rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
         I = G.build_inputs(name.split("_")[0], sec["as_of"], sec["facts"], sec["subs"], rows, px["exch"])

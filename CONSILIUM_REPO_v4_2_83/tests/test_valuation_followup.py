@@ -481,5 +481,191 @@ class TestRankFollowup(unittest.TestCase):
         self.assertIn("место в списке: не посчитано", open(out, encoding="utf-8").read())
 
 
+# ----------------------------------------------------------------------------- Доработка #681: текущая часть долга, базис итога, «None», список, снимки цен
+
+CURRENT_NOTE = "найдена только текущая часть долга: взяты все обязательства, с запасом"
+BASIS_NOTE = "долг взят по общей строке до вычета дисконта и расходов на выпуск: может быть немного выше балансового"
+
+
+class TestCurrentPartOnlyDebt(unittest.TestCase):
+    def debt(self, tags, drop=("LongTermDebt",)):
+        return T.inputs(facts=T.make_facts(drop=drop, **stock(tags)))["debt"]
+
+    def test_every_current_only_line_gives_all_liabilities_with_note_and_keeps_the_found_part(self):
+        for tag in ("LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings", "CommercialPaper"):
+            d = self.debt({tag: 7 * M})
+            self.assertEqual(d["value"], 80 * M, tag)                      # все обязательства (80 млн в тестовых данных), не 7 млн
+            self.assertTrue(d["liabilities_instead"], tag)
+            self.assertEqual(d["note"], CURRENT_NOTE, tag)
+            self.assertEqual(d["current_part_found"]["value"], 7 * M, tag)
+            self.assertIn("us-gaap:" + tag, d["current_part_found"]["tag"])
+
+    def test_current_part_is_printed_beside_as_reference(self):
+        R = T.A(facts=T.make_facts(drop=("LongTermDebt",), **stock({"LongTermDebtCurrent": 7 * M})))
+        t = VAL.render_text(R)
+        self.assertIn("Долг: 80,0 млн $ (%s)" % CURRENT_NOTE, t)
+        self.assertIn("найденная текущая часть долга (справка): 7,0 млн $", t)
+        self.assertEqual(R["rank_record"]["debt"], 80 * M)
+        self.assertEqual(R["reference"]["debt"]["current_part_found"]["value"], 7 * M)
+
+    def test_current_part_with_a_long_part_is_still_summed_as_before(self):
+        d = self.debt({"LongTermDebtCurrent": 7 * M, "LongTermDebtNoncurrent": 30 * M})
+        self.assertEqual(d["value"], 37 * M)
+        self.assertNotIn("liabilities_instead", d)
+        self.assertNotIn("current_part_found", d)
+
+    def test_current_only_and_no_liabilities_is_undefined_not_the_current_part(self):
+        d = self.debt({"LongTermDebtCurrent": 7 * M}, drop=("LongTermDebt", "Liabilities"))
+        self.assertEqual(d["refused"], "DEBT_UNDEFINED")
+        self.assertEqual(d["current_part_found"]["value"], 7 * M)
+        t = VAL.render_text(T.A(facts=T.make_facts(drop=("LongTermDebt", "Liabilities"), **stock({"LongTermDebtCurrent": 7 * M}))))
+        self.assertIn("Долг: не определён", t)
+        self.assertIn("найденная текущая часть долга (справка): 7,0 млн $", t)
+
+
+class TestCombinedTotalBasis(unittest.TestCase):
+    def R(self):
+        return T.A(facts=T.make_facts(drop=("LongTermDebt",), **stock({"LongTermDebtCurrent": 3 * M, "DebtLongtermAndShorttermCombinedAmount": 60 * M})))
+
+    def test_basis_is_in_the_record_the_rank_record_and_the_block(self):
+        R = self.R()
+        d = R["inputs"]["debt"]
+        self.assertEqual((d["value"], d["basis"], d["basis_note"]), (60 * M, "combined_total_before_discount_and_issue_costs", BASIS_NOTE))
+        self.assertEqual(R["rank_record"]["debt_basis"], "combined_total_before_discount_and_issue_costs")
+        self.assertEqual(R["rank_record"]["debt_basis_note"], BASIS_NOTE)
+        self.assertIn(BASIS_NOTE[0].upper() + BASIS_NOTE[1:], VAL.render_text(R))
+
+    def test_other_debt_has_no_basis_mark(self):
+        R = T.A()
+        self.assertNotIn("basis", R["inputs"]["debt"])
+        self.assertIsNone(R["rank_record"]["debt_basis"])
+        self.assertNotIn("до вычета дисконта", VAL.render_text(R))
+
+
+class TestNoNoneInText(unittest.TestCase):
+    RX = re.compile(r"None|\bnan\b|\bnull\b", re.I)
+
+    def check(self, name, text):
+        m = self.RX.search(text)
+        self.assertIsNone(m, (name, m and text[max(0, m.start() - 60):m.end() + 40]))
+
+    def test_block_has_no_none_nan_null_in_any_branch(self):
+        sc = TestHumanBlockHasNoMachineWords().scenarios()
+        sc["current_only"] = T.A(facts=T.make_facts(drop=("LongTermDebt",), **stock({"LongTermDebtCurrent": 7 * M})))
+        sc["current_only_no_liabilities"] = T.A(facts=T.make_facts(drop=("LongTermDebt", "Liabilities"), **stock({"LongTermDebtCurrent": 7 * M})))
+        sc["combined"] = TestCombinedTotalBasis().R()
+        for t in ("UBER", "NVDA", "ORCL", "IONQ"):
+            sc["snap_" + t] = VAL.compute(Snap.inputs(t))
+        for name, R in sc.items():
+            self.check(name, VAL.render_text(R))
+
+    def test_place_line_without_a_fiscal_year_does_not_print_none(self):
+        r = V.rank_list([dict(ticker="A", op_income=10.0, market_cap=100.0, debt=0.0, cash=0.0, k1=0.1)])
+        line = V.place_line(r, "A", None)
+        self.check("place_line", line)
+        self.assertIn("за год не определён", line)
+
+    def test_rank_table_and_console_have_no_none_even_without_a_ticker(self):
+        r = {"ranked": [], "excluded": [{"ticker": None, "reason": None}], "M": 0}
+        self.check("markdown", RANK.markdown_table(r, [], [], T.AS_OF))
+        self.assertIn("- (тикер не назван): причина не названа", RANK.markdown_table(r, [], [], T.AS_OF))
+
+
+class TestRankExcludedFollowup(unittest.TestCase):
+    def tree(self):
+        return TestRankFollowup().tree()
+
+    def put(self, d, name, R):
+        with open(os.path.join(d, name), "w", encoding="utf-8") as fh:
+            json.dump(R, fh, ensure_ascii=False)
+
+    def test_file_calculated_after_the_list_day_is_named_not_dropped(self):
+        d = self.tree()
+        R = VAL.compute(T.inputs(ticker="NEW"))
+        R["rank_record"]["calc_date"] = "2026-12-20"                       # новее дня списка (T.AS_OF)
+        self.put(d, "NEW_2026-12-20_valuation.json", R)
+        recs, missing = RANK.scan_dir(d, T.AS_OF)
+        self.assertNotIn("NEW", {x["ticker"] for x in recs})
+        self.assertIn({"ticker": "NEW", "reason": "не вошла: расчёт новее дня списка"}, missing)
+
+    def test_newer_file_does_not_hide_an_earlier_valid_calculation(self):
+        d = self.tree()
+        R = VAL.compute(T.inputs(ticker="AAA"))
+        R["rank_record"]["calc_date"] = "2026-12-20"
+        self.put(d, "AAA_2026-12-20_valuation.json", R)
+        recs, missing = RANK.scan_dir(d, T.AS_OF)
+        self.assertIn("AAA", {x["ticker"] for x in recs})
+        self.assertNotIn("AAA", {x["ticker"] for x in missing})
+
+    def run_both(self, d):
+        out = os.path.join(tempfile.mkdtemp(), "l.md")
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out])
+        with open(out, encoding="utf-8") as fh:
+            return buf.getvalue(), fh.read()
+
+    def test_console_and_markdown_show_the_same_excluded_list(self):
+        d = self.tree()
+        R = VAL.compute(T.inputs(ticker="NEW"))
+        R["rank_record"]["calc_date"] = "2026-12-20"
+        self.put(d, "NEW_2026-12-20_valuation.json", R)
+        with open(os.path.join(d, "DDD_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
+            fh.write("{ битый")
+        con, md = self.run_both(d)
+        con_items = sorted(l[2:] for l in con.splitlines() if l.startswith("— "))
+        md_items = sorted(l[2:] for l in md.split("## Не вошли в упорядочивание")[1].splitlines() if l.startswith("- "))
+        self.assertEqual(con_items, md_items)
+        for t in ("CCC: ", "DDD: не вошла: файл расчёта не читается", "NEW: не вошла: расчёт новее дня списка"):
+            self.assertTrue(any(x.startswith(t) for x in con_items), (t, con_items))
+
+    def test_console_names_unreadable_files_even_when_nothing_is_ranked(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "DDD_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
+            fh.write("{ битый")
+        con, md = self.run_both(d)
+        self.assertIn("— DDD: не вошла: файл расчёта не читается", con)
+        self.assertIn("- DDD: не вошла: файл расчёта не читается", md)
+
+    def test_markdown_table_function_directly(self):
+        recs = [dict(ticker="A", calc_date="2026-12-08", op_income=10.0, market_cap=100.0, debt=0.0, cash=0.0, k1=0.1),
+                dict(ticker="B", calc_date="2026-12-07", op_income=5.0, market_cap=100.0, debt=0.0, cash=0.0, k1=0.05)]
+        r = V.rank_list(recs, "2026-12-08")
+        t = RANK.markdown_table(r, recs, [{"ticker": "Z", "reason": "не вошла: файл расчёта не читается"},
+                                                    {"ticker": "Y", "reason": "не вошла: расчёт новее дня списка"}], "2026-12-08")
+        self.assertIn("| 1 | A | 10,0 % | 10,0 % | 2026-12-08 |", t)
+        self.assertIn("| 2 | B | 5,0 % | 5,0 % | 2026-12-07 |", t)
+        self.assertIn("- Z: не вошла: файл расчёта не читается", t)
+        self.assertIn("- Y: не вошла: расчёт новее дня списка", t)
+        self.assertEqual(t.splitlines()[0], RANK.MD_TOP)
+
+
+class TestPriceSnapshotSource(unittest.TestCase):
+    def test_every_price_file_names_its_source_and_value_matches_the_row(self):
+        for t, v in (("UBER", 63.86), ("NVDA", 130.87), ("ORCL", 94.80), ("IONQ", 31.21)):
+            _, px = Snap.load(t)
+            ps = px["price_source"]
+            self.assertEqual(ps["origin"], "Tiingo, цена закрытия 07.12.2026; значение из живого прогона, комментарий к #670", t)
+            self.assertEqual((ps["provider"], ps["date"], ps["value"]), ("Tiingo", "2026-12-07", v), t)
+            self.assertEqual(px["rows"]["2026-12-07"][0], ps["value"], t)
+
+    def test_recorder_check_names_a_price_file_without_source(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("rf", os.path.join(FIX, "record_fixtures.py"))
+        rf = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(rf)
+        d = tempfile.mkdtemp()
+        for k in ("sec", "px"):
+            src = os.path.join(FIX, "UBER_20261208_%s.json" % k)
+            data = json.load(open(src, encoding="utf-8"))
+            if k == "px":
+                data.pop("price_source")
+            json.dump(data, open(os.path.join(d, "UBER_20261208_%s.json" % k), "w", encoding="utf-8"))
+        with redirect_stdout(io.StringIO()) as buf:
+            code = rf.check(d)
+        self.assertEqual(code, 1)
+        self.assertIn("price_source", buf.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

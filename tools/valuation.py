@@ -160,7 +160,8 @@ def _rank_record(I, c, panel):
     p, s0 = val(I.get("price")), at(c["s_adj"], 0)
     return {"ticker": I["ticker"], "calc_date": I["as_of"], "fy_end": at(I.get("ends"), 0), "op_income": at(c["operating_income"], 0),
             "market_cap": (p * s0 if num(p) and num(s0) else None), "debt": val(I.get("debt")), "cash": val(I.get("cash")),
-            "k1": (k1 or {}).get("value")}
+            "k1": (k1 or {}).get("value"), "debt_basis": (I.get("debt") or {}).get("basis") if not is_ref(I.get("debt")) else None,
+            "debt_basis_note": (I.get("debt") or {}).get("basis_note") if not is_ref(I.get("debt")) else None}
 
 
 def _blank(I):
@@ -526,8 +527,12 @@ def _debt_cash_line(R):
     dd, cc = ref.get("debt") or {}, ref.get("cash") or {}
     if is_ref(dd):
         parts = ["Долг: не определён — %s" % _human_reason(dd["reason"], "долг не определён: ")]
+        if dd.get("current_part_found"):
+            parts.append("найденная текущая часть долга (справка): %s" % usd_big(dd["current_part_found"]["value"]))
     else:
         parts = ["Долг: %s%s" % (usd_big(dd.get("value")), (" (" + dd["note"] + ")") if dd.get("liabilities_instead") else "")]
+        if dd.get("current_part_found"):
+            parts.append("найденная текущая часть долга (справка): %s" % usd_big(dd["current_part_found"]["value"]))
     parts.append("Деньги: %s" % (usd_big(cc.get("value")) if not is_ref(cc) else "не определены — %s" % _cash_why(cc)))
     if ref.get("debt_minus_cash") is not None:
         parts.append("Долг минус Деньги: %s" % usd_big(ref["debt_minus_cash"]))
@@ -649,6 +654,8 @@ def render_text(R):
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
     L.append("")
     L.append(_debt_cash_line(R))
+    if not is_ref(ref.get("debt") or {}) and (ref.get("debt") or {}).get("basis_note"):
+        L.append(ref["debt"]["basis_note"][0].upper() + ref["debt"]["basis_note"][1:])
     L += _age_lines(ref)
     L += _panel_lines(ref.get("panel"), I)
     L += _pe_lines(ref.get("pe_history"))

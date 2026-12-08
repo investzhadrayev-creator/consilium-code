@@ -20,6 +20,7 @@ import valuation_v4 as V  # noqa: E402
 
 
 VALUATION_NAME = re.compile(r"^(?P<t>[A-Za-z0-9.\-]+)_\d[0-9\-_:TZ]*?_(?:facts_)?valuation\.json$")   # дата или дата_время -- как есть
+LATER_REASON = "не вошла: расчёт новее дня списка"
 MD_TOP = "Справка, не совет. Правила не проверены на истории"
 
 
@@ -46,9 +47,11 @@ def scan_dir(path, as_of):
             bad.setdefault(t, "не вошла: файл расчёта не читается")
             continue
         rec = R.get("rank_record") if isinstance(R, dict) else None
-        if not isinstance(rec, dict) or not rec.get("ticker") or str(rec.get("calc_date") or "") > as_of:
-            if not isinstance(rec, dict):
-                bad.setdefault(t, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)")
+        if not isinstance(rec, dict) or not rec.get("ticker"):
+            bad.setdefault(t, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)")
+            continue
+        if str(rec.get("calc_date") or "") > as_of:           # не молча: файл назван в «не вошли», если у компании нет более раннего расчёта
+            bad.setdefault(t, LATER_REASON)
             continue
         cur = best.get(rec["ticker"])
         if cur is None or rec["calc_date"] > cur["calc_date"]:
@@ -65,6 +68,12 @@ def _pc(x):
     return ("%.1f %%" % (x * 100)).replace(".", ",")
 
 
+def excluded_items(ranking, missing):
+    """«Не вошли» -- ОДНА функция для консоли и для --markdown: [(тикер, причина)] по тикеру. Тикера нет -- «(тикер не назван)», не None."""
+    items = [(x.get("ticker") or "(тикер не назван)", x.get("reason") or "причина не названа") for x in list(ranking["excluded"]) + list(missing)]
+    return sorted(items)
+
+
 def markdown_table(ranking, recs, missing, as_of):
     """Таблица списка для человека: место · компания · доходность прибыли · отдача на капитал · дата расчёта; ниже -- кто не вошёл и почему."""
     dates = {r["ticker"]: r.get("calc_date") for r in recs}
@@ -75,9 +84,9 @@ def markdown_table(ranking, recs, missing, as_of):
             L.append("| %d | %s | %s | %s | %s |" % (x["place"], x["ticker"], _pc(x["earn_yield"]), _pc(x["k1"]), dates.get(x["ticker"]) or "—"))
     else:
         L.append(V.NO_RANK_LINE)
-    excl = list(ranking["excluded"]) + list(missing)
+    excl = excluded_items(ranking, missing)
     L += ["", "## Не вошли в упорядочивание", ""]
-    L += ["- %s: %s" % (x["ticker"], x["reason"]) for x in sorted(excl, key=lambda x: x["ticker"])] if excl else ["- таких нет"]
+    L += ["- %s: %s" % x for x in excl] if excl else ["- таких нет"]
     return "\n".join(L) + "\n"
 
 
@@ -98,6 +107,8 @@ def main(argv=None):
             fh.write(markdown_table(r, recs, missing, a.as_of))
     if not recs:
         print(V.NO_RANK_LINE)
+        for x in excluded_items(r, missing):
+            print("— %s: %s" % x)
         return 4
     if a.ticker:
         t = a.ticker.upper()
@@ -107,8 +118,8 @@ def main(argv=None):
         return 0 if any(x["ticker"] == t for x in r["ranked"]) else 4
     for x in r["ranked"]:
         print("%d. %s (доходность прибыли %.1f %%, отдача на капитал %.1f %%)" % (x["place"], x["ticker"], x["earn_yield"] * 100, x["k1"] * 100))
-    for x in r["excluded"]:
-        print("— %s: %s" % (x["ticker"], x["reason"]))
+    for x in excluded_items(r, missing):
+        print("— %s: %s" % x)
     return 0
 
 
