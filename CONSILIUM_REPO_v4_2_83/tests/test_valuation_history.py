@@ -1,0 +1,894 @@
+"""tools/valuation_history.py: исторический прогон по mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK.md.
+
+Всё на ИСКУССТВЕННЫХ данных, собранных руками в этом файле: ни сети, ни Tiingo, ни SEC, ни единой настоящей цифры по компаниям списка
+(запрет п. 3.2 порядка). Пины проверяют СВОЙСТВО (ответ совпадает с независимым ручным расчётом по тексту порядка; граница -- ровно),
+а не форму. К каждому пину есть мутация vh-* в tools/mutation_probe.py.
+"""
+import copy
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from fractions import Fraction
+from unittest import mock
+
+sys.dont_write_bytecode = True
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import valuation as VAL    # noqa: E402,F401
+import valuation_gather as G    # noqa: E402
+import valuation_history as H    # noqa: E402
+import valuation_v4 as V    # noqa: E402
+
+M = 1_000_000
+PREREG = open(os.path.join(REPO, H.PREREG_FILE), encoding="utf-8").read()
+
+
+# ----------------------------------------------------------------------------- искусственные данные
+
+def fy_end(y):
+    return "%d-12-31" % y
+
+
+def accn(y, tag=""):
+    return "0000000009-%02d-%06d%s" % ((y + 1) % 100, y, tag)
+
+
+def rows_for(vals, unit="USD", duration=True, filed_fn=lambda y: "%d-02-20" % (y + 1), form="10-K"):
+    out = []
+    for y, v in vals.items():
+        r = {"end": fy_end(y), "val": v, "accn": accn(y), "fy": y, "fp": "FY", "form": form, "filed": filed_fn(y)}
+        if duration:
+            r["start"] = "%d-01-01" % y
+        out.append(r)
+    return {"units": {unit: out}}
+
+
+def hfacts(first=2012, last=2025, ni=None, op=None, rev=None, ocf=None, filed_fn=None, **over):
+    """Устойчивая прибыль 2012..2025: ведомости растут на 8 % в год, поток 18 млн при вложениях 3 млн; всё искусственное."""
+    ys = list(range(first, last + 1))
+    kw = {"filed_fn": filed_fn} if filed_fn else {}
+    grow = lambda base: {y: int(base * 1.08 ** (y - first)) for y in ys}
+    us = {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": rows_for(rev or grow(100 * M), **kw),
+        "CostOfRevenue": rows_for(grow(60 * M), **kw),
+        "OperatingIncomeLoss": rows_for(op or grow(10 * M), **kw),
+        "NetIncomeLoss": rows_for(ni or grow(10 * M), **kw),
+        "NetCashProvidedByUsedInOperatingActivities": rows_for(ocf or {y: 18 * M for y in ys}, **kw),
+        "PaymentsToAcquirePropertyPlantAndEquipment": rows_for({y: 3 * M for y in ys}, **kw),
+        "WeightedAverageNumberOfDilutedSharesOutstanding": rows_for({y: 10 * M for y in ys}, unit="shares", **kw),
+        "Assets": rows_for(grow(200 * M), duration=False, **kw),
+        "LiabilitiesCurrent": rows_for(grow(50 * M), duration=False, **kw),
+        "Liabilities": rows_for({y: 80 * M for y in ys}, duration=False, **kw),
+        "CashAndCashEquivalentsAtCarryingValue": rows_for({y: 30 * M for y in ys}, duration=False, **kw),
+        "ShortTermInvestments": rows_for({y: 20 * M for y in ys}, duration=False, **kw),
+        "LongTermDebt": rows_for({y: 40 * M for y in ys}, duration=False, **kw),
+    }
+    us.update(over)
+    return {"facts": {"us-gaap": us}}
+
+
+def hsubs(sic="7372", years=range(2012, 2026), extra=()):
+    forms = [("10-K", "%d-02-20" % (y + 1), accn(y), fy_end(y)) for y in years] + list(extra)
+    return {"sic": sic, "sicDescription": "искусственная", "filings": {"recent": {
+        "form": [f[0] for f in forms], "filingDate": [f[1] for f in forms], "accessionNumber": [f[2] for f in forms], "reportDate": [f[3] for f in forms]}}}
+
+
+def book(close_at_d=None, adj=None, splits=None, dates=(H.D1, H.D2, H.END, H.PANEL_DATE)):
+    """Цены Tiingo (искусственные): close -- на каждый день из dates; adj -- {дата: adjClose}; splits -- {дата: коэффициент}."""
+    b = {}
+    for d in dates:
+        b[d] = {"close": (close_at_d or {}).get(d, 20.0), "adj": (adj or {}).get(d, 20.0), "split": 1.0, "div": 0.0}
+    for d, f in (splits or {}).items():
+        b.setdefault(d, {"close": 20.0, "adj": 20.0, "split": 1.0, "div": 0.0})["split"] = f
+    return b
+
+
+def cell(D=H.D1, facts=None, subs=None, bk=None, exchange="NASDAQ", errors=()):
+    return H.compute_cell("TST", D, facts if facts is not None else hfacts(), subs if subs is not None else hsubs(),
+                          bk if bk is not None else book(), exchange, list(errors))
+
+
+def row_at(price, D=H.D1, **kw):
+    r, _, att = cell(D, bk=book({D: price}), **kw)
+    assert att["ok"], att
+    return r
+
+
+# ----------------------------------------------------------------------------- константы совпадают с текстом порядка
+
+def _iso(dmy):
+    d, m, y = dmy.split(".")
+    return "%s-%s-%s" % (y, m, d)
+
+
+class TestConstantsMatchThePreregText(unittest.TestCase):
+    def test_tickers_dates_days_and_thresholds_are_the_ones_written_in_the_order(self):
+        m = re.search(r"2\.1\. 34 компании[^:]*: ([A-Z, ]+)\. Сравнение — с (\w+)\.", PREREG)
+        self.assertEqual(tuple(x.strip() for x in m.group(1).split(",")), H.TICKERS)
+        self.assertEqual(len(H.TICKERS), 34)
+        self.assertEqual(m.group(2), H.BENCH)
+        m = re.search(r"D1 = (\d\d\.\d\d\.\d{4}) и D2 = (\d\d\.\d\d\.\d{4}).*?E = (\d\d\.\d\d\.\d{4}).*?от D1 до E — (\d+), от D2 до E — (\d+)", PREREG, re.S)
+        self.assertEqual((_iso(m.group(1)), _iso(m.group(2)), _iso(m.group(3))), (H.D1, H.D2, H.END))
+        days = H.run_params()["calendar_days"]
+        self.assertEqual((days[H.D1], days[H.D2]), (int(m.group(4)), int(m.group(5))))
+        self.assertEqual((days[H.D1], days[H.D2]), (1795, 1431))
+        self.assertIn("строго меньше −5,00 процентного пункта в год", PREREG)
+        self.assertEqual(H.FAIL_DIFF_PP, Fraction(-500, 100))
+        self.assertIn("n не меньше 3 и k строго больше половины n", PREREG)
+        self.assertEqual(H.MIN_PAPERS, 3)
+        self.assertIn("не меньше −5,00 процентного пункта", PREREG)
+        self.assertEqual(H.MARGIN_KEEP_PP, Fraction(-500, 100))
+        self.assertIn("(365 / N)", PREREG)
+        self.assertEqual(H.DAYS_IN_YEAR, 365)
+        m = re.search(r"с (\d\d\.\d\d\.\d{4}) по (\d\d\.\d\d\.\d{4}), по отчётам", PREREG)
+        self.assertEqual((_iso(m.group(1)), _iso(m.group(2))), (H.OUTCOME_FROM, H.OUTCOME_TO))
+        self.assertIn("пять годовых периодов", PREREG)
+        self.assertEqual(H.OUTCOME_PERIODS, 5)
+        self.assertIn("поданным раньше 31.12.2018", PREREG)
+        self.assertEqual(H.PANEL_DATE, "2018-12-31")
+
+    def test_the_list_is_the_watchlist_minus_the_benchmark(self):
+        import csv
+        with open(os.path.join(REPO, "config", "watchlist.csv"), encoding="utf-8") as fh:
+            t = [r["ticker"] for r in csv.DictReader(fh)]
+        self.assertEqual(sorted(x for x in t if x != H.BENCH), sorted(H.TICKERS))
+        self.assertIn(H.BENCH, t)
+
+
+# ----------------------------------------------------------------------------- граничные тесты п. 4.6
+
+class TestBoundaryCases(unittest.TestCase):
+    EXPECT = {"price_equals_buy_price": "BUY", "price_above_buy_price_by_a_cent": "WAIT", "price_equals_valuation": "WAIT",
+              "price_above_valuation_by_a_cent": "DONT_BUY", "growth_equals_zero": "BUY", "growth_negative": "WAIT",
+              "strict_valuation_undefined": "UNDEFINED", "growth_undefined": "UNDEFINED"}
+
+    def test_every_boundary_gives_the_answer_written_in_the_test_with_a_reason(self):
+        got = {t["id"]: t for t in H.run_boundary_tests()}
+        self.assertEqual({k: v["got"] for k, v in got.items()}, self.EXPECT)
+        self.assertTrue(all(t["ok"] and t["why"] for t in got.values()))
+
+    def test_strict_valuation_130_gives_buy_price_100_by_the_working_rounding(self):
+        a = H.strict_answer(100.0, 130.0, V.growth_g(None, None, 0.05, 0.05))
+        self.assertEqual((a["value"], a["buy_price"]), (130.0, 100.0))
+
+    def test_undefined_is_never_dont_buy_and_carries_the_reason(self):
+        a = H.strict_answer(1e9, None, V.growth_g(None, None, 0.05, 0.05))
+        self.assertEqual(a["answer"], "UNDEFINED")
+        self.assertIn("строгая оценка не определена", a["reason"])
+        b = H.strict_answer(1e9, 130.0, V.refusal("NO_GROWTH_HISTORY", "x"))
+        self.assertEqual((b["answer"], b["reason"]), ("UNDEFINED", "не определено: рост не определён"))
+
+    def test_boundary_results_have_zero_growth_not_negative(self):
+        self.assertFalse(V.growth_g(None, None, 0.0, 0.0)["negative"])
+        self.assertTrue(V.growth_g(None, None, -0.02, -0.02)["negative"])
+
+
+# ----------------------------------------------------------------------------- замок закрепления
+
+def fake_git(head="a" * 40, ancestor=True, changed=(), dirty="", fail_rev=False):
+    def run(args):
+        if args[:2] == ["rev-parse", "HEAD"]:
+            return (1, "") if fail_rev else (0, head)
+        if args[0] == "merge-base":
+            return (0 if ancestor else 1), ""
+        if args[0] == "diff":
+            return 0, "\n".join(changed)
+        if args[0] == "status":
+            return 0, dirty
+        return 1, ""
+    return run
+
+
+COMPANIES = [{"ticker": t, "cik": str(1000 + i), "tiingo": t, "share_class": "обыкновенные"} for i, t in enumerate(H.TICKERS)]
+
+
+class TestLock(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "pin.md")
+
+    def pin(self, git=None, mutate=None):
+        exp = H.pin_content_expected(git or fake_git())
+        exp["companies"] = copy.deepcopy(COMPANIES)
+        if mutate:
+            mutate(exp)
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write("## ДЛЯ ОПЕРАТОРА\n\n```json\n%s\n```\n" % json.dumps(exp, ensure_ascii=False))
+
+    def code(self, git=None):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_lock(REPO, git or fake_git(), self.path)
+        return cm.exception.code
+
+    def test_a_matching_pin_lets_the_run_start(self):
+        self.pin()
+        pin, comp = H.check_lock(REPO, fake_git(), self.path)
+        self.assertEqual(sorted(comp), sorted(H.TICKERS))
+
+    def test_no_pin_file_refuses(self):
+        self.assertEqual(self.code(), "PIN_MISSING")
+
+    def test_unreadable_pin_refuses(self):
+        with open(self.path, "w") as fh:
+            fh.write("нет блока json")
+        self.assertEqual(self.code(), "PIN_UNREADABLE")
+
+    def test_a_different_commit_refuses_unless_it_is_a_descendant_with_only_mailbox_and_workflow_changes(self):
+        self.pin(mutate=lambda e: e.update(commit="b" * 40))
+        self.assertEqual(self.code(fake_git(ancestor=False)), "PIN_COMMIT_MISMATCH")
+        self.assertEqual(self.code(fake_git(ancestor=True, changed=["tools/valuation.py"])), "PIN_COMMIT_MISMATCH")
+        pin, _ = H.check_lock(REPO, fake_git(ancestor=True, changed=["mailbox/PIN.md", ".github/workflows/run.yml"]), self.path)
+        self.assertEqual(pin["commit"], "b" * 40)
+
+    def test_a_dirty_code_tree_refuses(self):
+        self.pin()
+        self.assertEqual(self.code(fake_git(dirty=" M tools/valuation.py")), "PIN_TREE_DIRTY")
+
+    def test_a_different_table_checksum_refuses(self):
+        self.pin(mutate=lambda e: e.update(table_sha256="0" * 64))
+        self.assertEqual(self.code(), "PIN_TABLE_MISMATCH")
+
+    def test_different_run_parameters_refuse(self):
+        def drop_a_ticker(e):
+            e["params"]["tickers"] = e["params"]["tickers"][:-1]
+        self.pin(mutate=drop_a_ticker)
+        self.assertEqual(self.code(), "PIN_PARAMS_MISMATCH")
+        self.pin(mutate=lambda e: e["params"].update(end="2026-11-29"))
+        self.assertEqual(self.code(), "PIN_PARAMS_MISMATCH")
+        self.pin(mutate=lambda e: e["params"]["thresholds"].update(fail_diff_pp="-4.00"))
+        self.assertEqual(self.code(), "PIN_PARAMS_MISMATCH")
+
+    def test_a_changed_order_or_law_text_refuses(self):
+        self.pin(mutate=lambda e: e.update(prereg_sha256="0" * 64))
+        self.assertEqual(self.code(), "PIN_TEXT_MISMATCH")
+        self.pin(mutate=lambda e: e.update(law_sha256="0" * 64))
+        self.assertEqual(self.code(), "PIN_TEXT_MISMATCH")
+
+    def test_different_boundary_results_refuse(self):
+        def flip(e):
+            e["boundary_tests"][0]["got"] = "WAIT"
+        self.pin(mutate=flip)
+        self.assertEqual(self.code(), "PIN_BOUNDARY_MISMATCH")
+
+    def test_an_unfilled_company_table_refuses_and_names_the_company(self):
+        def blank(e):
+            e["companies"][3]["cik"] = ""
+        self.pin(mutate=blank)
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_lock(REPO, fake_git(), self.path)
+        self.assertEqual(cm.exception.code, "PIN_COMPANIES_INCOMPLETE")
+        self.assertIn(H.TICKERS[3], cm.exception.reason)
+        self.pin(mutate=lambda e: e.update(companies=e["companies"][:-1]))
+        self.assertEqual(self.code(), "PIN_COMPANIES_INCOMPLETE")
+
+    def test_no_git_hash_refuses_instead_of_guessing(self):
+        self.pin()
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_lock(REPO, fake_git(fail_rev=True), self.path)
+        self.assertEqual(cm.exception.code, "GIT_UNAVAILABLE")
+
+    def test_the_real_repo_has_no_pin_so_the_command_refuses_before_any_network(self):
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")):
+            err = io.StringIO()
+            with redirect_stderr(err), tempfile.TemporaryDirectory() as d:
+                rc = H.main(["run", "--out", d])
+        self.assertEqual(rc, 2)
+        self.assertIn("PIN_MISSING", err.getvalue())
+
+    def test_make_pin_prints_blank_fields_and_boundary_results_and_writes_nothing(self):
+        before = set(os.listdir(os.path.join(REPO, "mailbox")))
+        text = H.make_pin(fake_git())
+        self.assertEqual(set(os.listdir(os.path.join(REPO, "mailbox"))), before)
+        self.assertTrue(text.startswith("## ДЛЯ ОПЕРАТОРА"))
+        pin = H.parse_pin(text)
+        self.assertEqual([c["ticker"] for c in pin["companies"]], list(H.TICKERS))
+        self.assertTrue(all(c["cik"] == "" and c["tiingo"] == "" and c["share_class"] == "" for c in pin["companies"]))
+        self.assertEqual(len(pin["boundary_tests"]), len(TestBoundaryCases.EXPECT))
+        self.assertIn("price_equals_valuation", text)
+        with self.assertRaises(H.NamedRefusal) as cm:                 # незаполненное закрепление замок не пропускает
+            with open(self.path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            H.check_lock(REPO, fake_git(), self.path)
+        self.assertEqual(cm.exception.code, "PIN_COMPANIES_INCOMPLETE")
+
+    def test_make_pin_refuses_on_a_dirty_tree(self):
+        with self.assertRaises(H.NamedRefusal):
+            H.make_pin(fake_git(dirty=" M tools/valuation_history.py"))
+
+
+# ----------------------------------------------------------------------------- правило прошлой даты (п. 3.3)
+
+class TestPastDateRule(unittest.TestCase):
+    def test_a_report_filed_on_day_D_is_not_used_but_the_day_before_is(self):
+        D = H.D1
+        on_d = hfacts(filed_fn=lambda y: D if y == 2020 else "%d-02-20" % (y + 1))
+        r = G.build_inputs("T", D, H.filter_facts(on_d, D), None, {}, "NASDAQ")
+        self.assertEqual(r["ends"][0], fy_end(2019))                       # 2020 подан в день D -- не используется
+        before = hfacts(filed_fn=lambda y: "2021-12-30" if y == 2020 else "%d-02-20" % (y + 1))
+        r = G.build_inputs("T", D, H.filter_facts(before, D), None, {}, "NASDAQ")
+        self.assertEqual(r["ends"][0], fy_end(2020))                       # на день раньше -- используется
+
+    def test_a_later_restatement_is_not_used_the_value_from_the_earlier_document_stays(self):
+        facts = hfacts()
+        ni = facts["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+        base = next(x for x in ni if x["end"] == fy_end(2020))
+        ni.append(dict(base, val=999 * M, accn="0000000009-22-RESTATE", filed="2022-03-01"))       # пересчёт ПОСЛЕ D1
+        ni.append(dict(base, val=7 * M, accn="0000000009-21-REVISED", filed="2021-06-01"))         # пересчёт ДО D1 -- берётся он
+        I = G.build_inputs("T", H.D1, H.filter_facts(facts, H.D1), None, {}, "NASDAQ")
+        x = I["series"]["net_income"][0]
+        self.assertEqual((x["value"], x["accn"]), (7 * M, "0000000009-21-REVISED"))
+        I2 = G.build_inputs("T", H.D1, H.filter_facts(facts, "2021-06-01"), None, {}, "NASDAQ")
+        self.assertNotEqual(I2["series"]["net_income"][0]["accn"], "0000000009-21-REVISED")      # поданный В день D -- не берётся
+
+    def test_the_filter_is_strictly_before_D_for_submissions_too(self):
+        s = hsubs(extra=[("10-K", H.D1, "ON-D", fy_end(2020))])
+        out = H.filter_submissions(s, H.D1)
+        self.assertNotIn("ON-D", out["filings"]["recent"]["accessionNumber"])
+        out2 = H.filter_submissions(s, "2022-01-01")
+        self.assertIn("ON-D", out2["filings"]["recent"]["accessionNumber"])
+        for k, v in out["filings"]["recent"].items():
+            self.assertEqual(len(v), len(out["filings"]["recent"]["filingDate"]), k)
+
+    def test_a_split_after_D_is_not_applied_and_a_split_on_D_is(self):
+        b = book(splits={"2022-06-01": 4.0, "2021-12-31": 2.0})
+        r = G.build_inputs("T", H.D1, None, None, H.book_rows(b, H.D1), "NASDAQ")
+        self.assertEqual([s["date"] for s in r["splits"]], ["2021-12-31"])
+        rows = H.book_rows(b, H.D1)
+        self.assertNotIn("2022-06-01", rows)
+
+    def test_a_split_after_D_does_not_change_the_answer_a_split_before_D_does(self):
+        facts, subs = hfacts(), hsubs()
+        base = row_at(20.0, facts=facts, subs=subs)
+        late = cell(bk=book({H.D1: 20.0}, splits={"2022-06-01": 4.0}), facts=facts, subs=subs)[0]
+        self.assertEqual((late["value"], late["buy_price"]), (base["value"], base["buy_price"]))
+        early = cell(bk=book({H.D1: 20.0}, splits={"2021-03-01": 2.0}), facts=facts, subs=subs)[0]   # после подачи FY2019, до D
+        self.assertNotEqual(early["value"], base["value"])
+
+    def test_the_price_is_the_unadjusted_close_of_day_D_never_the_previous_day(self):
+        b = book({H.D1: 20.0})
+        del b[H.D1]
+        b["2021-12-30"] = {"close": 33.0, "adj": 33.0, "split": 1.0, "div": 0.0}
+        r, I, _ = cell(bk=b)
+        self.assertEqual(r["group"], "NO_DATA")
+        self.assertTrue(any("нет цены закрытия на день D" in x["reason"] for x in r["reasons"]))
+        self.assertTrue(G.is_ref(I["price"]))
+        self.assertIsNone(r["price"])
+
+    def test_facts_from_the_working_calculation_equal_the_tool_row(self):
+        facts, subs = hfacts(), hsubs()
+        r = row_at(20.0, facts=facts, subs=subs)
+        I = G.build_inputs("TST", H.D1, H.filter_facts(facts, H.D1), H.filter_submissions(subs, H.D1), H.book_rows(book({H.D1: 20.0}), H.D1), "NASDAQ")
+        R = VAL.compute(I)
+        self.assertEqual((r["value"], r["buy_price"], r["group"]), (R["steps"]["V"], R["steps"]["buy_price"], R["answer"]))
+        self.assertEqual(r["engine"], R["engine"])
+
+    def test_inputs_carry_form_start_accession_filed_tag_unit_and_period_end(self):
+        r, I, _ = cell()
+        x = I["series"]["net_income"][0]
+        for k in ("accn", "form", "filed", "tag", "unit", "start", "end"):
+            self.assertTrue(x.get(k), k)
+        self.assertEqual((x["form"], x["start"]), ("10-K", "2020-01-01"))
+        self.assertEqual(I["cash"]["end"], fy_end(2020))
+        self.assertTrue(I["cash"]["components"])
+
+    def test_a_year_filed_before_D_but_the_last_of_the_list_ends_after_D_is_ignored(self):
+        I = G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), None, {}, "NASDAQ")
+        self.assertNotIn(fy_end(2021), I["ends"])
+
+
+# ----------------------------------------------------------------------------- группы п. 4.3
+
+class TestGroups(unittest.TestCase):
+    def test_buy_wait_dont_buy_follow_the_working_answer_at_the_exact_thresholds(self):
+        base = row_at(1.0)
+        V_, buy = base["value"], base["buy_price"]
+        self.assertTrue(buy and V_ > buy)
+        self.assertEqual(row_at(buy)["group"], "BUY")
+        self.assertEqual(row_at(round(buy + 0.01, 2))["group"], "WAIT")
+        self.assertEqual(row_at(V_)["group"], "WAIT")
+        self.assertEqual(row_at(round(V_ + 0.01, 2))["group"], "DONT_BUY")
+
+    def test_group_1_no_price_and_no_annual_report_each_with_its_reason_and_both_kept(self):
+        r = cell(bk=book(dates=()))[0]
+        self.assertEqual(r["group"], "NO_DATA")
+        r = cell(facts={"facts": {"us-gaap": {}}}, subs=hsubs(years=[]))[0]
+        self.assertEqual(r["group"], "NO_DATA")
+        self.assertTrue(any("нет годового отчёта 10-K" in x["reason"] for x in r["reasons"]))
+        r = cell(facts={"facts": {"us-gaap": {}}}, subs=hsubs(years=[]), bk=book(dates=()))[0]
+        self.assertEqual({x["reason"] for x in r["reasons"] if x["group"] == "NO_DATA"},
+                         {"в Tiingo нет цены закрытия на день D", "нет годового отчёта 10-K, поданного раньше D"})
+
+    def test_group_1_wins_over_group_2_but_the_group_2_reason_is_still_saved(self):
+        r = cell(subs=hsubs(sic="6021"), bk=book(dates=()))[0]
+        self.assertEqual(r["group"], "NO_DATA")
+        self.assertIn("OUT_OF_RULES", {x["group"] for x in r["reasons"]})
+
+    def test_group_2_financial_company(self):
+        r = row_at(20.0, subs=hsubs(sic="6021"))
+        self.assertEqual(r["group"], "OUT_OF_RULES")
+        self.assertIn("6021", r["reasons"][0]["reason"])
+
+    def test_group_3_engine_b_even_when_nothing_else_is_computed(self):
+        loss = hfacts(ni={y: -5 * M for y in range(2012, 2026)})
+        r = row_at(20.0, facts=loss)
+        self.assertEqual((r["group"], r["engine"]), ("ENGINE_B", "B"))
+        self.assertIsNone(r["value"])
+        self.assertIsNone(r["strict_answer"])           # строгая линейка -- только для групп 4 и 5
+
+    def test_group_4_engine_a_applicable_but_stopped_with_the_reason_and_the_strict_ruler_still_computed(self):
+        poor = hfacts(ocf={y: 1 * M for y in range(2012, 2026)})        # поток не подтверждает прибыль: денежная проверка п. 2.3
+        r = row_at(20.0, facts=poor)
+        self.assertEqual((r["group"], r["engine"]), ("NOT_COMPUTED", "A"))
+        self.assertIn("не подтверждена деньгами", r["reasons"][-1]["reason"])
+        self.assertIsNone(r["value"])
+        self.assertIsNotNone(r["strict_answer"])            # п. 4.6: независимо от того, удался ли основной расчёт
+
+    def test_group_4_engine_not_chosen_is_named(self):
+        r = row_at(20.0, subs=hsubs(sic=None))
+        self.assertEqual(r["group"], "NOT_COMPUTED")
+        self.assertIn("движок не выбран", r["reasons"][0]["reason"])
+
+    def test_the_group_order_is_the_written_one(self):
+        self.assertEqual(H.GROUPS, ("NO_DATA", "OUT_OF_RULES", "ENGINE_B", "NOT_COMPUTED", "BUY", "WAIT", "DONT_BUY"))
+        self.assertEqual([H.GROUP_RU[g] for g in H.GROUPS[:4]], ["Нет данных на дату", "Вне правил", "Движок Б", "Не рассчитано"])
+
+    def test_a_code_error_is_an_attempt_with_the_error_and_not_a_silent_zero(self):
+        with mock.patch.object(H.VAL, "compute", side_effect=RuntimeError("сломано")):
+            r, I, att = cell()
+        self.assertFalse(att["ok"])
+        self.assertIn("RuntimeError", att["error"])
+        self.assertEqual(r["group"], "NOT_COMPUTED")
+        self.assertIn("ошибка расчёта", r["reasons"][0]["reason"])
+
+    def test_a_source_failure_puts_the_company_into_group_1_with_the_failure_named(self):
+        r = cell(facts=None, subs=None, errors=["sec_facts_1: HTTP 500"])[0]
+        self.assertEqual(r["group"], "NO_DATA")
+        self.assertIn("сбой источника: sec_facts_1: HTTP 500", r["reasons"][0]["reason"])
+
+
+# ----------------------------------------------------------------------------- строгая линейка внутри строки
+
+class TestStrictInRows(unittest.TestCase):
+    def test_strict_value_is_the_working_ruler_and_the_answer_follows_the_rule(self):
+        r = row_at(1.0)
+        c = VAL._context(G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), H.filter_submissions(hsubs(), H.D1), {}, "NASDAQ"))
+        sr, _ = V.strict_ruler(c["eps"][:5], c["fcf_ps"][:5])
+        self.assertEqual(r["strict_value"], sr)
+        self.assertEqual(r["strict_buy_price"], V.valuation(sr, sr)[1])
+        self.assertEqual(r["strict_answer"], "BUY")                       # цена 1,00 ниже строгой цены покупки
+        self.assertEqual(row_at(r["strict_buy_price"])["strict_answer"], "BUY")
+        self.assertEqual(row_at(round(r["strict_buy_price"] + 0.01, 2))["strict_answer"], "WAIT")
+        self.assertEqual(row_at(round(r["strict_value"] + 0.01, 2))["strict_answer"], "DONT_BUY")
+
+    def test_strict_undefined_when_five_years_are_not_available_and_is_not_dont_buy(self):
+        r = row_at(1e6, facts=hfacts(first=2018))                        # лет мало: строгая оценка не определена
+        if r["group"] in ("NOT_COMPUTED", "BUY", "WAIT", "DONT_BUY"):
+            self.assertEqual(r["strict_answer"], "UNDEFINED")
+            self.assertNotEqual(r["strict_answer"], "DONT_BUY")
+            self.assertTrue(r["strict_reason"])
+
+
+# ----------------------------------------------------------------------------- доходности пп. 4.4-4.5
+
+class TestReturns(unittest.TestCase):
+    def test_return_and_annualisation_use_adjclose_and_the_calendar_days_1795_and_1431(self):
+        for D, n in ((H.D1, 1795), (H.D2, 1431)):
+            b = book(adj={D: 10.0, H.END: 25.0})
+            r, why = H.total_return(b, D, H.END)
+            self.assertEqual((r, why), (1.5, None))
+            self.assertAlmostEqual(H.annualize(r, n), 2.5 ** (365 / n) - 1, places=14)
+        self.assertNotAlmostEqual(H.annualize(1.5, 1795), H.annualize(1.5, 1431), places=3)
+
+    def test_the_return_is_not_the_unadjusted_close(self):
+        b = book({H.D1: 10.0, H.END: 50.0}, adj={H.D1: 10.0, H.END: 20.0})
+        self.assertEqual(H.total_return(b, H.D1, H.END)[0], 1.0)
+
+    def test_no_adjclose_on_E_or_D_means_undefined_not_zero(self):
+        b = book()
+        b[H.END]["adj"] = None
+        self.assertEqual(H.total_return(b, H.D1, H.END), (None, "нет adjClose на день E"))
+        self.assertIsNone(H.annualize(None, 1795))
+        b = book()
+        b[H.D1]["adj"] = None
+        self.assertEqual(H.total_return(b, H.D1, H.END)[0], None)
+        self.assertEqual(H.total_return({}, H.D1, H.END)[0], None)
+
+    def test_attach_returns_difference_is_in_percentage_points_and_group_is_unchanged(self):
+        rows = [{"ticker": "AAA", "group": "BUY"}, {"ticker": "BBB", "group": "WAIT"}]
+        books = {"AAA": book(adj={H.D1: 10.0, H.END: 20.0}), "BBB": book(), "VOO": book(adj={H.D1: 10.0, H.END: 15.0})}
+        books["BBB"][H.END]["adj"] = None
+        voo = H.attach_returns(rows, books, H.D1, H.END, "VOO")
+        self.assertAlmostEqual(rows[0]["diff_pp"], (2 ** (365 / 1795) - 1.5 ** (365 / 1795)) * 100, places=10)
+        self.assertEqual((rows[1]["R"], rows[1]["G"], rows[1]["diff_pp"], rows[1]["group"]), (None, None, None, "WAIT"))
+        self.assertEqual(voo["days"], 1795)
+
+    def test_missing_benchmark_is_a_named_refusal(self):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.attach_returns([], {"VOO": {}}, H.D1, H.END, "VOO")
+        self.assertEqual(cm.exception.code, "BENCHMARK_MISSING")
+
+    def test_outperformed_is_strictly_greater_than_zero(self):
+        self.assertTrue(H.outperformed(0.0000001))
+        self.assertFalse(H.outperformed(0.0))
+        self.assertFalse(H.outperformed(-0.1))
+
+
+# ----------------------------------------------------------------------------- сводки раздела 5
+
+def mk(ticker, group, diff=None, R=None, strict=None):
+    return {"ticker": ticker, "group": group, "diff_pp": diff, "R": R if R is not None else (None if diff is None else 0.1), "strict_answer": strict}
+
+
+class TestSummaries(unittest.TestCase):
+    def test_equal_weight_set_averages_R_first_then_annualises_not_the_mean_of_annual_figures(self):
+        items = [mk("A", "BUY", 1.0, R=1.0), mk("B", "BUY", 1.0, R=0.0), mk("C", "BUY", 1.0, R=0.5)]
+        st = H.group_stats(items, 1795, 0.0)
+        self.assertAlmostEqual(st["set_R"], 0.5)
+        self.assertAlmostEqual(st["set_G"], 1.5 ** (365 / 1795) - 1, places=14)
+        mean_of_annual = sum((1 + r) ** (365 / 1795) - 1 for r in (1.0, 0.0, 0.5)) / 3
+        self.assertNotAlmostEqual(st["set_G"], mean_of_annual, places=4)
+        self.assertAlmostEqual(st["set_diff_pp"], st["set_G"] * 100, places=10)
+
+    def test_a_group_with_fewer_than_three_papers_prints_no_median_and_no_set(self):
+        st = H.group_stats([mk("A", "BUY", 5.0), mk("B", "BUY", 2.0)], 1795, 0.0)
+        self.assertEqual((st["median_diff_pp"], st["set_R"], st["set_G"], st["stats_printed"]), (None, None, None, False))
+        self.assertEqual(st["tickers"], ["A", "B"])
+        st3 = H.group_stats([mk("A", "BUY", 5.0), mk("B", "BUY", 2.0), mk("C", "BUY", -4.0)], 1795, 0.0)
+        self.assertEqual((st3["median_diff_pp"], st3["stats_printed"], st3["defined"]), (2.0, True, 3))
+
+    def test_papers_without_return_do_not_count_for_the_stats_but_stay_in_the_count(self):
+        st = H.group_stats([mk("A", "BUY", 5.0), mk("B", "BUY", 2.0), mk("C", "BUY", None), mk("D", "BUY", 1.0)], 1795, 0.0)
+        self.assertEqual((st["count"], st["defined"], st["outperformed"], st["lagged"]), (4, 3, 3, 0))
+
+    def test_outperformed_and_lagged_split_at_exactly_zero(self):
+        st = H.group_stats([mk("A", "WAIT", 0.0), mk("B", "WAIT", 0.5), mk("C", "WAIT", -0.5)], 1795, 0.0)
+        self.assertEqual((st["outperformed"], st["lagged"]), (1, 2))
+
+    def test_date_summary_counts_missed_names_and_the_two_rulers(self):
+        rows = [mk("A", "DONT_BUY", 9.0, strict="BUY"), mk("B", "DONT_BUY", 3.0, strict="WAIT"), mk("C", "DONT_BUY", 7.0, strict="UNDEFINED"),
+                mk("D", "DONT_BUY", 5.0, strict="DONT_BUY"), mk("E", "DONT_BUY", -1.0, strict="DONT_BUY"), mk("F", "BUY", -2.0, strict="BUY"),
+                mk("G", "NO_DATA"), mk("H", "ENGINE_B")]
+        rows[5]["strict_answer"] = "BUY"
+        S = H.date_summary(rows, 1795, 0.0)
+        self.assertEqual(S["counts"]["DONT_BUY"], 5)
+        self.assertEqual(S["counts"]["NO_DATA"] + S["counts"]["ENGINE_B"], 2)
+        self.assertEqual(S["missed"]["count"], 4)
+        self.assertEqual([x["ticker"] for x in S["missed"]["top3"]], ["A", "C", "D"])
+        self.assertEqual(S["strict_counts"]["UNDEFINED"], 1)
+        self.assertEqual(S["rulers"]["strict"]["papers"], 3)       # A (BUY), F (BUY), B (WAIT)
+        self.assertEqual(S["rulers"]["main"]["papers"], 1)
+        self.assertEqual(S["rulers"]["more_buy_wait"], "strict")
+        self.assertEqual(S["rulers"]["main"]["lagged"], 1)
+
+    def test_strict_rows_are_only_for_groups_4_and_5(self):
+        rows = [mk("A", "ENGINE_B", 1.0, strict="BUY"), mk("B", "NO_DATA", 1.0, strict="BUY")]
+        S = H.date_summary(rows, 1795, 0.0)
+        self.assertEqual(sum(S["strict_counts"].values()), 0)
+
+
+# ----------------------------------------------------------------------------- состояния дат (п. 6.3) и вывод (п. 6.4)
+
+def rows_nk(n, k, undefined=0, group="BUY"):
+    """n бумаг «покупать»/«ждать»; k из них строго хуже -5,00; undefined без доходности (входят в n)."""
+    out = [mk("F%d" % i, group, -5.01) for i in range(k)]
+    out += [mk("U%d" % i, group) for i in range(undefined)]
+    out += [mk("O%d" % i, "WAIT", 1.0) for i in range(n - k - undefined)]
+    return out
+
+
+class TestDateState(unittest.TestCase):
+    def st(self, rows):
+        return H.date_state(rows)["state"]
+
+    def test_fail_needs_n_at_least_3_and_k_strictly_more_than_half(self):
+        self.assertEqual(self.st(rows_nk(3, 2)), "FAIL")
+        self.assertEqual(self.st(rows_nk(4, 3)), "FAIL")
+        self.assertEqual(self.st(rows_nk(5, 3)), "FAIL")
+        self.assertEqual(self.st(rows_nk(3, 1)), "NO_FAIL")
+
+    def test_exactly_half_is_not_a_fail(self):
+        self.assertEqual(self.st(rows_nk(4, 2)), "NO_FAIL")
+        self.assertEqual(self.st(rows_nk(6, 3)), "NO_FAIL")
+
+    def test_minus_5_00_exactly_is_not_worse_than_minus_5_00(self):
+        rows = [mk("A", "BUY", -5.0), mk("B", "BUY", -5.0), mk("C", "WAIT", -5.0)]
+        self.assertEqual(H.date_state(rows)["k"], 0)
+        self.assertEqual(H.date_state(rows)["state"], "NO_FAIL")
+        rows = [mk("A", "BUY", -5.0000001), mk("B", "BUY", -5.0000001), mk("C", "WAIT", -5.0)]
+        self.assertEqual((H.date_state(rows)["k"], H.date_state(rows)["state"]), (2, "FAIL"))
+
+    def test_fail_needs_three_papers_so_two_bad_ones_are_silence_not_fail(self):
+        self.assertEqual(self.st(rows_nk(2, 2)), "SILENT")
+        self.assertEqual(self.st(rows_nk(0, 0)), "SILENT")
+
+    def test_incomplete_when_any_of_the_n_has_no_return_and_those_papers_stay_in_n(self):
+        s = H.date_state(rows_nk(4, 0, undefined=1))
+        self.assertEqual((s["state"], s["n"], s["undefined"]), ("INCOMPLETE", 4, 1))
+        self.assertEqual(self.st(rows_nk(2, 0, undefined=1)), "INCOMPLETE")        # раньше «молчат»
+        self.assertEqual(H.date_state(rows_nk(5, 3, undefined=1))["state"], "FAIL")   # раньше «неполна»
+
+    def test_dont_buy_and_other_groups_are_not_in_n(self):
+        rows = rows_nk(3, 0) + [mk("X", "DONT_BUY", -50.0), mk("Y", "NO_DATA", -50.0)]
+        self.assertEqual(H.date_state(rows)["n"], 3)
+
+    def test_each_of_the_four_states_is_reachable(self):
+        got = {self.st(rows_nk(3, 3)), self.st(rows_nk(3, 0, undefined=1)), self.st(rows_nk(1, 0)), self.st(rows_nk(3, 0))}
+        self.assertEqual(got, {"FAIL", "INCOMPLETE", "SILENT", "NO_FAIL"})
+
+
+class TestOverall(unittest.TestCase):
+    def test_every_combination_in_the_written_order(self):
+        F, I, S, O = "FAIL", "INCOMPLETE", "SILENT", "NO_FAIL"
+        c = H.overall_conclusion
+        self.assertEqual(c([F, S]), H.OV_FAIL)
+        self.assertEqual(c([O, F]), H.OV_FAIL)
+        self.assertEqual(c([F, I]), H.OV_FAIL)
+        self.assertEqual(c([I, S]), H.OV_INCOMPLETE)
+        self.assertEqual(c([O, I]), H.OV_INCOMPLETE)
+        self.assertEqual(c([S, S]), "на этом списке правила почти не дают сигналов; проверить их здесь нельзя")
+        self.assertEqual(c([S, O]), "на одной дате провала не видно, на другой правила молчали")
+        self.assertEqual(c([O, S]), "на одной дате провала не видно, на другой правила молчали")
+        self.assertEqual(c([O, O]), "явного провала не видно")
+
+    def test_the_report_says_fail_forbids_the_telegram_messages_and_incomplete_is_not_a_ground(self):
+        self.assertIn("запрещено", H.TELEGRAM_RULE[H.OV_FAIL])
+        self.assertIn("не служит основанием", H.TELEGRAM_RULE[H.OV_INCOMPLETE])
+
+
+# ----------------------------------------------------------------------------- панель и исходы (раздел 7)
+
+class TestOutcomes(unittest.TestCase):
+    def test_profit_flag_branches(self):
+        f = H.flag_positive
+        self.assertEqual(f([1, 2, 3, 4, 5]), "да")
+        self.assertEqual(f([1, 2, 0, 4, 5]), "нет")                 # ровно ноль -- «нет»
+        self.assertEqual(f([1, -2, None, 4, 5]), "нет")             # «нет» сильнее «не определено»
+        self.assertEqual(f([1, 2, None, 4, 5]), "не определено")
+        self.assertEqual(f([None] * 5), "не определено")
+
+    def test_margin_flag_boundary_exactly_minus_5_00_is_yes_and_a_hair_below_is_no(self):
+        med = Fraction(30, 100)
+        self.assertEqual(H.flag_margin([25 * M] * 5, [100 * M] * 5, med)[0], "да")
+        self.assertEqual(H.flag_margin([25 * M - 1] * 5, [100 * M] * 5, med)[0], "нет")
+        self.assertEqual(H.flag_margin([35 * M] * 5, [100 * M] * 5, med)[0], "да")
+        v, d = H.flag_margin([25 * M] * 5, [100 * M] * 5, med)
+        self.assertEqual(d, Fraction(-5))
+
+    def test_margin_flag_needs_all_five_margins_and_the_2018_median(self):
+        med = Fraction(30, 100)
+        self.assertEqual(H.flag_margin([25 * M, None, 25 * M, 25 * M, 25 * M], [100 * M] * 5, med)[0], "не определено")
+        self.assertEqual(H.flag_margin([25 * M] * 5, [100 * M] * 4 + [0], med)[0], "не определено")
+        self.assertEqual(H.flag_margin([25 * M] * 5, [100 * M] * 5, None)[0], "не определено")
+        self.assertEqual(H.flag_margin([25 * M] * 4, [100 * M] * 4, med)[0], "не определено")
+
+    def test_margin_uses_the_median_of_five_years_not_the_mean(self):
+        med = Fraction(30, 100)
+        op = [1 * M, 1 * M, 30 * M, 30 * M, 30 * M]          # медиана 30 %, среднее 18,4 %
+        self.assertEqual(H.flag_margin(op, [100 * M] * 5, med)[0], "да")
+
+    def outc(self, **kw):
+        return H.outcome_for("T", hfacts(**kw), Fraction(10, 100))
+
+    def test_five_periods_in_the_window_give_the_three_flags(self):
+        o = self.outc()
+        self.assertEqual((o["periods"], o["profit"], o["no_op_loss"], o["margin_kept"]), (5, "да", "да", "да"))
+        self.assertEqual(o["ends"], [fy_end(y) for y in (2023, 2022, 2021, 2020, 2019)])
+
+    def test_a_loss_year_or_an_operating_loss_year_gives_no(self):
+        ni = {y: (-1 * M if y == 2021 else 10 * M) for y in range(2012, 2026)}
+        op = {y: (-1 * M if y == 2022 else 10 * M) for y in range(2012, 2026)}
+        o = self.outc(ni=ni, op=op)
+        self.assertEqual((o["profit"], o["no_op_loss"]), ("нет", "нет"))
+
+    def test_fewer_than_five_periods_make_all_three_flags_not_defined_few_history(self):
+        o = H.outcome_for("T", hfacts(first=2020), Fraction(10, 100))
+        self.assertEqual(o["periods"], 4)
+        for k in ("profit", "no_op_loss", "margin_kept"):
+            self.assertEqual(o[k], "не определено: мало истории")
+
+    def test_periods_outside_the_window_do_not_count(self):
+        self.assertEqual(self.outc()["periods"], 5)
+        self.assertEqual(H.outcome_for("T", hfacts(first=2012, last=2022), Fraction(1, 10))["periods"], 4)       # 2023 нет
+        self.assertEqual(H.outcome_ends(hfacts(first=2018, last=2018)), [])
+
+    def test_a_report_filed_on_E_or_later_is_not_used(self):
+        late = lambda y: (H.END if y == 2023 else "%d-02-20" % (y + 1))
+        o = H.outcome_for("T", hfacts(filed_fn=late), Fraction(1, 10))
+        self.assertEqual(o["periods"], 4)
+
+    def test_the_latest_version_of_a_value_filed_before_E_is_used(self):
+        facts = hfacts()
+        ni = facts["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+        base = next(x for x in ni if x["end"] == fy_end(2021))
+        ni.append(dict(base, val=-3 * M, accn="REVISED", filed="2023-05-01"))
+        self.assertEqual(H.outcome_for("T", facts, Fraction(1, 10))["profit"], "нет")
+
+    def test_no_facts_is_not_defined_with_the_reason(self):
+        self.assertEqual(H.outcome_for("T", None, None)["profit"], "не определено: нет данных")
+
+
+class TestPanel(unittest.TestCase):
+    def panel(self, facts=None, subs=None):
+        return H.panel_for("T", facts if facts is not None else hfacts(), subs if subs is not None else hsubs(), book(), "NASDAQ", [])[0]
+
+    def test_the_panel_uses_only_reports_filed_before_the_panel_date(self):
+        on = hfacts(filed_fn=lambda y: (H.PANEL_DATE if y == 2017 else "%d-02-20" % (y + 1)))
+        self.assertEqual(self.panel(on)["reports"], 5)       # 2012..2016 -- 5 отчётов; 2017 подан в день даты -- нет
+        self.assertEqual(self.panel()["reports"], 6)
+
+    def test_k3_median_is_exact_and_consistent_with_the_panel_min_and_max(self):
+        op = {y: v for y, v in zip(range(2012, 2026), [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18])}
+        op = {y: v * M for y, v in op.items()}
+        p = self.panel(hfacts(op=op, rev={y: 100 * M for y in range(2012, 2026)}))
+        self.assertEqual(p["margins_years"], 5)
+        self.assertEqual(p["margin_median"], Fraction(8, 100))          # отчёты до 2018: ФГ 2013-2017, маржи 6..10 %, медиана 8 %
+        self.assertEqual(p["panel"]["K3"]["years"], 5)
+
+    def test_panel_not_defined_with_fewer_than_three_years(self):
+        p = self.panel(hfacts(first=2017, last=2017), hsubs(years=[2017]))
+        self.assertIsNone(p["margin_median"])
+        self.assertIn("мало истории", p["panel"]["K1"]["why"])
+
+    def test_no_reports_means_no_panel_with_the_reason(self):
+        p = self.panel({"facts": {"us-gaap": {}}}, hsubs(years=[]))
+        self.assertIsNone(p["panel"])
+        self.assertIn("нет годовых отчётов", p["why"])
+
+
+class TestLists(unittest.TestCase):
+    def mkpanel(self, t, k1=0.2, reports=5):
+        P = {"K1": {"median": k1}, "K2": {"median": 0.3}, "K3": {"min": 0.1}, "K4": {"value": 0.9}, "K5": {"text": "чистого долга нет"}, "K6": {"g5": 0.0},
+             "warnings": []}
+        return {"ticker": t, "reports": reports, "panel": P, "why": None}
+
+    def mkout(self, periods=5, flags=("да", "да", "да")):
+        return {"periods": periods, "profit": flags[0], "no_op_loss": flags[1], "margin_kept": flags[2]}
+
+    def test_three_lists_per_indicator_and_the_companies_of_7_5_are_not_in_them(self):
+        pan = [self.mkpanel("A", 0.1), self.mkpanel("B", 0.2), self.mkpanel("C", 0.3), self.mkpanel("D", 0.4), self.mkpanel("E", 0.5, reports=2),
+               self.mkpanel("F", 0.6)]
+        out = {"A": self.mkout(), "B": self.mkout(flags=("да", "нет", "да")), "C": self.mkout(flags=("да", "не определено", "да")),
+               "D": self.mkout(periods=3), "E": self.mkout(), "F": self.mkout(flags=("не определено", "нет", "да"))}
+        L = H.build_lists(pan, out)
+        self.assertEqual(sorted(L["excluded_7_5"]), ["D", "E"])
+        k1 = L["indicators"]["K1"]
+        self.assertEqual([x["ticker"] for x in k1["all_yes"]], ["A"])
+        self.assertEqual(sorted(x["ticker"] for x in k1["any_no"]), ["B", "F"])         # «нет» сильнее «не определено»
+        self.assertEqual([x["ticker"] for x in k1["no_no_some_undefined"]], ["C"])
+        for ind in L["indicators"].values():
+            for lst in ("all_yes", "any_no", "no_no_some_undefined"):
+                self.assertFalse({"D", "E"} & {x["ticker"] for x in ind[lst]})
+
+    def test_a_company_whose_indicator_is_not_defined_is_listed_separately_with_the_reason(self):
+        p = self.mkpanel("A")
+        p["panel"]["K1"] = {"median": None, "why": "не определено: мало истории"}
+        L = H.build_lists([p], {"A": self.mkout()})
+        self.assertEqual(L["indicators"]["K1"]["indicator_undefined"], [{"ticker": "A", "why": "не определено: мало истории"}])
+        self.assertEqual(L["indicators"]["K1"]["all_yes"], [])
+        self.assertEqual(len(L["indicators"]["K2"]["all_yes"]), 1)
+
+    def test_no_averages_are_computed(self):
+        L = H.build_lists([self.mkpanel("A")], {"A": self.mkout()})
+        self.assertNotIn("mean", json.dumps(L))
+
+
+# ----------------------------------------------------------------------------- полный прогон на искусственных данных
+
+class FakeSource:
+    def __init__(self, fail=()):
+        self.fail, self.calls = set(fail), []
+
+    def fetch(self, kind, key):
+        self.calls.append((kind, key))
+        name = "%s_%s" % (kind, key)
+        if name in self.fail:
+            return H.Fetched(name, "fake://" + name, None, "HTTP 500")
+        if kind == "sec_facts":
+            raw = json.dumps(hfacts()).encode()
+        elif kind == "sec_subs":
+            raw = json.dumps(hsubs()).encode()
+        elif kind == "tiingo_prices":
+            adj = {H.D1: 10.0, H.D2: 10.0, H.END: 20.0} if key != "VOO" else {H.D1: 10.0, H.D2: 10.0, H.END: 15.0}
+            raw = json.dumps([{"date": d + "T00:00:00+00:00", "close": 1.0, "adjClose": adj.get(d, 20.0), "splitFactor": 1.0, "divCash": 0.0}
+                              for d in (H.PANEL_DATE, H.D1, H.D2, H.END)]).encode()
+        elif kind == "tiingo_meta":
+            raw = json.dumps({"exchangeCode": "NASDAQ"}).encode()
+        else:
+            raw = b"{}"
+        return H.Fetched(name, "fake://" + name, raw)
+
+
+class TestFullRun(unittest.TestCase):
+    def run_all(self, fail=()):
+        src = FakeSource(fail)
+        res, fetched = H.run_check(src, {c["ticker"]: c for c in COMPANIES})
+        return res, fetched, src
+
+    def test_every_date_table_has_all_34_rows_including_the_companies_without_data(self):
+        res, fetched, _ = self.run_all(fail=["sec_facts_1000", "tiingo_prices_ADBE"])
+        for D in (H.D1, H.D2):
+            self.assertEqual([r["ticker"] for r in res["dates"][D]["rows"]], list(H.TICKERS))
+        text = H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x", "fetch_count": len(fetched)})
+        for D in (H.D1, H.D2):
+            part = text.split("## Дата %s" % D)[1].split("### Сводка")[0]
+            self.assertEqual(sum(1 for line in part.splitlines() if re.match(r"\| [A-Z]+ \|", line)), 34)
+        adbe = res["dates"][H.D1]["rows"][0]
+        self.assertEqual(adbe["group"], "NO_DATA")
+        self.assertTrue(any("сбой источника" in x["reason"] for x in adbe["reasons"]))
+        self.assertTrue(any("sec_facts_1000" in d for d in res["deviations"]))
+        self.assertIn("## Отклонения", text)
+
+    def test_the_report_starts_with_the_operator_block_then_the_conclusion_then_tables_then_commands(self):
+        res, fetched, _ = self.run_all()
+        text = H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"})
+        self.assertTrue(text.startswith("## ДЛЯ ОПЕРАТОРА"))
+        order = [text.index(s) for s in ("## Вывод", "### Таблица всех", "## Команды", "## Отклонения")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn(res["overall"][:1].upper() + res["overall"][1:], text)
+        self.assertIn("не является подтверждением доходности", text)
+        self.assertIn("Предположения о порогах (п. 7.4) — получено после просмотра данных", text)
+
+    def test_conclusion_and_states_follow_the_rows_all_buy_in_the_synthetic_market(self):
+        res, _, _ = self.run_all()
+        for D in (H.D1, H.D2):
+            self.assertEqual(res["dates"][D]["state"]["n"], 34)           # цена 1,00 ниже цены покупки: все получают «покупать»/«ждать»
+        self.assertIn(res["overall"], (H.OV_OK, H.OV_FAIL, H.OV_INCOMPLETE))
+
+    def test_every_attempt_is_listed_including_the_failed_ones(self):
+        res, _, _ = self.run_all()
+        self.assertEqual(len(res["attempts"]), 34 * 3)                  # 2 даты + панель
+        with mock.patch.object(H.VAL, "compute", side_effect=RuntimeError("x")):
+            res2, _, _ = self.run_all()
+        self.assertEqual(sum(1 for a in res2["attempts"] if not a["ok"]), 34 * 3)
+        self.assertEqual(len(res2["deviations"]), 34 * 3)
+
+    def test_raw_answers_are_stored_with_checksums_and_run_info_lists_every_fetch(self):
+        res, fetched, src = self.run_all(fail=["tiingo_meta_MA"])
+        with tempfile.TemporaryDirectory() as d:
+            H.write_run(d, res, fetched, {"commit": "c"})
+            info = json.load(open(os.path.join(d, "run_info.json"), encoding="utf-8"))
+            self.assertEqual(len(info["fetched"]), len(src.calls))
+            ok = [f for f in info["fetched"] if f["sha256"]]
+            self.assertTrue(ok)
+            for f in ok:
+                raw = open(os.path.join(d, "raw", f["name"] + ".json"), "rb").read()
+                self.assertEqual(H._sha(raw), f["sha256"])
+            self.assertTrue(any(f["error"] for f in info["fetched"]))
+            self.assertTrue(os.path.isfile(os.path.join(d, "inputs", "ADBE_%s.json" % H.D1)))
+            self.assertTrue(os.path.isfile(os.path.join(d, "REPORT.md")))
+            self.assertTrue(json.load(open(os.path.join(d, "result.json"), encoding="utf-8"))["dates"])
+
+    def test_live_source_refuses_without_the_sec_user_agent_and_never_logs_the_token(self):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.LiveSource(sec_ua="", token="t")
+        self.assertEqual(cm.exception.code, "NO_SEC_USER_AGENT")
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.LiveSource(sec_ua="x y@z.org", token="")
+        self.assertEqual(cm.exception.code, "NO_TIINGO_TOKEN")
+        s = H.LiveSource(sec_ua="x y@z.org", token="SECRETTOKEN", pause=0)
+        with mock.patch("urllib.request.urlopen", side_effect=OSError("boom SECRETTOKEN")), mock.patch("time.sleep"):
+            f = s.fetch("tiingo_prices", "ZZZ")
+        self.assertNotIn("SECRETTOKEN", f.url + (f.error or ""))
+        self.assertIsNone(f.data)
+
+
+class TestSubmissionMerge(unittest.TestCase):
+    def test_older_pages_are_merged_into_the_recent_list(self):
+        main = hsubs(years=[2024])
+        page = {"form": ["10-K"], "filingDate": ["2015-02-20"], "accessionNumber": ["OLD"], "reportDate": ["2014-12-31"]}
+        m = H.merge_submission_pages(main, [page, None])
+        self.assertIn("OLD", m["filings"]["recent"]["accessionNumber"])
+        self.assertEqual(len(m["filings"]["recent"]["form"]), 2)
+        self.assertEqual(len(main["filings"]["recent"]["form"]), 1)       # исходный ответ не меняется
+
+
+if __name__ == "__main__":
+    unittest.main()
