@@ -382,8 +382,10 @@ def k5_debt(debt, cash, fcf3):
         avg = sum(fcf3[:3]) / 3
         if avg > 0:
             y = (debt - cash) / avg
-            return {"text": "чистый долг покрывается потоком за %s" % _years_ru(y), "years": y, "warn": y > 5}
-    return {"text": "поток не покрывает долг: свободный денежный поток не положителен", "warn": True, "years": None}
+            return {"text": "чистый долг покрывается потоком за %s" % _years_ru(y), "years": y, "warn": y > 5,
+                    "warn_text": "чистый долг покрывается потоком за %s — дольше 5 лет" % _years_ru(y)}
+    return {"text": "поток не покрывает долг: свободный денежный поток не положителен", "warn": True, "years": None,
+            "warn_text": "свободный денежный поток не положителен — долг им не покрывается"}
 
 
 def k6_dilution(shares):
@@ -404,7 +406,7 @@ def quality_panel(op, rev, cogs, assets, cur_liab, ni3, fcf3, debt, cash, shares
     if P["K6"]["warn"]:
         w.append("рост числа акций за 5 лет положителен")
     if P["K5"]["warn"]:
-        w.append("предупреждение о долге: " + P["K5"]["text"])
+        w.append(P["K5"]["warn_text"])
     P["warnings"] = w
     P["verdict_word"] = None          # п. 3.6/7.5: оценка качества словом не выставляется
     return P
@@ -468,7 +470,7 @@ def place_line(ranking, ticker, fy):
     return ("место %d из %d в списке по сочетанию отдачи на капитал и цены (доходность прибыли %s %%, отдача на капитал %s %%); "
             "не вошло в упорядочивание: %d; прибыль — за год %s, цена — на день расчёта"
             % (me["place"], ranking["M"], ("%.1f" % (me["earn_yield"] * 100)).replace(".", ","), ("%.1f" % (me["k1"] * 100)).replace(".", ","),
-               len(ranking["excluded"]), fy))
+               len(ranking["excluded"]), fy if fy else "не определён"))
 
 
 # ----------------------------------------------------------------------------- раздел 4: движок Б
