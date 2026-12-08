@@ -29,6 +29,7 @@ PRICE_GAP_DAYS = 7                     # цена конца ФГ для ист�
 YEARS_BACK = 6                         # T, T−1 … T−5: пять лет роста требуют шесть точек (п. 0.10)
 ANNUAL_FORM = "10-K"                   # п. 0.9: только годовые 10-K; поправки 10-K/A не берутся
 DURATION_DAYS = (350, 380)
+BRIDGE_MIN_OVERLAP = 2                 # шов двух показателей одного входа: не меньше стольких общих лет с РАВНЫМИ значениями
 US_EXCHANGES = ("NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "NYSE AMERICAN", "AMEX", "BATS", "CBOE")
 SOURCE_SEC = "SEC EDGAR, годовой отчёт 10-K (companyfacts)"
 
@@ -211,14 +212,38 @@ def series(facts, name, ends, as_of, spec=None):
     best = max(ok, key=lambda c: (len(c[3]), -cands.index(c)))
     _, tag, rows, _ = best
     out = []
-    for e in ends:
+    for i, e in enumerate(ends):
         if e is None:
             out.append(refusal("ABSENT", "годового отчёта за этот год нет"))
         elif e in rows:
             out.append(_fact(rows[e], name, (spec.get("note_tags") or {}).get(tag)))
         else:
-            out.append(_missing(name, e))
+            bridged = _bridge(name, ends, i, best, cands)
+            out.append(bridged if bridged else _missing(name, e))
     return out
+
+
+def _bridge(name, ends, i, best, cands):
+    """Год ends[i] пуст у выбранного показателя, но есть у другого показателя ТОГО ЖЕ входа из перечня (п. 0.3). Берётся только при
+    доказанном шве (урок MA: непроверенный шов даёт ложный темп): оба показателя дают РАВНЫЕ значения во всех общих годах окна, таких
+    годов не меньше BRIDGE_MIN_OVERLAP, и пустой год стоит рядом с общим годом. Иначе -- None (пропуск остаётся пропуском).
+    Причина появления: компания переименовала показатель между годовыми отчётами, и каждый показатель покрывает свои годы (GOOG, выручка)."""
+    _, tag, rows, have = best
+    e = ends[i]
+    near = [ends[j] for j in (i - 1, i + 1) if 0 <= j < len(ends) and ends[j]]
+    for tax2, tag2, rows2, have2 in cands:
+        if tag2 == tag or e not in rows2:
+            continue
+        common = [x for x in ends if x and x in rows and x in rows2]
+        if len(common) < BRIDGE_MIN_OVERLAP or any(rows[x]["val"] != rows2[x]["val"] for x in common):
+            continue
+        if not any(x in common for x in near):
+            continue
+        note = "шов показателей %s и %s: значения равны во всех %d общих годах (%s), год взят из второго показателя" % (
+            tag, tag2, len(common), ", ".join(common))
+        spec = INPUT_TABLE[name]
+        return _fact(rows2[e], name, "; ".join(x for x in ((spec.get("note_tags") or {}).get(tag2), note) if x))
+    return None
 
 
 def instant_group(facts, groups, end, as_of):

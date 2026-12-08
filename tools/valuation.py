@@ -547,7 +547,17 @@ def _place_line(R):
     return V.NO_RANK_LINE
 
 
-def _cash_check_lines(I, rows, verdict):
+CASH_VERDICT_RU = {None: "проверка пройдена", "CASH_NOT_CONFIRMED": "проверка не пройдена", "FCF_UNDEFINED": "проверка не определена"}
+
+
+def cash_verdict_ru(rows):
+    """Слово-вывод денежной проверки -- ТОЛЬКО из результата самой проверки п. 2.3 (V.cash_check), а не из ветки печати."""
+    ref, _ = V.cash_check([r["net_income"] for r in rows], [r["ocf"] for r in rows], [r["capex"] for r in rows])
+    return CASH_VERDICT_RU[(ref or {}).get("refused")]
+
+
+def _cash_check_lines(I, rows):
+    verdict = cash_verdict_ru(rows)
     L = ["  Денежная проверка по годам:"]
     for i, r in enumerate(rows):
         L.append("    %s: прибыль %s, деньги от основной деятельности %s, вложения %s, свободный поток %s" % (
@@ -575,7 +585,7 @@ def _text_a(R):
     L.append("  Прибыль на акцию за последний год: %s; средняя за три года: %s" % (fm(s["E1"]), fm(s["E3"])))
     L.append("  База расчёта: %s%s" % (fm(s["E0"]), ("; взята меньшая из этих двух величин, потому что: " + "; ".join(s["base_why"])) if s["base_why"]
                                        else "; взята прибыль на акцию за последний год"))
-    L += _cash_check_lines(I, s["cash_check"], "проверка пройдена")
+    L += _cash_check_lines(I, s["cash_check"])
     gg = s["growth"]
     L.append("  Темпы роста в год: прибыль на акцию за 5 лет %s, за 3 года %s; выручка на акцию за 5 лет %s, за 3 года %s" % (
         pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
@@ -678,7 +688,7 @@ def _not_computed_values(R):
     if s.get("E"):
         L.append("Прибыль на акцию по годам: " + _by_year(I, s["E"], fm))
     if s.get("cash_check"):
-        L += _cash_check_lines(I, s["cash_check"], "проверка не пройдена")
+        L += _cash_check_lines(I, s["cash_check"])
     if s.get("growth"):
         gg = s["growth"]
         L.append("Темпы роста в год (за 5 лет / за 3 года): прибыль на акцию %s / %s, выручка на акцию %s / %s" % (pct(gg["eps_g5"]), pct(gg["eps_g3"]), pct(gg["rev_g5"]), pct(gg["rev_g3"])))
