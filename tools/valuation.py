@@ -160,7 +160,8 @@ def _rank_record(I, c, panel):
     p, s0 = val(I.get("price")), at(c["s_adj"], 0)
     return {"ticker": I["ticker"], "calc_date": I["as_of"], "fy_end": at(I.get("ends"), 0), "op_income": at(c["operating_income"], 0),
             "market_cap": (p * s0 if num(p) and num(s0) else None), "debt": val(I.get("debt")), "cash": val(I.get("cash")),
-            "k1": (k1 or {}).get("value")}
+            "k1": (k1 or {}).get("value"), "debt_basis": (I.get("debt") or {}).get("basis") if not is_ref(I.get("debt")) else None,
+            "debt_basis_note": (I.get("debt") or {}).get("basis_note") if not is_ref(I.get("debt")) else None}
 
 
 def _blank(I):
@@ -458,26 +459,39 @@ def _age_lines(ref):
     return out
 
 
+def _undef_why(why):
+    """«не определено: мало истории» -> «мало истории» (приставку «не определено» печатает сам вызывающий)."""
+    w = why or "причина не названа"
+    return w[len("не определено: "):] if w.startswith("не определено: ") else w
+
+
+def _or_undefined(value_text, value, why):
+    """Число, либо «не определено (причина)» -- без повтора слов."""
+    return value_text if value is not None else "не определено (%s)" % _undef_why(why)
+
+
 def _panel_lines(P, I):
     if not P:
         return ["Панель качества: не определена (входы не прочитаны)"]
     L = ["Панель качества (справка, на ответ не влияет; оценки одним словом нет):"]
     k1 = P["K1"]
-    L.append("  К1 отдача на капитал по годам: %s; медиана %s%s" % (
-        _by_year(I, k1["rows"], lambda r: pct(r.get("value")) if r.get("value") is not None else "не определено (%s)" % r.get("why")),
-        pct(k1.get("median")), "" if k1.get("median") is not None else " — " + k1.get("why", "")))
+    L.append("  К1 отдача на капитал по годам: %s; медиана %s" % (
+        _by_year(I, k1["rows"], lambda r: pct(r.get("value")) if r.get("value") is not None else "не определено (%s)" % _undef_why(r.get("why"))),
+        _or_undefined(pct(k1.get("median")), k1.get("median"), k1.get("why"))))
     k2 = P["K2"]
-    L.append("  К2 валовая прибыль к активам: последний год %s; медиана %s%s" % (
-        pct((k2.get("last") or {}).get("value")), pct(k2.get("median")), "" if k2.get("median") is not None else " — " + k2.get("why", "")))
+    L.append("  К2 валовая прибыль к активам: последний год %s; медиана %s" % (
+        pct((k2.get("last") or {}).get("value")), _or_undefined(pct(k2.get("median")), k2.get("median"), k2.get("why"))))
     k3 = P["K3"]
-    L.append("  К3 операционная маржа: наименьшая %s, наибольшая %s, лет с операционным убытком %s%s" % (
-        pct(k3.get("min")), pct(k3.get("max")), k3.get("loss_years") if k3.get("loss_years") is not None else "не определено",
-        "" if k3.get("min") is not None else " — " + k3.get("why", "")))
+    if k3.get("min") is not None:
+        L.append("  К3 операционная маржа: наименьшая %s, наибольшая %s, лет с операционным убытком %s" % (pct(k3["min"]), pct(k3["max"]), k3["loss_years"]))
+    else:
+        L.append("  К3 операционная маржа: не определено (%s)" % _undef_why(k3.get("why")))
     k4 = P["K4"]
-    L.append("  К4 доля прибыли, пришедшая деньгами (3 года): %s%s" % (fm(k4.get("value"), "%.2f"), "" if k4.get("value") is not None else " — " + k4.get("why", "")))
-    L.append("  К5 долг: " + P["K5"]["text"])
+    L.append("  К4 доля прибыли, пришедшая деньгами (3 года): %s" % _or_undefined(fm(k4.get("value"), "%.2f"), k4.get("value"), k4.get("why")))
+    L.append("  К5 долг: " + re.sub(r"^не определено: (.*)$", r"не определено (\1)", P["K5"]["text"]))
     k6 = P["K6"]
-    L.append("  К6 размывание доли: за последний год %s; за 5 лет %s в год" % (pct(k6.get("last_year")), pct(k6.get("g5"))))
+    L.append("  К6 размывание доли: за последний год %s; за 5 лет %s" % (
+        pct(k6.get("last_year")), (pct(k6["g5"]) + " в год") if k6.get("g5") is not None else "не определено"))
     for w in P.get("warnings") or []:
         L.append("  Предупреждение: " + w)
     return L
@@ -492,15 +506,34 @@ def _pe_lines(pe):
     return L
 
 
+def _human_reason(reason, prefix):
+    return reason[len(prefix):] if reason.startswith(prefix) else reason
+
+
+CASH_MISSING_RU = {"краткосрочных вложений": "в отчёте найдены денежные средства, но не найдена строка краткосрочных вложений",
+                   "денежных средств": "в отчёте найдены краткосрочные вложения, но не найдена строка денежных средств"}
+
+
+def _cash_why(cc):
+    """Причина отказа по Деньгам словами для человека: без названий показателей (они остаются в JSON)."""
+    if cc.get("refused") == "CASH_UNREAD":
+        return CASH_MISSING_RU.get(cc.get("missing"), "в отчёте не найдены ни общая строка, ни строки денежных средств и краткосрочных вложений")
+    return cc["reason"]
+
+
 def _debt_cash_line(R):
     """Долг, Деньги и их разность -- одной строкой."""
     ref = R["reference"]
     dd, cc = ref.get("debt") or {}, ref.get("cash") or {}
     if is_ref(dd):
-        parts = ["Долг: не определён (%s)" % dd["reason"]]
+        parts = ["Долг: не определён — %s" % _human_reason(dd["reason"], "долг не определён: ")]
+        if dd.get("current_part_found"):
+            parts.append("найденная текущая часть долга (справка): %s" % usd_big(dd["current_part_found"]["value"]))
     else:
         parts = ["Долг: %s%s" % (usd_big(dd.get("value")), (" (" + dd["note"] + ")") if dd.get("liabilities_instead") else "")]
-    parts.append("Деньги: %s" % (usd_big(cc.get("value")) if not is_ref(cc) else "не определены (%s)" % cc["reason"]))
+        if dd.get("current_part_found"):
+            parts.append("найденная текущая часть долга (справка): %s" % usd_big(dd["current_part_found"]["value"]))
+    parts.append("Деньги: %s" % (usd_big(cc.get("value")) if not is_ref(cc) else "не определены — %s" % _cash_why(cc)))
     if ref.get("debt_minus_cash") is not None:
         parts.append("Долг минус Деньги: %s" % usd_big(ref["debt_minus_cash"]))
     return "; ".join(parts)
@@ -615,12 +648,14 @@ def render_text(R):
     L = ["ОЦЕНКА %s — расчёт на %s. Правила: редакция 4 (опытная); ответ — результат расчёта при записанных допущениях, решение о покупке — за вами" % (
         R["ticker"], ru_date(R["as_of"])), "Движок: %s" % eng]
     if R["status"] != "OK":
-        L.append("ОТВЕТ: Не рассчитано. Причина: %s" % (R["refusal"] or {}).get("reason", "не названа"))
+        L.append("ОТВЕТ: Не рассчитано. Причина: %s" % _human_reason((R["refusal"] or {}).get("reason", "не названа"), "не рассчитано: "))
         L += _not_computed_values(R)
     else:
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
     L.append("")
     L.append(_debt_cash_line(R))
+    if not is_ref(ref.get("debt") or {}) and (ref.get("debt") or {}).get("basis_note"):
+        L.append(ref["debt"]["basis_note"][0].upper() + ref["debt"]["basis_note"][1:])
     L += _age_lines(ref)
     L += _panel_lines(ref.get("panel"), I)
     L += _pe_lines(ref.get("pe_history"))

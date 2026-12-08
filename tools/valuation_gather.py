@@ -75,18 +75,23 @@ CASH_PARTS = {"cash": [("us-gaap", "CashAndCashEquivalentsAtCarryingValue")],
 #   LongTermDebtCurrent, ShortTermBorrowings и CommercialPaper не берутся, чтобы не считать дважды).
 DEBT_LT_TOTAL = [("us-gaap", "LongTermDebt")]
 DEBT_LT_NONCURRENT = [("us-gaap", "LongTermDebtNoncurrent"), ("us-gaap", "ConvertibleNotesPayableNoncurrent"),
-                      ("us-gaap", "ConvertibleDebtNoncurrent"), ("us-gaap", "NotesPayableNoncurrent")]
+                      ("us-gaap", "ConvertibleDebtNoncurrent"), ("us-gaap", "NotesPayableNoncurrent"),
+                      ("us-gaap", "LongTermNotesPayable"), ("us-gaap", "LongTermNotesAndLoans")]   # векселя и займы без текущей части (ORCL)
+# Итог «долгосрочный с текущей частью и краткосрочный» одной строкой: берётся ТОЛЬКО когда долгосрочной части (ни общей, ни без
+# текущей) найти не удалось; тогда он берётся один, без прибавления текущих строк (они в него уже входят). Иначе один лишь текущий
+# долг был бы принят за весь долг (AVGO: 3,15 млрд вместо 67,12 млрд; ORCL: 7,2 млрд вместо 129,5 млрд).
+DEBT_ALL_COMBINED = [("us-gaap", "DebtLongtermAndShorttermCombinedAmount")]
 DEBT_CURRENT_ALL = [("us-gaap", "DebtCurrent")]
 DEBT_CURRENT_LT_PART = [("us-gaap", "LongTermDebtCurrent")]
 DEBT_SHORT_EXTRA = [("us-gaap", "ShortTermBorrowings"), ("us-gaap", "CommercialPaper")]
 
-TABLE_VERSION = "2026-12-08/1"
+TABLE_VERSION = "2026-12-08/2"
 
 
 def table_text():
     """Перечень допустимых показателей одним текстом (для sha256 в машинном выходе)."""
     return json.dumps({"inputs": INPUT_TABLE, "cash_total": CASH_TOTAL_TAGS, "cash_parts": CASH_PARTS, "debt": [
-        DEBT_LT_TOTAL, DEBT_LT_NONCURRENT, DEBT_CURRENT_ALL, DEBT_CURRENT_LT_PART, DEBT_SHORT_EXTRA]}, sort_keys=True, ensure_ascii=False)
+        DEBT_LT_TOTAL, DEBT_LT_NONCURRENT, DEBT_CURRENT_ALL, DEBT_CURRENT_LT_PART, DEBT_SHORT_EXTRA, DEBT_ALL_COMBINED]}, sort_keys=True, ensure_ascii=False)
 
 
 def table_info():
@@ -250,11 +255,30 @@ def cash_fact(facts, end, as_of):
     return r
 
 
+DEBT_COMBINED_BASIS = "combined_total_before_discount_and_issue_costs"
+DEBT_COMBINED_NOTE = "долг взят по общей строке до вычета дисконта и расходов на выпуск: может быть немного выше балансового"
+DEBT_CURRENT_ONLY_NOTE = "найдена только текущая часть долга: взяты все обязательства, с запасом"
+
+
+def _debt_record(comps, end):
+    rec = {"value": sum(x["val"] for x in comps), "source": SOURCE_SEC, "accn": sorted({x["accn"] for x in comps}),
+           "filed": max(x["filed"] for x in comps), "tag": " + ".join(x["tag"] for x in comps), "unit": "USD",
+           "period": "ФГ, закончившийся %s" % end, "end": end, "input": "debt",
+           "components": [{"tag": x["tag"], "value": x["val"], "accn": x["accn"]} for x in comps],
+           "note": "процентный долг без операционной аренды: сумма найденных строк"}
+    if any(x["tag"].split(":")[-1] == DEBT_ALL_COMBINED[0][1] for x in comps):
+        rec["basis"] = DEBT_COMBINED_BASIS
+        rec["basis_note"] = DEBT_COMBINED_NOTE
+    return rec
+
+
 def debt_fact(facts, end, as_of):
-    """Долг (п. 0.11): сумма найденных строк процентного долга; ни одной -- все обязательства с пометкой; не прочитаны и они -- отказ."""
+    """Долг (п. 0.11): сумма найденных строк процентного долга; ни одной -- все обязательства с пометкой; не прочитаны и они -- отказ.
+    Найдена ТОЛЬКО текущая часть (долгосрочной нет): это не весь долг -- берутся все обязательства, текущая часть остаётся справкой."""
     if end is None:
         return refusal("ABSENT", "годового отчёта за этот год нет")
     comps = []
+    have_long = False
 
     def add(group):
         r = instant_group(facts, group, end, as_of)
@@ -263,24 +287,34 @@ def debt_fact(facts, end, as_of):
         return r
     lt = add(DEBT_LT_TOTAL)
     if not lt:
-        add(DEBT_LT_NONCURRENT)
+        have_long = bool(add(DEBT_LT_NONCURRENT))
+    else:
+        have_long = True
+    if not comps:                       # долгосрочной части нет ни одной строкой: итог «весь долг» -- один, без прибавлений
+        add(DEBT_ALL_COMBINED)
+        if comps:
+            return _debt_record(comps, end)
     cur_all = add(DEBT_CURRENT_ALL) if not lt else None
     if not lt and not cur_all:
         add(DEBT_CURRENT_LT_PART)
     if not cur_all:
         for tax, tag in DEBT_SHORT_EXTRA:
             add([(tax, tag)])
-    if comps:
-        return {"value": sum(x["val"] for x in comps), "source": SOURCE_SEC, "accn": sorted({x["accn"] for x in comps}),
-                "filed": max(x["filed"] for x in comps), "tag": " + ".join(x["tag"] for x in comps), "unit": "USD",
-                "period": "ФГ, закончившийся %s" % end, "end": end, "input": "debt",
-                "components": [{"tag": x["tag"], "value": x["val"], "accn": x["accn"]} for x in comps],
-                "note": "процентный долг без операционной аренды: сумма найденных строк"}
+    if comps and have_long:
+        return _debt_record(comps, end)
+    cur = _debt_record(comps, end) if comps else None
     li = instant_group(facts, [("us-gaap", "Liabilities")], end, as_of)
     if li:
-        return dict(_fact(li, "debt"), components=[{"tag": li["tag"], "value": li["val"], "accn": li["accn"]}],
-                    note="строк долга нет: взяты все обязательства, с запасом", liabilities_instead=True)
-    return refusal("DEBT_UNDEFINED", "долг не определён: ни строк долга, ни всех обязательств в отчётности нет")
+        rec = dict(_fact(li, "debt"), components=[{"tag": li["tag"], "value": li["val"], "accn": li["accn"]}], liabilities_instead=True,
+                   note=DEBT_CURRENT_ONLY_NOTE if cur else "строк долга нет: взяты все обязательства, с запасом")
+        if cur:
+            rec["current_part_found"] = {k: cur[k] for k in ("value", "tag", "accn", "filed", "components")}
+        return rec
+    r = refusal("DEBT_UNDEFINED", "долг не определён: ни строк долга, ни всех обязательств в отчётности нет" if not cur else
+                "долг не определён: найдена только текущая часть долга, а всех обязательств в отчётности нет")
+    if cur:
+        r["current_part_found"] = {k: cur[k] for k in ("value", "tag", "accn", "filed", "components")}
+    return r
 
 
 def reporting_currency(facts, as_of):
