@@ -382,10 +382,14 @@ def k4_cash_share(fcf3, ni3):
 
 def k5_debt(debt, cash, fcf3):
     """К5: долг. Предупреждение -- больше 5 лет или «поток не покрывает долг»."""
-    if not num(debt) or not num(cash):
+    if not num(debt):
         return {"text": "долг не определён", "warn": False, "years": None, "undefined": True}
+    if not num(cash):
+        return {"text": "не определено: Деньги не прочитаны", "warn": False, "years": None, "cash_unread": True}
     if debt <= cash:
         return {"text": "чистого долга нет", "warn": False, "years": None}
+    if len(fcf3) < 3 or not all(num(x) for x in fcf3[:3]):
+        return {"text": "не определено: свободный денежный поток за 3 года не прочитан", "warn": False, "years": None, "flow_unread": True}
     if len(fcf3) >= 3 and all(num(x) for x in fcf3[:3]):
         avg = sum(fcf3[:3]) / 3
         if avg > 0:
@@ -650,6 +654,7 @@ def engine_b(price, s0, rev3, cogs_t, ocf3, capex3, cash, debt, shares):
         if sub == "WITH_REVENUE":
             out["n"], out["x"] = required_growth(out["r10"], r0)
             g3 = growth_k(rev3[0], rev3[3], 3) if len(rev3) > 3 else None
+            out["g3"] = g3
             if not risk:
                 out["cmp"] = compare_growth(r0, rev3[1] if len(rev3) > 1 else None, g3, out["x"])
     out["answer"] = answer_b(risk, mg, out["cmp"])
