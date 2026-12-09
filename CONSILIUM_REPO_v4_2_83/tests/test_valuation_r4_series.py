@@ -110,7 +110,7 @@ class TestCashVerdictUnknownStateAndAllSurfaces(unittest.TestCase):
         # движок Б денежную проверку (п. 2.3) не печатает: слова-вывода «проверка пройдена/не пройдена/не определена» в его блоке быть не должно
         R = T.A(facts=T.loss_facts())
         self.assertEqual(R.get("engine"), "B")
-        for t in (VAL.render_text(R), VAL.render_outputs(R)[1]):
+        for t in (VAL.render_text(R), VAL.render_outputs(R, root=T.NO_TREE)[1]):
             self.assertNotIn("Денежная проверка по годам", t)
             for w in ("проверка пройдена", "проверка не пройдена", "проверка не определена", "состояние не определено"):
                 self.assertNotIn(w, t)
@@ -130,7 +130,7 @@ class TestCashVerdictUnknownStateAndAllSurfaces(unittest.TestCase):
             self.assertTrue(cc, state)
             word = VAL.cash_verdict_ru(cc)
             seen.add(word)
-            texts = {"render_text": VAL.render_text(R), "outputs_txt": VAL.render_outputs(R)[1],
+            texts = {"render_text": VAL.render_text(R), "outputs_txt": VAL.render_outputs(R, root=T.NO_TREE)[1],
                      "lines": "\n".join(VAL._cash_check_lines(R["inputs"], cc))}
             others = {"проверка пройдена", "проверка не пройдена", "проверка не определена"} - {word}
             for branch, t in texts.items():
@@ -253,7 +253,7 @@ class TestSeamBetweenTwoTagsOfOneInput(unittest.TestCase):
         self.assertNotEqual(stopped["status"], "OK")
         self.assertIn(want, VAL.render_text(stopped))
         for R in (computed, stopped):
-            self.assertIn(want, VAL.render_outputs(R)[1])
+            self.assertIn(want, VAL.render_outputs(R, root=T.NO_TREE)[1])
         self.assertNotIn("другим названием", VAL.render_text(T.A()))
 
     def test_visibility_line_printed_by_engine_b(self):

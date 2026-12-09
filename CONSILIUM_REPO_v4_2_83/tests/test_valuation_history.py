@@ -26,6 +26,7 @@ import valuation_gather as G    # noqa: E402
 import valuation_history as H    # noqa: E402
 import valuation_v4 as V    # noqa: E402
 NO_TREE = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # дерево без файла дополнения 1: передаётся явным параметром root, глобалей нет
+NO_AD = G.addendum_info(root=NO_TREE)
 
 M = 1_000_000
 PREREG = open(os.path.join(REPO, H.PREREG_FILE), encoding="utf-8").read()
@@ -396,10 +397,10 @@ class TestPastDateRule(unittest.TestCase):
     def test_a_report_filed_on_day_D_is_not_used_but_the_day_before_is(self):
         D = H.D1
         on_d = hfacts(filed_fn=lambda y: D if y == 2020 else "%d-02-20" % (y + 1))
-        r = G.build_inputs("T", D, H.filter_facts(on_d, D), None, {}, "NASDAQ")
+        r = G.build_inputs("T", D, H.filter_facts(on_d, D), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertEqual(r["ends"][0], fy_end(2019))                       # 2020 подан в день D -- не используется
         before = hfacts(filed_fn=lambda y: "2021-12-30" if y == 2020 else "%d-02-20" % (y + 1))
-        r = G.build_inputs("T", D, H.filter_facts(before, D), None, {}, "NASDAQ")
+        r = G.build_inputs("T", D, H.filter_facts(before, D), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertEqual(r["ends"][0], fy_end(2020))                       # на день раньше -- используется
 
     def test_a_later_restatement_is_not_used_the_value_from_the_earlier_document_stays(self):
@@ -408,10 +409,10 @@ class TestPastDateRule(unittest.TestCase):
         base = next(x for x in ni if x["end"] == fy_end(2020))
         ni.append(dict(base, val=999 * M, accn="0000000009-22-RESTATE", filed="2022-03-01"))       # пересчёт ПОСЛЕ D1
         ni.append(dict(base, val=7 * M, accn="0000000009-21-REVISED", filed="2021-06-01"))         # пересчёт ДО D1 -- берётся он
-        I = G.build_inputs("T", H.D1, H.filter_facts(facts, H.D1), None, {}, "NASDAQ")
+        I = G.build_inputs("T", H.D1, H.filter_facts(facts, H.D1), None, {}, "NASDAQ", addendum=NO_AD)
         x = I["series"]["net_income"][0]
         self.assertEqual((x["value"], x["accn"]), (7 * M, "0000000009-21-REVISED"))
-        I2 = G.build_inputs("T", H.D1, H.filter_facts(facts, "2021-06-01"), None, {}, "NASDAQ")
+        I2 = G.build_inputs("T", H.D1, H.filter_facts(facts, "2021-06-01"), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertNotEqual(I2["series"]["net_income"][0]["accn"], "0000000009-21-REVISED")      # поданный В день D -- не берётся
 
     def test_the_filter_is_strictly_before_D_for_submissions_too(self):
@@ -425,7 +426,7 @@ class TestPastDateRule(unittest.TestCase):
 
     def test_a_split_after_D_is_not_applied_and_a_split_on_D_is(self):
         b = book(splits={"2022-06-01": 4.0, "2021-12-31": 2.0})
-        r = G.build_inputs("T", H.D1, None, None, H.book_rows(b, H.D1), "NASDAQ")
+        r = G.build_inputs("T", H.D1, None, None, H.book_rows(b, H.D1), "NASDAQ", addendum=NO_AD)
         self.assertEqual([s["date"] for s in r["splits"]], ["2021-12-31"])
         rows = H.book_rows(b, H.D1)
         self.assertNotIn("2022-06-01", rows)
@@ -451,7 +452,7 @@ class TestPastDateRule(unittest.TestCase):
     def test_facts_from_the_working_calculation_equal_the_tool_row(self):
         facts, subs = hfacts(), hsubs()
         r = row_at(20.0, facts=facts, subs=subs)
-        I = G.build_inputs("TST", H.D1, H.filter_facts(facts, H.D1), H.filter_submissions(subs, H.D1), H.book_rows(book({H.D1: 20.0}), H.D1), "NASDAQ")
+        I = G.build_inputs("TST", H.D1, H.filter_facts(facts, H.D1), H.filter_submissions(subs, H.D1), H.book_rows(book({H.D1: 20.0}), H.D1), "NASDAQ", addendum=NO_AD)
         R = VAL.compute(I)
         self.assertEqual((r["value"], r["buy_price"], r["group"]), (R["steps"]["V"], R["steps"]["buy_price"], R["answer"]))
         self.assertEqual(r["engine"], R["engine"])
@@ -466,7 +467,7 @@ class TestPastDateRule(unittest.TestCase):
         self.assertTrue(I["cash"]["components"])
 
     def test_a_year_filed_before_D_but_the_last_of_the_list_ends_after_D_is_ignored(self):
-        I = G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), None, {}, "NASDAQ")
+        I = G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertNotIn(fy_end(2021), I["ends"])
 
 
@@ -545,7 +546,7 @@ class TestGroups(unittest.TestCase):
 class TestStrictInRows(unittest.TestCase):
     def test_strict_value_is_the_working_ruler_and_the_answer_follows_the_rule(self):
         r = row_at(1.0)
-        c = VAL._context(G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), H.filter_submissions(hsubs(), H.D1), {}, "NASDAQ"))
+        c = VAL._context(G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), H.filter_submissions(hsubs(), H.D1), {}, "NASDAQ", addendum=NO_AD))
         sr, _ = V.strict_ruler(c["eps"][:5], c["fcf_ps"][:5])
         self.assertEqual(r["strict_value"], sr)
         self.assertEqual(r["strict_buy_price"], V.valuation(sr, sr)[1])
