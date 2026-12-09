@@ -611,6 +611,15 @@ def strict_block(I, price):
     return out
 
 
+EXCHANGE_NOT_REQUESTED = "не рассчитано: биржа не запрашивалась (у бумаги нет цены ни на одну из дат проверки)"
+
+
+def _mark_exchange_not_requested(I, exchange):
+    """exchange None -- запрос не делался; в причине так и сказано, а не «биржа '' не из списка»."""
+    if exchange is None and isinstance(I.get("price_currency"), dict) and I["price_currency"].get("refused") == "PRICE_CURRENCY_UNKNOWN":
+        I["price_currency"] = G.refusal("PRICE_CURRENCY_UNKNOWN", EXCHANGE_NOT_REQUESTED)
+
+
 def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     """Одна бумага на одну дату D -> (row, inputs, attempt). Рабочий расчёт вызывается как есть; ошибка кода -- в attempt и в строке."""
     su = split_unknown_days(book, D)
@@ -626,6 +635,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
             row["notes"].append("записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (und["facts"], und["subs"]))
         f, s = filter_facts(facts, D), filter_submissions(subs, D)      # разная длина массивов -- ошибка этой строки, не обрыв прогона
         I = G.build_inputs(ticker, D, f, s, rows, exchange)
+        _mark_exchange_not_requested(I, exchange)
         if not price_ok:
             I["price"] = (G.refusal("SPLIT_UNKNOWN", SPLIT_UNKNOWN % su) if su else G.refusal("NO_PRICE_ON_D", "в Tiingo нет цены закрытия на день D"))
         enrich_provenance(I, f)
@@ -821,6 +831,7 @@ def panel_for(ticker, facts, subs, book, exchange, source_errors):
         rec["reports"] = count_10k_reports(f)
         s = filter_submissions(subs, PANEL_DATE)
         I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book and not su else {}, exchange)
+        _mark_exchange_not_requested(I, exchange)
         R = VAL.compute(I)
         rec["panel"] = (R.get("reference") or {}).get("panel")
         relabel_unread_as_short(rec["panel"], I, rec["reports"])
@@ -1092,7 +1103,8 @@ def load_company(src, cik, tiingo, benchmark=False):
     # биржа нужна только для валюты цены: бенчмарку она не нужна, а компании без цены на D1, D2 и дату панели -- тоже (группа 1 и так без цены)
     need_exchange = bool(tiingo) and not benchmark and bool(out["book"]) and any(d in out["book"] for d in (D1, D2, PANEL_DATE))
     meta = get("tiingo_meta", tiingo) if need_exchange else None
-    out["exchange"] = ((meta or {}).get("exchangeCode") or "").strip() if meta else ""
+    # None = биржа НЕ запрашивалась (не «пустая строка»); "" = запрошена, ответ без кода биржи
+    out["exchange"] = ((meta or {}).get("exchangeCode") or "").strip() if need_exchange else None
     return out
 
 

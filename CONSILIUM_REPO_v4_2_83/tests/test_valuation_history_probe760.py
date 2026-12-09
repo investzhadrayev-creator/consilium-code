@@ -280,3 +280,63 @@ class TestUnreadInputIsNotShortHistory(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NoLiveSource:
+    """Живой источник, которого с --from-raw быть не должно: любое обращение -- провал теста."""
+    def fetch(self, kind, key):
+        raise AssertionError("живой источник вызван при --from-raw: %s %s" % (kind, key))
+
+
+class TestRunModeWithFromRaw(unittest.TestCase):
+    """Режим run (а не только selftest) с --from-raw: замок и опись подменены, сети и токенов нет, результат совпадает с исходным прогоном."""
+
+    def run_mode(self, extra, src=None):
+        comp = {c["ticker"]: c for c in COMPANIES}
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(H, "check_lock", return_value=({}, comp)), mock.patch.object(H, "git_runner", return_value=lambda a: (0, "")), \
+                mock.patch.object(H, "run_meta", return_value={"commit": "0" * 40, "dependencies": [], "python": "3"}), \
+                mock.patch.object(H, "LiveSource", return_value=src or FakeSource()), \
+                mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), \
+                redirect_stdout(out), redirect_stderr(err):
+            rc = H.main(["run"] + extra)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_run_from_saved_answers_repeats_the_result_with_no_network_or_tokens(self):
+        a, b = tempfile.mkdtemp(), tempfile.mkdtemp()
+        rc1, _, e1 = self.run_mode(["--out", a])
+        self.assertIn(rc1, (0, 4), e1)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            rc2, out2, e2 = self.run_mode(["--out", b, "--from-raw", a], src=NoLiveSource())
+        self.assertEqual(rc1, rc2, e2)
+        ra, rb = (json.load(open(os.path.join(x, "result.json"), encoding="utf-8")) for x in (a, b))
+        self.assertEqual(ra, rb)
+        self.assertNotIn("обращений к Tiingo", out2)               # сети не было -- и счётчика нет
+
+    def test_run_with_from_raw_refuses_the_same_folder_for_out(self):
+        a = tempfile.mkdtemp()
+        self.run_mode(["--out", a])
+        rc, _, err = self.run_mode(["--out", a, "--from-raw", a])
+        self.assertEqual(rc, 2)
+        self.assertIn("RAW_OUT_SAME", err)
+
+
+class TestExchangeNotRequestedIsNamed(unittest.TestCase):
+    def test_a_company_without_prices_on_the_dates_has_exchange_none_not_empty_string(self):
+        class NoPrices(ProbeSource):
+            def fetch(self, kind, key):
+                if kind == "tiingo_prices" and key != "VOO":
+                    return H.Fetched("tiingo_prices_%s" % key, "fake://p", b"[]")
+                return super().fetch(kind, key)
+        c = H.load_company(NoPrices(), "7001", "ZZZA")
+        self.assertIsNone(c["exchange"])
+
+    def test_the_reason_says_not_requested_and_never_prints_an_empty_quoted_exchange(self):
+        row, I, _ = H.compute_cell("T", H.D1, hfacts(), hsubs(), book(), None, [])
+        text = json.dumps(I["price_currency"], ensure_ascii=False)
+        self.assertIn("не запрашивалась", text)
+        self.assertNotIn("биржа ''", text)
+
+    def test_an_asked_exchange_with_an_empty_answer_keeps_the_old_wording(self):
+        _, I, _ = H.compute_cell("T", H.D1, hfacts(), hsubs(), book(), "", [])
+        self.assertNotIn("не запрашивалась", json.dumps(I["price_currency"], ensure_ascii=False))
