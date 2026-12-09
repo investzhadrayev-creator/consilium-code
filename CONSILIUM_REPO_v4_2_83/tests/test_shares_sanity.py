@@ -152,9 +152,15 @@ INSTANCE = """<?xml version="1.0"?>
 <xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:dei="http://xbrl.org/dei">
  <xbrli:context id="c-1"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassAMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity><xbrli:period><xbrli:instant>2026-02-19</xbrli:instant></xbrli:period></xbrli:context>
  <xbrli:context id="c-2"><xbrli:entity><xbrli:segment><xbrldi:explicitMember dimension="us-gaap:StatementClassOfStockAxis">us-gaap:CommonClassBMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity><xbrli:period><xbrli:instant>2026-02-19</xbrli:instant></xbrli:period></xbrli:context>
+ <dei:DocumentType contextRef="c-1">10-K</dei:DocumentType>
+ <dei:DocumentPeriodEndDate contextRef="c-1">2025-12-31</dei:DocumentPeriodEndDate>
  <dei:EntityCommonStockSharesOutstanding contextRef="c-1" unitRef="shares">7000000</dei:EntityCommonStockSharesOutstanding>
  <dei:EntityCommonStockSharesOutstanding contextRef="c-2" unitRef="shares">3000000</dei:EntityCommonStockSharesOutstanding>
 </xbrli:xbrl>"""
+
+
+def inst_of(xml, accn=ACCN):
+    return SS.parse_instance(xml, accn)
 
 
 class TestInstanceCover(unittest.TestCase):
@@ -167,14 +173,71 @@ class TestInstanceCover(unittest.TestCase):
         self.assertTrue(SS.is_ref(SS.parse_instance_cover("<a>")))
         self.assertTrue(SS.is_ref(SS.parse_instance_cover("<xbrl/>")))
 
-    def test_instance_is_used_only_when_companyfacts_has_no_cover(self):
-        inst = SS.parse_instance_cover(INSTANCE)
-        r = row(cover=(), inst=inst)
+    def test_instance_of_the_calculation_document_is_the_cover_source(self):
+        r = row(cover=(10 * M,), inst=inst_of(INSTANCE))
         self.assertEqual(r["cover_sum"], 10e6)
+        self.assertEqual([c["class"] for c in r["cover"]], ["us-gaap:CommonClassAMember", "us-gaap:CommonClassBMember"])
         self.assertIn("экземпляр XBRL", r["cover_source"])
-        r2 = row(cover=(10 * M,), inst=[{"val": 1.0, "end": None, "class": None}])
-        self.assertEqual(r2["cover_sum"], 10 * M)
-        self.assertEqual(r2["cover_source"], "companyfacts")
+
+    def test_companyfacts_is_fallback_only_without_instance_and_says_so(self):
+        r = row(cover=(10 * M,))
+        self.assertEqual(r["cover_sum"], 10 * M)
+        self.assertIn("companyfacts", r["cover_source"])
+        self.assertIn("класс не назван", r["cover_source"])
+
+    def test_property_two_classes_with_equal_count_are_not_collapsed(self):
+        same = INSTANCE.replace("3000000", "7000000")
+        r = row(inst=inst_of(same))
+        self.assertEqual([c["val"] for c in r["cover"]], [7e6, 7e6])
+        self.assertEqual(r["cover_sum"], 14e6)
+        self.assertEqual(len(SS.parse_instance_cover(same)), 2)
+
+    def test_same_class_repeated_fact_is_collapsed(self):
+        dup = INSTANCE.replace(" <dei:EntityCommonStockSharesOutstanding contextRef=\"c-2\"", " <dei:EntityCommonStockSharesOutstanding contextRef=\"c-1\" unitRef=\"shares\">7000000</dei:EntityCommonStockSharesOutstanding>\n <dei:EntityCommonStockSharesOutstanding contextRef=\"c-2\"")
+        self.assertEqual([c["val"] for c in SS.parse_instance_cover(dup)], [7e6, 3e6])
+
+    def test_companyfacts_rows_with_equal_value_are_not_collapsed_by_value(self):
+        f = facts_with(cover=(5 * M, 5 * M))
+        rows = f["facts"]["dei"]["EntityCommonStockSharesOutstanding"]["units"]["shares"]
+        rows[1]["filed"] = "2026-02-28"        # другая сырая строка того же значения
+        self.assertEqual(len(SS.cover_values(f, ACCN)), 2)
+
+
+class TestInstanceBelongsToCalculationDocument(unittest.TestCase):
+    def test_property_instance_of_another_accession_is_named_refusal_not_substitution(self):
+        r = row(cover=(10 * M,), inst=inst_of(INSTANCE, accn="0000000000-26-000099"))
+        self.assertEqual(r["cover"]["refused"], "ACCN_MISMATCH")
+        self.assertIn("0000000000-26-000099", r["cover"]["reason"])
+        self.assertTrue(SS.is_ref(r["cover_sum"]) and SS.is_ref(r["s0_over_sum"]))     # companyfacts НЕ подставлен, хотя он есть
+
+    def test_instance_of_other_document_type_or_period_is_named_refusal(self):
+        r = row(inst=inst_of(INSTANCE.replace(">10-K<", ">10-Q<")))
+        self.assertEqual(r["cover"]["refused"], "DOC_MISMATCH")
+        r = row(inst=inst_of(INSTANCE.replace("2025-12-31", "2024-12-31")))
+        self.assertEqual(r["cover"]["refused"], "DOC_MISMATCH")
+
+
+class TestPublishedTable(unittest.TestCase):
+    def test_price_basis_and_every_refusal_reach_the_published_text(self):
+        r = row(cover=(), inst=None)
+        r["file"] = "Reports/base/TST/TST_x_valuation.json"
+        basis = SS.render_price_basis([r])
+        self.assertIn(r["price_basis"], basis)
+        self.assertIn("Tiingo", basis)
+        self.assertIn("Reports/base/TST/TST_x_valuation.json", basis)
+        ref = SS.render_refusals([r])
+        self.assertIn("NOT_READ", ref)
+        self.assertIn(r["cover"]["reason"], ref)
+
+    def test_refusals_from_series_entries_are_listed(self):
+        r = row()
+        r["yoy"] = [1.0, SS.refusal("NOT_COMPUTED", "причина-ряда")]
+        self.assertIn("причина-ряда", SS.render_refusals([r]))
+        self.assertIn("yoy[1]", SS.render_refusals([r]))
+
+    def test_cover_class_is_shown_next_to_the_number(self):
+        r = row(inst=inst_of(INSTANCE))
+        self.assertIn("7000000 [CommonClassA]", SS.render_table([r]))
 
 
 class TestSummary(unittest.TestCase):
