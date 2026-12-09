@@ -331,24 +331,39 @@ def _shares_checks(sc, I, c, eng):
     """Проверки 1.2, 1.3, 1.4 по входам I["shares_check"]; заполняет блок sc; -> отказ (п. 1.5) или None. Нет входа -- «не выполнена», не «пройдена»."""
     SC = I.get("shares_check") or {}
     s0 = at(c["s_adj"], 0)
-    cover, cover_adj, classes, kc = SC.get("cover"), None, [], None
+    cover, cover_adj, classes, kc, unbased = SC.get("cover"), None, [], None, None
     if isinstance(cover, list) and cover:
         fl = _splits_after(I, SC.get("cover_filed"))
         kc = _prod(fl) if fl is not None else None
-        if kc is not None:
+        dates = {x.get("end") for x in cover}
+        if kc is None:
+            unbased = "неизвестны сплиты после даты обложки (дата подачи документа обложки не прочитана)"
+        elif len(cover) > 1 and (len(dates) > 1 or None in dates):
+            unbased = "числа классов на обложке даны на разные даты (%s): складываются только числа на одну дату" % ", ".join(sorted(str(d) for d in dates))
+        else:
             cover_adj = [x["val"] * kc for x in cover]
             classes = [{"class": x.get("class"), "end": x.get("end"), "raw": x["val"], "adjusted": x["val"] * kc} for x in cover]
-    ck = V.cover_check(s0, cover_adj)
+    ck = V.cover_check(s0, cover_adj, unbased)
+    ck["classes_named"] = any(x.get("class") for x in cover) if isinstance(cover, list) else None      # источник не называет классы -- это печатается рядом (п. 1.6)
     ck.update(s0=s0, doc_accn=SC.get("cover_accn"), doc_filed=SC.get("cover_filed"), source=SC.get("cover_source"), split_factor=kc, classes=classes,
-              limits=[float(V.COVER_LO), float(V.COVER_HI)], refusal=cover if is_ref(cover) else (None if cover_adj else refusal("NOT_READ", "обложка не прочитана")))
+              limits=[float(V.COVER_LO), float(V.COVER_HI)],
+              refusal=cover if is_ref(cover) else (None if cover_adj else refusal("NOT_BASED" if unbased else "NOT_READ", unbased or ck.get("why_text") or "обложка не прочитана")))
     yrs = []
+    printed_all_years = SC.get("printed_eps")
     for i in range(3):
-        py = (SC.get("printed_eps") or [{}] * 3)[i] if i < len(SC.get("printed_eps") or []) else {}
+        if isinstance(printed_all_years, list) and i < len(printed_all_years) and isinstance(printed_all_years[i], dict):
+            py = printed_all_years[i]
+        else:     # входа за год нет: год не проверен, причина названа (не пустой словарь вместо входа)
+            py = {"end": at(I.get("ends"), i), "accn": None,
+                  "values": refusal("NOT_READ", "входы проверки за этот год не переданы (напечатанная прибыль на акцию не прочитана)")}
         pv = py.get("values")
         ni, sd = c["net_income"][i], c["shares_diluted"][i]
+        units = sorted({x.get("unit") for x in pv if x.get("unit")}) if isinstance(pv, list) else []
         yrs.append({"end": py.get("end"), "accn": py.get("accn"), "net_income": ni, "diluted_shares_raw": sd,
                     "computed": (ni / sd) if num(ni) and num(sd) and sd > 0 else None,
                     "printed": pv[0]["val"] if isinstance(pv, list) and len(pv) == 1 else None,
+                    "printed_unit": pv[0].get("unit") if isinstance(pv, list) and len(pv) == 1 else None,
+                    "printed_units": units,
                     "printed_all": [x["val"] for x in pv] if isinstance(pv, list) else None,
                     "printed_refusal": pv if is_ref(pv) else None, "ambiguous": isinstance(pv, list) and len(pv) > 1})
     ek = V.printed_eps_check(yrs)
@@ -358,7 +373,7 @@ def _shares_checks(sc, I, c, eng):
     price, rev0 = val(I.get("price")), at(c["revenue"], 0)
     mcap = price * s0 if num(price) and num(s0) else None
     pf = V.proportion_flag(at(c["net_income"], 0), at(c["fcf"], 0), rev0, mcap)
-    pf.update(market_cap=mcap, net_income=at(c["net_income"], 0), fcf=at(c["fcf"], 0), revenue=rev0, line=V.SH_PROPORTION_WARNING if pf["fired"] else None)
+    pf.update(market_cap=mcap, net_income=at(c["net_income"], 0), fcf=at(c["fcf"], 0), revenue=rev0, line=V.SH_PROPORTION_WARNING if pf["fired"] is True else None)
     sc.update(applies=True, engine=eng, cover=ck, printed_eps=ek, proportion=pf)
     stop = V.shares_verdict(eng, ck, ek, pf)
     sc["stop"] = stop
@@ -371,18 +386,21 @@ def _shares_line(R):
     if not sc.get("accepted"):
         return None          # без файла дополнения текст блока прежний (строка «дополнение 2: не принято» -- в машинном выходе, shares_check.line)
     if not sc.get("applies"):
-        return "%s: не выполнялась (расчёт остановлен раньше, по другой причине)" % V.SH_LINE_TITLE
+        why = (R.get("refusal") or {}).get("reason")      # чем остановлен расчёт: тот же отказ, что в ответе (до проверок числа акций)
+        return "%s: не выполнялась (расчёт остановлен раньше: %s)" % (V.SH_LINE_TITLE, _human_reason(why, "не рассчитано: ") if why else "причина остановки в выходе не записана")
     if sc.get("unread"):
         return "%s: не выполнена, число акций не прочитано (%s)" % (V.SH_LINE_TITLE, _human_reason(sc["stop"]["reason"], "не рассчитано: "))
     ck, ek, pf = sc["cover"], sc["printed_eps"], sc["proportion"]
     st = V.STATE_RU
     cls = "; ".join("%s %s" % ((x["class"] or "класс не назван").split(":")[-1].replace("Member", ""), fm(x["adjusted"], "%.0f")) for x in ck["classes"])
     a = "обложка — %s" % st[ck["state"]]
+    src = "источник: %s; документ %s, подан %s" % (ck.get("source") or "не назван", ck.get("doc_accn") or "не назван", ck.get("doc_filed") or "дата не прочитана")
     if ck["ratio"] is not None:
-        a += " (отношение %s; число акций в расчёте %s; на обложке документа %s: %s, сумма %s)" % (
-            fm(ck["ratio"], "%.4f"), fm(ck["s0"], "%.0f"), ck["doc_accn"], cls, fm(ck["sum"], "%.0f"))
+        a += " (отношение %s; число акций в расчёте %s; на обложке документа %s: %s, сумма %s; %s%s)" % (
+            fm(ck["ratio"], "%.4f"), fm(ck["s0"], "%.0f"), ck["doc_accn"], cls, fm(ck["sum"], "%.0f"), src,
+            "" if ck.get("classes_named") else "; источник не называет классы акций")
     else:
-        a += " (%s)" % ((ck.get("refusal") or {}).get("reason") or "обложка не прочитана")
+        a += " (%s; %s)" % ((ck.get("refusal") or {}).get("reason") or "обложка не прочитана", src)
     yrs = "; ".join("%s — %s" % ((y["end"] or "?")[:4], ("отношение %s" % fm(y["ratio"], "%.4f")) if y["checked"] else "не проверен") for y in ek["years"])
     b = "напечатанная прибыль на акцию — %s (%s)" % (st[ek["state"]], yrs)
     pr = "признак несоразмерности: " + ("есть" if pf["fired"] else "нет" if pf["fired"] is not None else "не определён")
@@ -396,7 +414,7 @@ def _shares_after_answer(R):
     sc = R.get("shares_check") or {}
     out = []
     if sc.get("applies") and not sc.get("stop") and sc.get("proportion"):
-        if sc["proportion"].get("fired"):
+        if sc["proportion"].get("fired") is True:
             out.append(V.SH_PROPORTION_WARNING)
         if R.get("engine") == "B" and sc["printed_eps"]["state"] == V.NOT_RUN:
             out.append(V.SH_EPS_NOT_RUN_B_NOTE)

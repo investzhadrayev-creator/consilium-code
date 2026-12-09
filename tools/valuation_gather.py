@@ -179,15 +179,23 @@ def cover_values(facts, accn):
 
 
 def printed_eps(facts, accn, end):
-    """us-gaap:EarningsPerShareDiluted за ФГ с концом end из документа accn (без разреза по классам). Нет -- отказ."""
+    """us-gaap:EarningsPerShareDiluted за ФГ с концом end из документа accn (без разреза по классам). Нет -- отказ.
+    Единица каждого значения сохраняется ("unit"): значение не в долларах (EUR/shares ...) не сравнивается (п. 1.3, валюта отчёта).
+    Значения в долларах есть -- берутся только они; иначе -- значения в других единицах, с названием единицы."""
+    try:
+        units = sorted(facts["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"])
+    except (KeyError, TypeError, AttributeError):
+        units = []
     rows = []
-    for r in _rows(facts, "us-gaap", "EarningsPerShareDiluted", "USD/shares"):
-        if r.get("accn") != accn or r.get("form") != ANNUAL_FORM or r.get("end") != end or not r.get("start") or not V.num(r.get("val")):
-            continue
-        if not DURATION_DAYS[0] <= _days(r["start"], end) <= DURATION_DAYS[1]:
-            continue
-        rows.append({"end": end, "val": r["val"]})
-    rows = _dedupe(rows)
+    for u in [x for x in units if x.endswith("/shares")]:
+        for r in _rows(facts, "us-gaap", "EarningsPerShareDiluted", u):
+            if r.get("accn") != accn or r.get("form") != ANNUAL_FORM or r.get("end") != end or not r.get("start") or not V.num(r.get("val")):
+                continue
+            if not DURATION_DAYS[0] <= _days(r["start"], end) <= DURATION_DAYS[1]:
+                continue
+            rows.append({"end": end, "val": r["val"], "unit": u})
+    usd = _dedupe([r for r in rows if r["unit"] == V.EPS_USD_UNIT])
+    rows = usd or _dedupe(rows)
     if not rows:
         return refusal("NOT_READ", "нет стандартного показателя EarningsPerShareDiluted без разреза по классам за ФГ, закончившийся %s, в документе %s" % (end, accn))
     return rows

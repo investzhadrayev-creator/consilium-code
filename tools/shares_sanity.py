@@ -520,11 +520,13 @@ def build_report(cases, ctx, argv_line, commit, skipped_no_input):
     L += ["", "## 6. Итог", ""]
     def point(c):
         st = (c["stop"] or {}).get("refused")
-        pts = {"SHARES_UNREAD": "п. 1.1", "SHARES_COVER_FAILED": "п. 1.2", "SHARES_COVER_NOT_RUN": "п. 1.2", "SHARES_EPS_FAILED": "п. 1.3",
-               "SHARES_EPS_NOT_RUN": "п. 1.3", "SHARES_PROPORTION_NOT_CHECKED": "п. 1.4"}
-        return pts.get(st, "не по проверкам числа акций")
+        return POINTS.get(st, "не по проверкам числа акций")
     L.append("Ответ меняется у: %s." % ("; ".join("%s (%s → %s, %s)" % (c["ticker"], c["before"], c["after"], point(c)) for c in ch) or "ни у одной компании"))
     return "\n".join(L) + "\n"
+
+
+POINTS = {"SHARES_UNREAD": "п. 1.1", "SHARES_COVER_FAILED": "п. 1.2", "SHARES_COVER_NOT_RUN": "п. 1.2", "SHARES_COVER_NOT_BASED": "п. 1.2",
+          "SHARES_EPS_FAILED": "п. 1.3", "SHARES_EPS_NOT_RUN": "п. 1.3", "SHARES_PROPORTION_NOT_CHECKED": "п. 1.4", "SHARES_PROPORTION_UNDEFINED": "п. 1.4"}
 
 
 def report_main(argv, files, facts_for, inst_for):

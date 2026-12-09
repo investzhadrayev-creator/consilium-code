@@ -48,7 +48,11 @@ def scan_dir(path, as_of):
             continue
         rec = R.get("rank_record") if isinstance(R, dict) else None
         if not isinstance(rec, dict) or not rec.get("ticker"):
-            bad.setdefault(t, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)")
+            stop = ((R.get("shares_check") or {}).get("stop") or {}).get("reason") if isinstance(R, dict) else None
+            if isinstance(stop, str) and stop:         # п. 1.5: расчёт остановлен проверкой числа акций -- причина доезжает и без записи для списка
+                bad.setdefault(t, V.shares_stop_excluded_reason(stop))
+            else:
+                bad.setdefault(t, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)")
             continue
         if str(rec.get("calc_date") or "") > as_of:           # не молча: файл назван в «не вошли», если у компании нет более раннего расчёта
             bad.setdefault(t, LATER_REASON)

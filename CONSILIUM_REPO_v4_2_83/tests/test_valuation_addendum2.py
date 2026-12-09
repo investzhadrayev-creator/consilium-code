@@ -786,5 +786,164 @@ class TestPin(unittest.TestCase):
             self.assertEqual(self.code(), "PIN_ADDENDUM2_MISMATCH", drop)
 
 
+# ----------------------------------------------------------------------------- вторая записка архитектора (пп. А.1–А.4, Б)
+
+COVER_NOT_BASED = "не рассчитано: число акций нечем проверить (число акций на обложке не приведено к одной базе)"        # п. 1.2, вторая причина
+B_UNDEFINED = "не рассчитано: соразмерность показателей отчёта и капитализации определить нельзя, а прибыль на акцию нечем проверить"     # п. 1.4
+
+
+class TestSecondNote(unittest.TestCase):
+    def test_cover_read_but_not_brought_to_one_base_has_its_own_words_for_both_engines(self):
+        for mk in (facts_a, facts_b):
+            I = build(mk())
+            I["shares_check"]["cover_filed"] = None                  # дата подачи документа обложки неизвестна -- сплиты после неё не определить
+            R = VAL.compute(I)
+            ck = R["shares_check"]["cover"]
+            self.assertEqual((ck["state"], ck["why"]), ("not_run", "NOT_BASED"))
+            self.assertEqual((R["answer"], R["refusal"]["reason"], R["refusal"]["refused"]), ("NOT_COMPUTED", COVER_NOT_BASED, "SHARES_COVER_NOT_BASED"))
+            self.assertNotEqual(R["refusal"]["reason"], COVER_NOT_RUN)
+            self.assertIn("сплиты", VAL.render_text(R))               # причина названа в строке блока
+
+    def test_classes_on_different_dates_are_not_summed_and_on_one_date_are(self):
+        inst = xml_instance([("us-gaap:CommonClassAMember", 6 * M), ("us-gaap:CommonClassBMember", 6 * M)])
+        R = calc(facts_a(cover=None), inst=inst)
+        self.assertEqual(R["shares_check"]["cover"]["state"], "passed")
+        inst = xml_instance([("us-gaap:CommonClassAMember", 6 * M), ("us-gaap:CommonClassBMember", 6 * M)])
+        inst["cover"][1]["end"] = "2026-03-02"
+        R = calc(facts_a(cover=None), inst=inst)
+        self.assertEqual((R["shares_check"]["cover"]["state"], R["shares_check"]["cover"]["why"]), ("not_run", "NOT_BASED"))
+        self.assertEqual(R["refusal"]["refused"], "SHARES_COVER_NOT_BASED")
+        self.assertIn("2026-03-02", R["shares_check"]["cover"]["refusal"]["reason"])
+
+    def test_a_cover_that_sums_to_zero_is_not_read_not_a_passed_check(self):
+        R = calc(facts_a(cover=(0,)))
+        ck = R["shares_check"]["cover"]
+        self.assertEqual((ck["state"], ck["why"]), ("not_run", "NOT_READ"))
+        self.assertEqual(R["refusal"]["reason"], COVER_NOT_RUN)
+
+    def test_the_line_has_the_source_and_the_date_of_the_cover_and_says_when_the_source_names_no_classes(self):
+        R = calc(facts_a())                                         # companyfacts: класс не назван
+        line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
+        self.assertIn("companyfacts", line)
+        self.assertIn(T.filed(2025), line)
+        self.assertIn("источник не называет классы", line)
+        inst = xml_instance([("us-gaap:CommonClassAMember", 10 * M)])
+        R = calc(facts_a(cover=None), inst=inst)
+        line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
+        self.assertIn("экземпляр XBRL", line)
+        self.assertNotIn("источник не называет классы", line)
+
+    def test_printed_eps_in_another_currency_is_not_a_checked_year_and_the_reason_is_printed(self):
+        for mk in (facts_a, facts_b):
+            f = mk()
+            u = f["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]
+            u["EUR/shares"] = u.pop("USD/shares")
+            R = calc(f)
+            ek = R["shares_check"]["printed_eps"]
+            self.assertEqual((ek["state"], ek["checked"]), ("not_run", 0))
+            self.assertTrue(all("EUR" in y["why"] for y in ek["years"]))
+            self.assertIn("EUR", [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0] + json.dumps(R["shares_check"], ensure_ascii=False))
+
+    def test_a_proportion_flag_that_cannot_be_determined_is_named_and_for_engine_b_with_no_printed_eps_stops_with_its_words(self):
+        f = facts_b(eps_years=())
+        del f["facts"]["us-gaap"]["NetCashProvidedByUsedInOperatingActivities"]
+        R = calc(f, price=0.5)
+        self.assertIsNone(R["shares_check"]["proportion"]["fired"])
+        self.assertEqual((R["answer"], R["refusal"]["reason"], R["refusal"]["refused"]), ("NOT_COMPUTED", B_UNDEFINED, "SHARES_PROPORTION_UNDEFINED"))
+        self.assertNotEqual(R["refusal"]["reason"], B_PROPORTION)
+        self.assertIn("не определён", [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0])
+        # 1.3 выполнена (или движок А с пройденными проверками): «не определён» сам расчёт не останавливает
+        ok = {"state": "passed"}
+        self.assertIsNone(V.shares_verdict("B", ok, ok, {"fired": None}))
+        self.assertIsNone(V.shares_verdict("A", ok, ok, {"fired": None}))
+        self.assertEqual(V.shares_verdict("B", ok, {"state": "not_run"}, {"fired": False}), None)
+
+    def test_property_the_proportion_flag_is_true_false_or_undefined_by_its_three_conditions(self):
+        cap = 100
+        for ni, fcf, rev, exp in ((101, 0, 0, True), (None, 101, None, True), (None, None, 2001, True),      # хотя бы одно выполнено -- да, даже если другие не определены
+                                  (100, 100, 2000, False), (0, 0, 0, False),                                  # все три определены и не выполнены -- нет (граница строгая)
+                                  (None, 0, 0, None), (0, None, 0, None), (0, 0, None, None), (None, None, None, None)):
+            self.assertIs(V.proportion_flag(ni, fcf, rev, cap)["fired"], exp, (ni, fcf, rev))
+        for mcap in (None, 0, -5):                                    # капитализация не положительна или не прочитана -- «не определён», не «нет»
+            pf = V.proportion_flag(1e9, 1e9, 1e9, mcap)
+            self.assertIsNone(pf["fired"])
+            self.assertEqual(pf["undefined"], ["капитализация"])
+
+    def test_a_missing_per_year_input_is_a_named_reason_not_an_empty_dictionary(self):
+        I = build(facts_a())
+        I["shares_check"]["printed_eps"] = []                         # входов проверки нет вовсе
+        R = VAL.compute(I)
+        for y in R["shares_check"]["printed_eps"]["years"]:
+            self.assertFalse(y["checked"])
+            self.assertEqual(y["printed_refusal"]["refused"], "NOT_READ")
+            self.assertIn("не переданы", y["printed_refusal"]["reason"])
+            self.assertIsNotNone(y["end"])                            # конец года взят из рядов, не из пустого словаря
+        self.assertEqual(R["shares_check"]["printed_eps"]["state"], "not_run")
+
+    def test_the_line_of_a_calculation_that_stopped_before_the_checks_names_what_stopped_it(self):
+        I = build(facts_a())
+        I["price"] = G.refusal("NO_PRICE", "не рассчитано: нет цены закрытия за 7 дней до 2026-12-08")
+        R = VAL.compute(I)
+        self.assertFalse(R["shares_check"]["applies"])
+        line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
+        self.assertIn("не выполнялась (расчёт остановлен раньше: нет цены закрытия за 7 дней до 2026-12-08)", line)
+
+    def test_a_stopped_calculation_without_a_rank_record_still_brings_its_reason_to_the_list(self):
+        R = copy.deepcopy(calc(facts_a(shares=9 * M, cover=(28 * M,))))
+        self.assertEqual(R["refusal"]["refused"], "SHARES_COVER_FAILED")
+        R["rank_record"] = None                                       # панели нет
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "NOREC_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
+                json.dump(R, fh, ensure_ascii=False)
+            recs, missing = RANK.scan_dir(d, T.AS_OF)
+        self.assertEqual(recs, [])
+        self.assertEqual(missing, [{"ticker": "NOREC", "reason": "не вошла: " + COVER_FAILED[len("не рассчитано: "):]}])
+        R["shares_check"]["stop"] = None                              # причина остановки не записана -- прежнее честное «записи нет»
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "NOREC_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
+                json.dump(R, fh, ensure_ascii=False)
+            self.assertIn("нет записи для списка", RANK.scan_dir(d, T.AS_OF)[1][0]["reason"])
+
+    def test_sign_difference_is_kept_in_machine_output_and_fails_by_the_limits_alone(self):
+        f = facts_a(eps_override={2025: -1.0})
+        R = calc(f)
+        y = R["shares_check"]["printed_eps"]["years"][0]
+        self.assertTrue(y["sign_differs"])
+        self.assertIs(y["ok"], False)
+        self.assertLess(y["ratio"], 0)
+        R = calc(facts_a())
+        self.assertFalse(R["shares_check"]["printed_eps"]["years"][0]["sign_differs"])
+
+    def test_the_stop_by_unread_shares_is_not_applied_to_a_calculation_refused_for_industry_or_documents(self):
+        f = facts_a()
+        rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+        next(r for r in rows if r["end"] == T.end(2025))["val"] = 0
+        I = G.build_inputs("TST", T.AS_OF, f, T.make_subs(sic="6021"), T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+        R = VAL.compute(I)
+        self.assertEqual(R["refusal"]["refused"], "FINANCIAL")      # отказ по отрасли, а не «число акций не прочитано»
+        self.assertFalse(R["shares_check"]["unread"])
+
+
+    def test_every_stop_code_of_the_checks_has_a_point_of_the_law_in_the_report_and_is_kept_by_the_history_row(self):
+        self.assertEqual(set(SS.POINTS), set(V.SHARES_REFUSALS))             # новый код отказа без пункта закона в отчёте -- «не по проверкам», это ложь
+        self.assertIn("SHARES_COVER_NOT_BASED", V.SHARES_REFUSALS)
+        self.assertIn("SHARES_PROPORTION_UNDEFINED", V.SHARES_REFUSALS)
+        self.assertEqual((SS.POINTS["SHARES_COVER_NOT_BASED"], SS.POINTS["SHARES_PROPORTION_UNDEFINED"]), ("п. 1.2", "п. 1.4"))
+
+    def test_p_1_1_is_skipped_for_each_of_the_three_earlier_refusals_and_the_earlier_refusal_is_kept(self):
+        def zero_shares():
+            f = facts_a()
+            rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+            next(r for r in rows if r["end"] == T.end(2025))["val"] = 0
+            return f
+        no10k = T.make_subs()
+        no10k["filings"]["recent"] = {k: [v for v, fm_ in zip(vs, no10k["filings"]["recent"]["form"]) if fm_ != "10-K"] for k, vs in no10k["filings"]["recent"].items()}
+        for name, subs in (("SIC_UNKNOWN", T.make_subs(sic=None)), ("NO_10K", no10k), ("FINANCIAL", T.make_subs(sic="6021"))):
+            I = G.build_inputs("TST", T.AS_OF, zero_shares(), subs, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+            R = VAL.compute(I)
+            self.assertEqual(R["refusal"]["refused"], name)
+            self.assertFalse(R["shares_check"]["unread"], name)
+
+
 if __name__ == "__main__":
     unittest.main()
