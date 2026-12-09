@@ -2433,6 +2433,7 @@ CASES = [
     ('sh-716', '../tools/shares_sanity.py', 'if isinstance(v, list) else []', 'if False else []', 'test_shares_sanity.TestPublishedTable.test_refusals_from_series_entries_are_listed', 'refusals inside series are listed'),
     ('sh-717', '../tools/shares_sanity.py', 'companyfacts (экземпляра XBRL нет; класс не назван)', 'companyfacts', 'test_shares_sanity.TestInstanceCover.test_companyfacts_is_fallback_only_without_instance_and_says_so', 'fallback source is labelled'),
     ('sh-718', '../tools/shares_sanity.py', 'json.dumps(r, sort_keys=True)}', 'None}', 'test_shares_sanity.TestInstanceCover.test_companyfacts_rows_with_equal_value_are_not_collapsed_by_value', 'companyfacts rows of equal value are not collapsed'),
+    ('vh-eat-01', '../tools/valuation_history.py', '(set(ts) & read_watchlist(root)) | ', '', 'test_valuation_history.TestProbeOutsideTheList.test_eat_is_in_the_watchlist_file_only_and_the_probe_refuses_it_as_a_list_company', 'probe refuses EAT (watchlist file, not in the history TICKERS)'),
 ]
 
 
