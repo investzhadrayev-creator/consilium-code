@@ -1,7 +1,7 @@
 # Сверка проверок числа акций (дополнение 2, пп. 1.1–1.4) на живых данных: отчёт измерения
 
-Команда: `python3 tools/shares_sanity.py --addendum2-report --live --save-dir /tmp/sh3`
-Коммит ветки #804 (`claude/shares-checks-addendum-2`): `3c1bf33ed0c6e020d6cb750441ddcc2b0406d57d`
+Команда: `python3 tools/shares_sanity.py --addendum2-report --live --save-dir /tmp/sh4`
+Коммит ветки #804 (`claude/shares-checks-addendum-2`): `dea0e5650e97beeb103e30b6dce7d350be25f83a`
 Дата прогона: 2026-12-09. Входы: сохранённые `Reports/base/<ТИКЕР>/*_valuation.json` (последний файл тикера) и SEC (companyfacts, XBRL-экземпляр документа расчёта). Tiingo не вызывался. Расчёты на прошлых датах не делались. Замок дополнения 2 включён принудительно (режим измерения: файла закона в репозитории нет).
 «До» — расчёт по сохранённым входам как они лежат в базе; «после» — те же входы плюс входы дополнения 2 и правила п. 1.1 с решением архитектора по годам T−3…T−5. Коды ответов — как в расчёте, без слов рекомендаций.
 
@@ -15,9 +15,9 @@
 | AMZN | A | пройдена 1,0086 | пройдена | 1,0005 / 0,9993 / 0,9999 | нет | NOT_COMPUTED → NOT_COMPUTED (не изменился) |
 | ASTS | B | пройдена 0,6701 | не выполнена | — / — / — | нет | SPEC_HIGH_RISK → SPEC_HIGH_RISK (не изменился) |
 | AVGO | A | пройдена 1,0236 | пройдена | 0,9990 / 1,0031 / 0,9989 | нет | DONT_BUY → DONT_BUY (не изменился) |
-| CBRS | — | не сверялась: нет входов (нет годового 10-K в файле базы) | | | | | NOT_COMPUTED → NOT_COMPUTED |
+| CBRS | — | не сверялась: нет входов (нет годового 10-K в файле базы) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
 | CELH | A | пройдена 0,9920 | не пройдена | 1,6947 / 1,3580 / 1,2430 | нет | DONT_BUY → NOT_COMPUTED (**ИЗМЕНИЛСЯ**) |
-| DLO | — | не сверялась: нет входов (нет годового 10-K в файле базы) | | | | | NOT_COMPUTED → NOT_COMPUTED |
+| DLO | — | не сверялась: нет входов (нет годового 10-K в файле базы) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
 | EAT | A | пройдена 1,0727 | пройдена | 1,0000 / 0,9988 / 0,9995 | нет | DONT_BUY → DONT_BUY (не изменился) |
 | FOUR | A | не пройдена 0,0164 | не выполнена | — / — / — | да | BUY → NOT_COMPUTED (**ИЗМЕНИЛСЯ**) |
 | GOOG | A | пройдена 1,0110 | пройдена | 0,9997 / 1,0004 / 1,0001 | нет | DONT_BUY → DONT_BUY (не изменился) |
@@ -29,11 +29,11 @@
 | META | A | пройдена 1,0176 | пройдена | 0,9999 / 0,9998 / 1,0001 | нет | DONT_BUY → DONT_BUY (не изменился) |
 | MP | B | пройдена 0,9576 | не пройдена | 1,0095 / 0,6756 / 0,9746 | нет | SPEC_HIGH_RISK → NOT_COMPUTED (**ИЗМЕНИЛСЯ**) |
 | MSFT | A | пройдена 1,0037 | пройдена | 0,9998 / 1,0001 / 1,0000 | нет | DONT_BUY → DONT_BUY (не изменился) |
-| NBIS | — | не сверялась: нет входов (нет годового 10-K в файле базы) | | | | | NOT_COMPUTED → NOT_COMPUTED |
+| NBIS | — | не сверялась: нет входов (нет годового 10-K в файле базы) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
 | NFLX | A | пройдена 1,0288 | пройдена | 0,9992 / 1,0016 / 1,0026 | нет | DONT_BUY → DONT_BUY (не изменился) |
 | NVDA | A | пройдена 1,0088 | пройдена | 0,9996 / 0,9994 / 1,0027 | нет | DONT_BUY → DONT_BUY (не изменился) |
-| NVO | — | не сверялась: нет входов (нет годового 10-K в файле базы) | | | | | NOT_COMPUTED → NOT_COMPUTED |
-| OKLO | B | пройдена 0,8432 | пройдена | 1,0027 / 1,0058 / 0,9936 | нет | NOT_COMPUTED → NOT_COMPUTED (не изменился) |
+| NVO | — | не сверялась: нет входов (нет годового 10-K в файле базы) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
+| OKLO | B | пройдена 0,8432 | пройдена | 1,0027 / 1,0058 / 0,9936 | не определён | NOT_COMPUTED → NOT_COMPUTED (не изменился) |
 | ORCL | A | пройдена 1,0116 | пройдена | 1,0058 / 1,0004 / 0,9994 | нет | NOT_COMPUTED → NOT_COMPUTED (не изменился) |
 | OSCR | — | расчёт остановлен до проверок: не рассчитано: финансовая компания (код SIC 6324); отдельные правила не приняты (раздел 6) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
 | PLTR | A | пройдена 1,0726 | пройдена | 1,0055 / 0,9926 / 1,0146 | нет | DONT_BUY → DONT_BUY (не изменился) |
@@ -43,7 +43,7 @@
 | SMR | B | пройдена 0,4844 | пройдена | 1,0014 / 0,9967 / 0,9941 | нет | SPEC_HIGH_RISK → SPEC_HIGH_RISK (не изменился) |
 | SNPS | A | пройдена 0,8659 | пройдена | 1,0003 / 1,0003 / 1,0006 | нет | DONT_BUY → DONT_BUY (не изменился) |
 | SOFI | — | расчёт остановлен до проверок: не рассчитано: финансовая компания (код SIC 6199); отдельные правила не приняты (раздел 6) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
-| SPCX | — | не сверялась: нет входов (нет годового 10-K в файле базы) | | | | | NOT_COMPUTED → NOT_COMPUTED |
+| SPCX | — | не сверялась: нет входов (нет годового 10-K в файле базы) | — | — | — | NOT_COMPUTED → NOT_COMPUTED |
 | SPGI | A | пройдена 1,0211 | пройдена | 0,9996 / 1,0000 / 1,0006 | нет | DONT_BUY → DONT_BUY (не изменился) |
 | UBER | A | пройдена 1,0299 | пройдена | 1,0027 / 1,0051 / 1,0369 | нет | WAIT → WAIT (не изменился) |
 
@@ -59,6 +59,8 @@
 - класс `us-gaap:CommonClassAMember`, на 2026-02-26: 292 637 039 (на базе S0: 292 637 039)
 - класс `us-gaap:CommonClassBMember`, на 2026-02-26: 11 215 111 (на базе S0: 11 215 111)
 - класс `us-gaap:CommonClassCMember`, на 2026-02-26: 78 163 078 (на базе S0: 78 163 078)
+- число акций расчёта взято из показателя `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам: класс он не называет), ФГ до 2025-12-31: 255 982 592, документ 0001780312-26-000006; на базе S0 (сплиты после подачи): 255 982 592
+- числа классов на обложке (на базе S0) и S0 ÷ число класса: `us-gaap:CommonClassAMember` 292 637 039 → 0,8747; `us-gaap:CommonClassBMember` 11 215 111 → 22,8248; `us-gaap:CommonClassCMember` 78 163 078 → 3,2750
 - сумма на базе S0: 382 015 228; отношение S0 / сумма = 0,6701; пределы [0,3333; 3,0000]
 
 **П. 1.3, напечатанная прибыль на акцию (не выполнена).** Пределы [0,9000; 1,1000], год с |напечатанная| < 0,05 не проверяется. Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), напечатанная `us-gaap:EarningsPerShareDiluted` (USD/shares).
@@ -75,6 +77,8 @@
 
 **П. 1.2, обложка (пройдена).** Число акций расчёта S0 = 254 911 000 (разводнённое средневзвешенное последнего ФГ × сплиты после подачи документа, коэффициент 1.0). Показатель `dei:EntityCommonStockSharesOutstanding`, единица shares, источник: экземпляр XBRL документа 0001341766-26-000024, документ 0001341766-26-000024 (подан 2026-03-02).
 - класс `не назван`, на 2026-02-23: 256 975 993 (на базе S0: 256 975 993)
+- число акций расчёта взято из показателя `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам: класс он не называет), ФГ до 2025-12-31: 254 911 000, документ 0001341766-26-000024; на базе S0 (сплиты после подачи): 254 911 000
+- числа классов на обложке (на базе S0) и S0 ÷ число класса: `класс не назван` 256 975 993 → 0,9920
 - сумма на базе S0: 256 975 993; отношение S0 / сумма = 0,9920; пределы [0,3333; 3,0000]
 
 **П. 1.3, напечатанная прибыль на акцию (не пройдена).** Пределы [0,9000; 1,1000], год с |напечатанная| < 0,05 не проверяется. Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), напечатанная `us-gaap:EarningsPerShareDiluted` (USD/shares).
@@ -91,6 +95,8 @@
 
 **П. 1.2, обложка (не пройдена).** Число акций расчёта S0 = 1 333 686 (разводнённое средневзвешенное последнего ФГ × сплиты после подачи документа, коэффициент 1.0). Показатель `dei:EntityCommonStockSharesOutstanding`, единица shares, источник: экземпляр XBRL документа 0001794669-26-000010, документ 0001794669-26-000010 (подан 2026-02-27).
 - класс `не назван`, на 2026-02-19: 81 239 315 (на базе S0: 81 239 315)
+- число акций расчёта взято из показателя `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам: класс он не называет), ФГ до 2025-12-31: 1 333 686, документ 0001794669-26-000010; на базе S0 (сплиты после подачи): 1 333 686
+- числа классов на обложке (на базе S0) и S0 ÷ число класса: `класс не назван` 81 239 315 → 0,0164
 - сумма на базе S0: 81 239 315; отношение S0 / сумма = 0,0164; пределы [0,3333; 3,0000]
 
 **П. 1.3, напечатанная прибыль на акцию (не выполнена).** Пределы [0,9000; 1,1000], год с |напечатанная| < 0,05 не проверяется. Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), напечатанная `us-gaap:EarningsPerShareDiluted` (USD/shares).
@@ -107,6 +113,8 @@
 
 **П. 1.2, обложка (пройдена).** Число акций расчёта S0 = 170 126 753 (разводнённое средневзвешенное последнего ФГ × сплиты после подачи документа, коэффициент 1.0). Показатель `dei:EntityCommonStockSharesOutstanding`, единица shares, источник: экземпляр XBRL документа 0001801368-26-000008, документ 0001801368-26-000008 (подан 2026-02-26).
 - класс `не назван`, на 2026-02-20: 177 667 450 (на базе S0: 177 667 450)
+- число акций расчёта взято из показателя `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам: класс он не называет), ФГ до 2025-12-31: 170 126 753, документ 0001801368-26-000008; на базе S0 (сплиты после подачи): 170 126 753
+- числа классов на обложке (на базе S0) и S0 ÷ число класса: `класс не назван` 177 667 450 → 0,9576
 - сумма на базе S0: 177 667 450; отношение S0 / сумма = 0,9576; пределы [0,3333; 3,0000]
 
 **П. 1.3, напечатанная прибыль на акцию (не пройдена).** Пределы [0,9000; 1,1000], год с |напечатанная| < 0,05 не проверяется. Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), напечатанная `us-gaap:EarningsPerShareDiluted` (USD/shares).
@@ -143,6 +151,107 @@
 
 Причина расхождения не домысливается: выше только то, что читается из данных.
 
+## 3а. CELH, три последних года
+
+### ФГ до 2025-12-31
+
+Показатели годового периода, закончившегося 2025-12-31, как они лежат в companyfacts (форма 10-K):
+
+| показатель | единица | начало периода | значение | документ | подан |
+|---|---|---|---|---|---|
+| `us-gaap:AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount` | shares | 2025-01-01 | 26000000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:DilutiveSecuritiesEffectOnBasicEarningsPerShareOther` | USD | 2025-01-01 | 6554000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:EarningsPerShareBasic` | USD/shares | 2025-01-01 | 0.25 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:EarningsPerShareDiluted` | USD/shares | 2025-01-01 | 0.25 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLoss` | USD | 2025-01-01 | 107999000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic` | USD | 2025-01-01 | 63837000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` | USD | 2025-01-01 | 63898000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsForfeituresAndExpirationsInPeriodWeightedAverageExercisePrice` | USD/shares | 2025-01-01 | 0 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:ShareBasedCompensationArrangementsByShareBasedPaymentAwardOptionsExercisesInPeriodWeightedAverageExercisePrice` | USD/shares | 2025-01-01 | 3.13 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment` | shares | 2025-01-01 | 2610000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` | shares | 2025-01-01 | 254911000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberOfSharesOutstandingBasic` | shares | 2025-01-01 | 252301000 | 0001341766-26-000024 | 2026-03-02 |
+
+Документ 0001341766-26-000024: напечатанная разводнённая 0.25 × разводнённое число акций 254911000 = 63 727 750
+
+### ФГ до 2024-12-31
+
+Показатели годового периода, закончившегося 2024-12-31, как они лежат в companyfacts (форма 10-K):
+
+| показатель | единица | начало периода | значение | документ | подан |
+|---|---|---|---|---|---|
+| `us-gaap:AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount` | shares | 2024-01-01 | 22000000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount` | shares | 2024-01-01 | 22000000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:DilutiveSecuritiesEffectOnBasicEarningsPerShareOther` | USD | 2024-01-01 | 10117000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:DilutiveSecuritiesEffectOnBasicEarningsPerShareOther` | USD | 2024-01-01 | 10117000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:EarningsPerShareBasic` | USD/shares | 2024-01-01 | 0.46 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:EarningsPerShareBasic` | USD/shares | 2024-01-01 | 0.46 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:EarningsPerShareDiluted` | USD/shares | 2024-01-01 | 0.45 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:EarningsPerShareDiluted` | USD/shares | 2024-01-01 | 0.45 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLoss` | USD | 2024-01-01 | 145074000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:NetIncomeLoss` | USD | 2024-01-01 | 145074000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic` | USD | 2024-01-01 | 107457000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic` | USD | 2024-01-01 | 107457000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` | USD | 2024-01-01 | 107603000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` | USD | 2024-01-01 | 107603000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsForfeituresAndExpirationsInPeriodWeightedAverageExercisePrice` | USD/shares | 2024-01-01 | 0 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:ShareBasedCompensationArrangementsByShareBasedPaymentAwardOptionsExercisesInPeriodWeightedAverageExercisePrice` | USD/shares | 2024-01-01 | 1.54 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment` | shares | 2024-01-01 | 3737000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment` | shares | 2024-01-01 | 3737000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` | shares | 2024-01-01 | 237404000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` | shares | 2024-01-01 | 237404000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberOfSharesOutstandingBasic` | shares | 2024-01-01 | 233667000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberOfSharesOutstandingBasic` | shares | 2024-01-01 | 233667000 | 0001341766-26-000024 | 2026-03-02 |
+
+Документ 0001341766-25-000024: напечатанная разводнённая 0.45 × разводнённое число акций 237404000 = 106 831 800
+Документ 0001341766-26-000024: напечатанная разводнённая 0.45 × разводнённое число акций 237404000 = 106 831 800
+
+### ФГ до 2023-12-31
+
+Показатели годового периода, закончившегося 2023-12-31, как они лежат в companyfacts (форма 10-K):
+
+| показатель | единица | начало периода | значение | документ | подан |
+|---|---|---|---|---|---|
+| `us-gaap:AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount` | shares | 2023-01-01 | 22000000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount` | shares | 2023-01-01 | 22000000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount` | shares | 2023-01-01 | 22000000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:DilutiveSecuritiesEffectOnBasicEarningsPerShareOther` | USD | 2023-01-01 | 17348000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:DilutiveSecuritiesEffectOnBasicEarningsPerShareOther` | USD | 2023-01-01 | 17348000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:DilutiveSecuritiesEffectOnBasicEarningsPerShareOther` | USD | 2023-01-01 | 17348000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:EarningsPerShareBasic` | USD/shares | 2023-01-01 | 0.79 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:EarningsPerShareBasic` | USD/shares | 2023-01-01 | 0.79 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:EarningsPerShareBasic` | USD/shares | 2023-01-01 | 0.79 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:EarningsPerShareDiluted` | USD/shares | 2023-01-01 | 0.77 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:EarningsPerShareDiluted` | USD/shares | 2023-01-01 | 0.77 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:EarningsPerShareDiluted` | USD/shares | 2023-01-01 | 0.77 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLoss` | USD | 2023-01-01 | 226801000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:NetIncomeLoss` | USD | 2023-01-01 | 226801000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:NetIncomeLoss` | USD | 2023-01-01 | 226801000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic` | USD | 2023-01-01 | 181991000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic` | USD | 2023-01-01 | 181991000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic` | USD | 2023-01-01 | 181991000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` | USD | 2023-01-01 | 182405000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` | USD | 2023-01-01 | 182405000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` | USD | 2023-01-01 | 182405000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:ProfitLoss` | USD | 2023-01-01 | 226801000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:ShareBasedCompensationArrangementByShareBasedPaymentAwardOptionsForfeituresAndExpirationsInPeriodWeightedAverageExercisePrice` | USD/shares | 2023-01-01 | 1.65 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:ShareBasedCompensationArrangementsByShareBasedPaymentAwardOptionsExercisesInPeriodWeightedAverageExercisePrice` | USD/shares | 2023-01-01 | 1.69 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment` | shares | 2023-01-01 | 6180000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment` | shares | 2023-01-01 | 6180000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberDilutedSharesOutstandingAdjustment` | shares | 2023-01-01 | 6180000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` | shares | 2023-01-01 | 236964000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` | shares | 2023-01-01 | 236964000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` | shares | 2023-01-01 | 236964000 | 0001341766-26-000024 | 2026-03-02 |
+| `us-gaap:WeightedAverageNumberOfSharesOutstandingBasic` | shares | 2023-01-01 | 230784000 | 0001341766-24-000015 | 2024-02-29 |
+| `us-gaap:WeightedAverageNumberOfSharesOutstandingBasic` | shares | 2023-01-01 | 230784000 | 0001341766-25-000024 | 2025-03-03 |
+| `us-gaap:WeightedAverageNumberOfSharesOutstandingBasic` | shares | 2023-01-01 | 230784000 | 0001341766-26-000024 | 2026-03-02 |
+
+Документ 0001341766-24-000015: напечатанная разводнённая 0.77 × разводнённое число акций 236964000 = 182 462 280
+Документ 0001341766-25-000024: напечатанная разводнённая 0.77 × разводнённое число акций 236964000 = 182 462 280
+Документ 0001341766-26-000024: напечатанная разводнённая 0.77 × разводнённое число акций 236964000 = 182 462 280
+
+Причина расхождения не домысливается: выше только то, что читается из данных.
+
 ## 4. SMR
 
 Разводнённое число акций (`us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding`, shares), как в данных:
@@ -161,6 +270,8 @@
 **П. 1.2, обложка (пройдена).** Число акций расчёта S0 = 163 731 673 (разводнённое средневзвешенное последнего ФГ × сплиты после подачи документа, коэффициент 1.0). Показатель `dei:EntityCommonStockSharesOutstanding`, единица shares, источник: экземпляр XBRL документа 0001822966-26-000018, документ 0001822966-26-000018 (подан 2026-02-26).
 - класс `us-gaap:CommonClassAMember`, на 2026-02-20: 318 603 143 (на базе S0: 318 603 143)
 - класс `us-gaap:CommonClassBMember`, на 2026-02-20: 19 413 185 (на базе S0: 19 413 185)
+- число акций расчёта взято из показателя `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам: класс он не называет), ФГ до 2025-12-31: 163 731 673, документ 0001822966-26-000018; на базе S0 (сплиты после подачи): 163 731 673
+- числа классов на обложке (на базе S0) и S0 ÷ число класса: `us-gaap:CommonClassAMember` 318 603 143 → 0,5139; `us-gaap:CommonClassBMember` 19 413 185 → 8,4340
 - сумма на базе S0: 338 016 328; отношение S0 / сумма = 0,4844; пределы [0,3333; 3,0000]
 
 **П. 1.3, напечатанная прибыль на акцию (пройдена).** Пределы [0,9000; 1,1000], год с |напечатанная| < 0,05 не проверяется. Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), напечатанная `us-gaap:EarningsPerShareDiluted` (USD/shares).
@@ -182,5 +293,21 @@
 Без входов (нет файла базы или нет годов): CBRS, DLO, NBIS, NVO, SPCX.
 
 ## 6. Итог
+
+Компании, где проверки не выполнялись (полностью или частично), с причиной:
+
+- ASTS — п. 1.3 не выполнена: ФГ до 2025-12-31: напечатанная прибыль на акцию не прочитана; ФГ до 2024-12-31: напечатанная прибыль на акцию не прочитана; ФГ до 2023-12-31: напечатанная прибыль на акцию не прочитана
+- CBRS — проверки не выполнялись: нет входов (нет годового 10-K в файле базы)
+- DLO — проверки не выполнялись: нет входов (нет годового 10-K в файле базы)
+- FOUR — п. 1.3 не выполнена: ФГ до 2025-12-31: напечатанная прибыль на акцию не прочитана; ФГ до 2024-12-31: напечатанная прибыль на акцию не прочитана; ФГ до 2023-12-31: напечатанная прибыль на акцию не прочитана
+- NBIS — проверки не выполнялись: нет входов (нет годового 10-K в файле базы)
+- NVO — проверки не выполнялись: нет входов (нет годового 10-K в файле базы)
+- OSCR — проверки не выполнялись: не рассчитано: финансовая компания (код SIC 6324); отдельные правила не приняты (раздел 6)
+- SOFI — проверки не выполнялись: не рассчитано: финансовая компания (код SIC 6199); отдельные правила не приняты (раздел 6)
+- SPCX — проверки не выполнялись: нет входов (нет годового 10-K в файле базы)
+
+Всего компаний в прогоне: 35. Проверка 1.2 выполнена (пройдена или не пройдена): 28; проверка 1.3 выполнена хотя бы по одному году: 26.
+Отношения 1.2 среди прошедших: наименьшее 0,4844 (SMR), наибольшее 1,0727 (EAT).
+Отношения 1.3 среди прошедших (все проверенные годы): наименьшее 0,9926 (PLTR), наибольшее 1,0369 (UBER).
 
 Ответ меняется у: CELH (DONT_BUY → NOT_COMPUTED, п. 1.3); FOUR (BUY → NOT_COMPUTED, п. 1.2); MP (SPEC_HIGH_RISK → NOT_COMPUTED, п. 1.3).
