@@ -49,7 +49,7 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
     import autocommit
-    ok = autocommit.publish([path], f"monthly architect audit {ym}" + (" [RED]" if red else ""),
+    ok = autocommit.publish_named([path], f"monthly architect audit {ym}" + (" [RED]" if red else ""),
                             author="consilium-audit")
     if red:
         L.notify(f"[RED] Месячный аудит архитектора {ym}. {path}", L.INFO)

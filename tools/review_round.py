@@ -43,7 +43,7 @@ def main():
         print("written:", out)
     if written:
         import autocommit
-        if not autocommit.publish(written, f"api review: {base}", author="consilium-review"):
+        if not autocommit.publish_named(written, f"api review: {base}", author="consilium-review"):
             print("review_round: результат НЕ опубликован -> exit 1")
             sys.exit(1)
     L.send_mail(f"[CONSILIUM] API-аудит по {base} готов",

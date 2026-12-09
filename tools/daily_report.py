@@ -430,7 +430,7 @@ def main():
     with open(path, "w", encoding="utf-8") as f:
         f.write(md)
     import autocommit
-    ok = autocommit.publish([path], f"daily report {today}", author="consilium-report")
+    ok = autocommit.publish_named([path], f"daily report {today}", author="consilium-report")
     L.send_mail(f"Консилиум {today}: {verdict}", md)
     L.notify(f"{today}: {verdict}\n{weeks}", level)
     print("sent:", path)
