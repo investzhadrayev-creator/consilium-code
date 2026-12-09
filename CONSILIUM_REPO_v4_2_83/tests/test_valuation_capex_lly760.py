@@ -70,5 +70,44 @@ class TestCapexLLY(unittest.TestCase):
             self.assertEqual(now, before, t)
 
 
+class TestCapexCompareMode(unittest.TestCase):
+    """tools/series_coverage.py --capex-compare: воспроизводимая таблица «было → стало» (только SEC)."""
+
+    def setUp(self):
+        import series_coverage as SC
+        self.SC = SC
+
+    def cmp(self, facts):
+        return self.SC.capex_compare(facts, T.make_subs(), "TST", T.AS_OF, NEW)
+
+    def test_inputs_change_when_the_new_tag_is_the_only_capex_source(self):
+        changed, before, after = self.cmp(T.make_facts(drop=(MAIN,), extra={NEW: T.fact_rows({y: 5 * M for y in T.YEARS})}))
+        self.assertTrue(changed)
+        self.assertTrue(all(x == "отказ" for x in before), before)           # было: отказ, не ноль
+        self.assertTrue(all(x[1] == 5 * M for x in after), after)
+
+    def test_inputs_are_byte_identical_when_the_main_tag_exists(self):
+        changed, before, after = self.cmp(T.make_facts(extra={NEW: T.fact_rows({y: 99 * M for y in T.YEARS})}))
+        self.assertFalse(changed)
+        self.assertEqual(before, after)
+
+    def test_the_table_is_restored_after_the_comparison_even_when_it_fails(self):
+        tags = list(G.INPUT_TABLE["capex"]["tags"])
+        self.cmp(T.make_facts())
+        self.assertEqual(G.INPUT_TABLE["capex"]["tags"], tags)
+        with mock.patch.object(G, "build_inputs", side_effect=[{"series": {}}, RuntimeError("x")]):
+            with self.assertRaises(RuntimeError):
+                self.cmp(T.make_facts())
+        self.assertEqual(G.INPUT_TABLE["capex"]["tags"], tags)
+
+
+class TestOneListOfCapexTags(unittest.TestCase):
+    def test_the_floor1_card_fallback_is_a_member_of_the_valuation_list(self):
+        import floor1_card as fc
+        valuation = {t for _, t in G.INPUT_TABLE["capex"]["tags"]}
+        for t in fc.CAPEX_FALLBACK_TAGS:
+            self.assertIn(t, valuation, "запасной тег floor1_card разошёлся с перечнем valuation_gather")
+
+
 if __name__ == "__main__":
     unittest.main()
