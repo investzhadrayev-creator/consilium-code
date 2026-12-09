@@ -98,6 +98,11 @@ def _context(I):
     for k in c:
         c[k] = (c[k] + [None] * n)[:n] if c[k] else [None] * n
     sd = S.get("shares_diluted") or []
+    c["early_unread"] = []
+    if V.addendum2_on(I.get("addendum2")):            # п. 1.1: год T−3..T−5 с непрочитанным числом акций -- ни одного деления на него
+        c["early_unread"] = V.shares_early_unread(S.get("shares_diluted"), I.get("ends"))
+        for x in c["early_unread"]:
+            c["shares_diluted"][x["index"]] = None
     c["factors"] = [(_splits_after(I, x.get("filed")) if isinstance(x, dict) and "value" in x else None) for x in sd] + [None] * (n - len(sd))
     c["s_adj"] = [(c["shares_diluted"][i] * _prod(c["factors"][i]) if num(c["shares_diluted"][i]) and c["factors"][i] is not None else None)
                   for i in range(n)]
@@ -220,6 +225,7 @@ def _decide(R, I, c, panel):
     eng = V.select_engine(sic, has_10k, eps3)
     sc = R["shares_check"]
     if sc["accepted"] and I.get("has_data") and not (is_ref(eng) and eng["refused"] in ("SIC_UNKNOWN", "NO_10K", "FINANCIAL")):
+        sc["early_unread"] = [{k: v for k, v in x.items() if k != "index"} for x in c["early_unread"]]
         unread = V.shares_unread((I.get("series") or {}).get("shares_diluted"), I.get("ends"))       # п. 1.1: до любых делений и до выбора ответа
         if unread:
             sc.update(applies=True, stop=unread, unread=True)
@@ -318,7 +324,7 @@ def _shares_base(I):
     info = I.get("addendum2")
     on = V.addendum2_on(info)
     return {"addendum2": info if isinstance(info, dict) else None, "accepted": on, "line": V.ADDENDUM2_ON_LINE if on else V.ADDENDUM2_OFF_LINE,
-            "applies": False, "unread": False, "cover": None, "printed_eps": None, "proportion": None, "stop": None}
+            "applies": False, "unread": False, "early_unread": [], "cover": None, "printed_eps": None, "proportion": None, "stop": None}
 
 
 def _shares_checks(sc, I, c, eng):
@@ -839,6 +845,9 @@ def render_text(R):
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
     if _shares_line(R):
         L.append(_shares_line(R))
+    eu = V.shares_early_line(((R.get("shares_check") or {}).get("early_unread") or []) if (R.get("shares_check") or {}).get("accepted") else [])
+    if eu:
+        L.append(eu)
     L += bridge_lines(I)
     L.append("")
     L.append(_debt_cash_line(R))

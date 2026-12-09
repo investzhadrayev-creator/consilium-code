@@ -181,17 +181,63 @@ class TestSharesRead(unittest.TestCase):
         self.assertEqual((R["status"], R["answer"]), ("NOT_COMPUTED", "NOT_COMPUTED"))
         return R
 
-    def test_property_a_non_positive_share_count_of_any_calculation_year_stops_before_any_division_for_both_engines(self):
+    def set_shares(self, f, year, val):
+        rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+        next(r for r in rows if r["end"] == T.end(year))["val"] = val
+
+    def test_property_a_non_positive_share_count_of_any_of_the_newest_three_years_stops_before_any_division_for_both_engines(self):
         for mk in (facts_a, facts_b):
-            for year in (2025, 2024, 2023, 2022, 2021, 2020):
-                for bad in (0, -5 * M):
+            for year in (2025, 2024, 2023):
+                for bad in (0, -5 * M, float("nan")):
                     f = mk()
-                    rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
-                    next(r for r in rows if r["end"] == T.end(year))["val"] = bad
+                    self.set_shares(f, year, bad)
                     R = self.refused(f)
                     self.assertTrue(R["refusal"]["reason"].startswith(UNREAD), (mk.__name__, year, bad, R["refusal"]))
                     self.assertEqual(R["refusal"]["refused"], "SHARES_UNREAD")
                     self.assertIsNone(R["shares_check"]["cover"])             # проверки обложки и прибыли даже не начинались: деления не было
+
+    def test_property_an_older_year_with_non_positive_or_non_numeric_shares_is_not_a_refusal_and_is_printed_and_never_divided_by(self):
+        for mk in (facts_a, facts_b):
+            for year in (2022, 2021, 2020):
+                for bad, kind in ((0, "ноль"), (-5 * M, "отрицательное"), (float("nan"), "не число")):
+                    f = mk()
+                    self.set_shares(f, year, bad)
+                    R = calc(f)
+                    sc = R["shares_check"]
+                    self.assertNotEqual((R["refusal"] or {}).get("refused"), "SHARES_UNREAD", (mk.__name__, year, bad))
+                    self.assertEqual([(x["fy_end"], x["kind"]) for x in sc["early_unread"]], [(T.end(year), kind)])
+                    if bad == bad:
+                        self.assertEqual(sc["early_unread"][0]["value"], bad)         # в машинном выходе -- исходное значение
+                    self.assertIn("число акций за %s год не прочитано" % year, VAL.render_text(R))
+                    self.assertIn("величины на акцию за эти годы не определены", VAL.render_text(R))
+                    i = 2025 - year
+                    ctx = VAL._context(build(f))
+                    self.assertIsNone(ctx["eps"][i])                                  # величины на акцию этого года не определены
+                    self.assertIsNone(ctx["rev_ps"][i])
+                    self.assertIsNone(ctx["s_adj"][i])                                # год не участвует ни в одном темпе и ни в п. 4.7
+
+    def test_the_older_unread_years_are_listed_together_with_the_raw_values(self):
+        f = facts_a()
+        self.set_shares(f, 2021, 0)
+        self.set_shares(f, 2020, 0)
+        R = calc(f)
+        self.assertEqual([(x["fy_end"], x["value"]) for x in R["shares_check"]["early_unread"]], [(T.end(2021), 0), (T.end(2020), 0)])
+        self.assertIn("число акций за 2021, 2020 годы не прочитано (в данных ноль): величины на акцию за эти годы не определены", VAL.render_text(R))
+
+    def test_the_year_three_back_is_the_first_of_the_older_years(self):
+        f = facts_a()
+        self.set_shares(f, 2022, 0)
+        R = calc(f)
+        self.assertEqual([x["fy_end"] for x in R["shares_check"]["early_unread"]], [T.end(2022)])
+
+    def test_clean_shares_print_no_early_line_and_without_the_file_nothing_is_printed(self):
+        R = calc(facts_a())
+        self.assertEqual(R["shares_check"]["early_unread"], [])
+        self.assertNotIn("не прочитано (", VAL.render_text(R))
+        f = facts_a()
+        self.set_shares(f, 2021, 0)
+        R = calc(f, a2=OFF)
+        self.assertNotIn("величины на акцию за эти годы не определены", VAL.render_text(R))
 
     def test_a_share_count_that_is_not_a_number_in_a_calculation_year_stops_with_the_same_words(self):
         f = facts_a()

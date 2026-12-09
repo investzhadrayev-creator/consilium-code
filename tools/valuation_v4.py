@@ -816,25 +816,50 @@ def addendum2_accepted(info, root=None):
     return isinstance(info.get("sha256"), str) and info["sha256"] == digest
 
 
+def _shares_positive(x):
+    v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
+    return bool(num(v) and v > 0 and v == v and v != float("inf"))
+
+
 def shares_unread(series, ends):
     """п. 1.1. series -- ряд разводнённого числа акций (факты | отказы), ends -- концы ФГ [T, T−1, …] (None -- отчёта нет).
-    Год с отчётом: число акций не число или не положительно -> отказ. Годы T..T−2 обязательны (на них стоит выбор движка и расчёт);
-    для T−3..T−5 «не прочитано» остаётся «история не определена» (пп. 2.5, 4.7 допускают короткую историю), но прочитанное
-    неположительное число -- отказ и там. -> None | отказ."""
+    Три последних года (T, T−1, T−2) с отчётом: число акций не число или не положительно -> отказ (на них стоит выбор движка и расчёт).
+    Годы T−3..T−5 отказа не дают: см. shares_early_unread. -> None | отказ."""
     bad = []
     for i, e in enumerate(ends or []):
-        if e is None:
+        if e is None or i > 2:
             continue
-        x = series[i] if i < len(series or []) else None
-        v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
-        read = num(v)
-        if read and v > 0 and v == v and v != float("inf"):
-            continue
-        if i <= 2 or read:
+        if not _shares_positive(series[i] if i < len(series or []) else None):
             bad.append(e)
     if bad:
         return refusal("SHARES_UNREAD", SH_UNREAD + " (годы: %s)" % ", ".join(bad))
     return None
+
+
+def shares_early_unread(series, ends):
+    """п. 1.1, годы T−3..T−5 с отчётом: число акций не положительно или не число -> «число акций этого года не прочитано» (не отказ).
+    -> [{"index", "fy_end", "value", "kind"}] (value -- исходное значение из данных или None; kind: ноль | отрицательное | не число | не прочитано)."""
+    out = []
+    for i, e in enumerate(ends or []):
+        if e is None or i < 3:
+            continue
+        x = series[i] if i < len(series or []) else None
+        if _shares_positive(x):
+            continue
+        v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
+        kind = ("ноль" if num(v) and v == 0 else "отрицательное" if num(v) and v < 0 else "не число" if v is not None else "не прочитано")
+        out.append({"index": i, "fy_end": e, "value": v if num(v) and v == v and v not in (float("inf"), float("-inf")) else None, "kind": kind})
+    return out
+
+
+def shares_early_line(items):
+    """Строка блока для п. 1.1 (годы T−3..T−5). Пустой список -> None."""
+    if not items:
+        return None
+    yrs = ", ".join(x["fy_end"][:4] for x in items)
+    kinds = sorted({x["kind"] for x in items})
+    why = "в данных ноль" if kinds == ["ноль"] else "в данных: " + ", ".join(kinds)
+    return "число акций за %s %s не прочитано (%s): величины на акцию за эти годы не определены" % (yrs, "год" if len(items) == 1 else "годы", why)
 
 
 def cover_check(s0, cover_adj):
