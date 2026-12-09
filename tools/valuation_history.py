@@ -85,6 +85,7 @@ EXCHANGE_BASIS = "биржа — по данным Tiingo на день выгр
 SPLIT_UNKNOWN = "в данных Tiingo нет splitFactor за %d дн. до D: сплиты неизвестны, расчёт по цене невозможен"
 NO_10K_UNKNOWN = "не удалось установить, есть ли годовой отчёт, поданный раньше D"
 CALC_ERROR_REASON = "ошибка расчёта"
+NOT_RECORDED_PROBE = "не записано (проба)"
 PROVISIONAL = "вывод предварительный: есть ошибки расчёта, применяется п. 8.3 порядка"
 
 
@@ -605,12 +606,13 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     rows = book_rows(book, D) if book and not su else {}      # сплиты неизвестны -- цены в расчёт не идут
     price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
-    und = count_undated(facts, subs)
-    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": und, "notes": [], "sic_basis": None}
-    if und["facts"] or und["subs"]:
-        row["notes"].append("записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (und["facts"], und["subs"]))
+    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": None, "notes": [], "sic_basis": None}   # undated None = не удалось сосчитать
     I = None
     try:
+        und = count_undated(facts, subs)
+        row["undated"] = und
+        if und["facts"] or und["subs"]:
+            row["notes"].append("записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (und["facts"], und["subs"]))
         f, s = filter_facts(facts, D), filter_submissions(subs, D)      # разная длина массивов -- ошибка этой строки, не обрыв прогона
         I = G.build_inputs(ticker, D, f, s, rows, exchange)
         if not price_ok:
@@ -765,17 +767,46 @@ def median_exact(values):
     return vs[n // 2] if n % 2 else (vs[n // 2 - 1] + vs[n // 2]) / 2
 
 
+SHORT_WHY = "не определено: мало истории"
+K_INPUTS = {"K1": ("operating_income", "assets", "current_liabilities"), "K2": ("revenue", "cost_of_revenue", "assets"), "K3": ("operating_income", "revenue")}
+
+
+def is_absent(S, i):
+    x = VAL.at(S.get("net_income"), i)                  # как в рабочем контексте: года без отчёта -- отказ ABSENT по чистой прибыли
+    return V.is_ref(x) and x.get("refused") == "ABSENT"
+
+
+def relabel_unread_as_short(panel, I):
+    """Рабочий расчёт пишет «мало истории», когда у К1-К3 меньше трёх лет с числом -- в том числе если отчёты БЫЛИ, а вход не прочитан (в рабочем контексте оба случая -- None).
+    Здесь причина уточняется по входам: год с отчётом (не ABSENT), у которого хотя бы один вход -- отказ, считается непрочитанным. Числа не меняются, только слова причины."""
+    if not isinstance(panel, dict):
+        return
+    S = I.get("series") or {}
+    for k, keys in K_INPUTS.items():
+        ind = panel.get(k)
+        if not isinstance(ind, dict) or ind.get("why") != SHORT_WHY:
+            continue
+        def not_read(name, i):
+            x = VAL.at(S.get(name), i)
+            return V.is_ref(x) and x.get("refused") != "ABSENT"
+        unread = sum(1 for i in range(5) if not is_absent(S, i) and any(not_read(x, i) for x in keys))
+        if unread:
+            ind["why"] = "не определено: вход не прочитан (лет с отчётом и непрочитанным входом: %d из 5; это не короткая история)" % unread
+
+
 def panel_for(ticker, facts, subs, book, exchange, source_errors):
     """п. 7.1: К1-К6 на PANEL_DATE по отчётам, поданным раньше этой даты (п. 3.3) + медиана операционной маржи по годам К3."""
     su = split_unknown_days(book, PANEL_DATE)
-    f = filter_facts(facts, PANEL_DATE)
     attempt = {"ticker": ticker, "date": PANEL_DATE, "kind": "panel", "ok": True, "error": None}
-    rec = {"ticker": ticker, "reports": count_10k_reports(f), "panel": None, "margin_median": None, "margins_years": 0, "why": None, "split_unknown": su}
+    rec = {"ticker": ticker, "reports": None, "panel": None, "margin_median": None, "margins_years": 0, "why": None, "split_unknown": su}   # reports None = не удалось сосчитать (не 0)
     try:
+        f = filter_facts(facts, PANEL_DATE)
+        rec["reports"] = count_10k_reports(f)
         s = filter_submissions(subs, PANEL_DATE)
         I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book and not su else {}, exchange)
         R = VAL.compute(I)
         rec["panel"] = (R.get("reference") or {}).get("panel")
+        relabel_unread_as_short(rec["panel"], I)
         if rec["panel"] is None:
             rec["why"] = "нет годовых отчётов, поданных раньше %s%s" % (PANEL_DATE, "; сбой источника: " + "; ".join(source_errors) if source_errors else "")
         else:
@@ -868,7 +899,7 @@ def build_lists(panel_recs, outcomes):
     included = []
     for p in panel_recs:
         o = outcomes[p["ticker"]]
-        if p["reports"] < MIN_REPORTS_PANEL or o["periods"] < OUTCOME_PERIODS:
+        if p["reports"] is None or p["reports"] < MIN_REPORTS_PANEL or o["periods"] < OUTCOME_PERIODS:
             excluded.append(p["ticker"])
         else:
             included.append(p)
@@ -911,10 +942,43 @@ class Fetched:
                 self.error = "ответ не разобран как JSON: %s" % e
 
 
+class RawSource:
+    """Источник из сохранённых ответов запуска (папка с raw/ и fetch_manifest.json): сети нет, токенов не нужно. Время выгрузки и контрольные суммы
+    берутся из описи; ответ, которого в папке нет, -- ошибка выгрузки с причиной (не пустой ответ и не подстановка)."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        mp = os.path.join(folder, "fetch_manifest.json")
+        if not os.path.isfile(mp):
+            raise NamedRefusal("RAW_MANIFEST_MISSING", "в %s нет fetch_manifest.json: воспроизводить нечего" % folder)
+        with open(mp, encoding="utf-8") as fh:
+            self.manifest = {f["name"]: f for f in json.load(fh).get("fetched", [])}
+        self.log = []
+
+    def fetch(self, kind, key):
+        name = {"sec_facts": "sec_facts_%s", "sec_subs": "sec_subs_%s", "sec_subs_page": "sec_subs_page_%s", "sec_tickers": "sec_tickers",
+                "tiingo_prices": "tiingo_prices_%s", "tiingo_meta": "tiingo_meta_%s"}[kind]
+        name = name % key if "%s" in name else name
+        rec, path = self.manifest.get(name), os.path.join(self.folder, "raw", name + ".json")
+        if rec is None or not os.path.isfile(path):
+            f = Fetched(name, "raw://" + name, None, rec["error"] if rec and rec.get("error") else "в сохранённых ответах нет %s" % name)
+        else:
+            with open(path, "rb") as fh:
+                raw = fh.read()
+            if rec.get("sha256") and _sha(raw) != rec["sha256"]:
+                f = Fetched(name, rec.get("url") or "raw://" + name, None, "контрольная сумма сохранённого ответа не совпадает с описью")
+            else:
+                f = Fetched(name, rec.get("url") or "raw://" + name, raw, rec.get("error"))
+        if rec and rec.get("fetched_at"):
+            f.fetched_at = rec["fetched_at"]
+        self.log.append(f)
+        return f
+
+
 class LiveSource:
     """Живые источники. User-Agent SEC -- только из env SEC_USER_AGENT; токен Tiingo -- из env TIINGO_TOKEN (в журнал не попадает)."""
 
-    def __init__(self, sec_ua=None, token=None, pause=0.25):
+    def __init__(self, sec_ua=None, token=None, pause=0.25, tiingo_max=None):
         self.sec_ua = sec_ua if sec_ua is not None else os.environ.get("SEC_USER_AGENT", "")
         self.token = token if token is not None else os.environ.get("TIINGO_TOKEN", "")
         if not self.sec_ua.strip():
@@ -922,10 +986,18 @@ class LiveSource:
         if not self.token.strip():
             raise NamedRefusal("NO_TIINGO_TOKEN", "не задан env TIINGO_TOKEN")
         self.pause, self.log = pause, []
+        self.tiingo_max, self.tiingo_calls = tiingo_max, 0       # лимит обращений к Tiingo: с лимитом -- одна попытка, без повторов при отказе
 
     def _get(self, name, url, headers, secret=None):
         err, raw = None, None
-        for i in range(3):
+        tiingo = "api.tiingo.com" in url
+        if tiingo and self.tiingo_max is not None and self.tiingo_calls >= self.tiingo_max:
+            f = Fetched(name, url.replace(secret, "***") if secret else url, None, "лимит обращений к Tiingo (%d) исчерпан: запрос не отправлялся" % self.tiingo_max)
+            self.log.append(f)
+            return f
+        for i in range(1 if (tiingo and self.tiingo_max is not None) else 3):
+            if tiingo:
+                self.tiingo_calls += 1
             try:
                 time.sleep(self.pause)
                 req = urllib.request.Request(url, headers=headers)
@@ -959,7 +1031,7 @@ class LiveSource:
         raise ValueError(kind)
 
 
-def load_company(src, cik, tiingo):
+def load_company(src, cik, tiingo, benchmark=False):
     """Все выгрузки по одной компании: -> dict(facts, subs, book, exchange, errors, fetched)."""
     out = {"facts": None, "subs": None, "book": None, "exchange": None, "errors": [], "fetched": []}
 
@@ -982,7 +1054,9 @@ def load_company(src, cik, tiingo):
         out["subs"] = None
     prices = get("tiingo_prices", tiingo) if tiingo else None
     out["book"] = parse_prices(prices) if prices is not None else None
-    meta = get("tiingo_meta", tiingo) if tiingo else None
+    # биржа нужна только для валюты цены: бенчмарку она не нужна, а компании без цены на D1, D2 и дату панели -- тоже (группа 1 и так без цены)
+    need_exchange = bool(tiingo) and not benchmark and bool(out["book"]) and any(d in out["book"] for d in (D1, D2, PANEL_DATE))
+    meta = get("tiingo_meta", tiingo) if need_exchange else None
     out["exchange"] = ((meta or {}).get("exchangeCode") or "").strip() if meta else ""
     return out
 
@@ -997,7 +1071,7 @@ def run_check(src, companies, tickers=TICKERS, out=None, extra_fetched=()):
     for t in tickers:
         data[t] = load_company(src, companies[t]["cik"], companies[t]["tiingo"])
         fetched += data[t]["fetched"]
-    voo = load_company(src, None, BENCH)
+    voo = load_company(src, None, BENCH, benchmark=True)
     fetched += voo["fetched"]
     if out:
         write_raw(out, fetched)
@@ -1048,7 +1122,7 @@ def assemble(data, books, bench_errors=(), tickers=TICKERS):
         if p.get("split_unknown"):
             deviations.append("%s на %s: %s (панель)" % (p["ticker"], PANEL_DATE, SPLIT_UNKNOWN % p["split_unknown"]))
     for r in dates[D1]["rows"]:                  # записи без даты подачи не используются, но считаются (по компании; от D не зависят)
-        if r["undated"]["facts"] or r["undated"]["subs"]:
+        if r["undated"] and (r["undated"]["facts"] or r["undated"]["subs"]):
             deviations.append("%s: записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (
                 r["ticker"], r["undated"]["facts"], r["undated"]["subs"]))
     calc_errors = sum(1 for a in attempts if not a["ok"])
@@ -1081,6 +1155,20 @@ def _stats_line(name, st, n_days):
     return base + "; бумаг с определённой доходностью меньше %d -- медиана и набор не печатаются; бумаги: %s" % (MIN_PAPERS, ", ".join(st["tickers"]) or "—")
 
 
+def list_value_text(key, v):
+    """Значение показателя в списках п. 7.3. К5 -- годы потока, не доля: в процентах он выглядел как «484,94 %». Не число -- слова как есть."""
+    if not V.num(v):
+        return v
+    return "%s лет потока" % ru(v) if key == "K5" else pc(v)
+
+
+def rulers_winner_text(rulers):
+    """п. 6.6: какая линейка дала больше бумаг в группах «покупать» и «ждать». 0 и 0 -- не «поровну», а «ни одна»."""
+    if rulers["more_buy_wait"] == "equal" and not rulers["main"]["papers"] and not rulers["strict"]["papers"]:
+        return "ни одна (в обеих линейках таких бумаг нет)"
+    return {"main": "основная", "strict": "строгая", "equal": "поровну"}[rulers["more_buy_wait"]]
+
+
 def render_report(res, meta, probe=False):
     L = [PROBE_BANNER, ""] if probe else []
     L += ["## ДЛЯ ОПЕРАТОРА",
@@ -1111,7 +1199,7 @@ def render_report(res, meta, probe=False):
         for r in d["rows"]:
             L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
                 r["ticker"], GROUP_RU[r["group"]] + (" [ошибка расчёта]" if r.get("calc_error") else ""),
-                "; ".join(["%s: %s" % (GROUP_RU[x["group"]], x["reason"]) for x in r["reasons"]] + list(r.get("notes") or [])) or "—",
+                "; ".join(["%s: %s" % (GROUP_RU[x["group"]], x["reason"]) for x in r["reasons"]] + ["примечание: %s" % n for n in (r.get("notes") or [])]) or "—",
                 ru(r["price"]), ru(r["value"]), ru(r["buy_price"]), ru(r["strict_value"]),
                 (STRICT_RU[r["strict_answer"]] + (" (%s)" % r["strict_reason"] if r.get("strict_reason") else "")) if r.get("strict_answer") else "—",
                 pc(r["R"]) if r["R"] is not None else "не определена (%s)" % r["return_undefined_reason"], pc(r["G"]), pc(voo["G"]), pp(r["diff_pp"])))
@@ -1130,7 +1218,7 @@ def render_report(res, meta, probe=False):
               "### Две линейки (п. 6.6)", "",
               "Больше бумаг в группах «Покупать» и «Ждать» дала линейка: %s. Основная: бумаг %d, отстали от VOO %d из %d с определённой доходностью. "
               "Строгая: бумаг %d, отстали %d из %d. Вывод «какая линейка лучше» не делается: решение за оператором (п. 7.5 закона)." % (
-                  {"main": "основная", "strict": "строгая", "equal": "поровну"}[S["rulers"]["more_buy_wait"]],
+                  rulers_winner_text(S["rulers"]),
                   S["rulers"]["main"]["papers"], S["rulers"]["main"]["lagged"], S["rulers"]["main"]["defined"],
                   S["rulers"]["strict"]["papers"], S["rulers"]["strict"]["lagged"], S["rulers"]["strict"]["defined"]), ""]
     L += ["## Панель качества на %s и исходы 2019–2023 (раздел 7)" % PANEL_DATE, "",
@@ -1139,12 +1227,13 @@ def render_report(res, meta, probe=False):
     for p in res["panel"]:
         o, P = res["outcomes"][p["ticker"]], p["panel"]
         if P is None:
-            L.append("| %s | %d | %s | | | | | | | %s | %s | %s |" % (p["ticker"], p["reports"], p["why"], o["profit"], o["no_op_loss"], o["margin_kept"]))
+            L.append("| %s | %s | %s | | | | | | | %s | %s | %s |" % (p["ticker"], "не определено" if p["reports"] is None else p["reports"], p["why"], o["profit"], o["no_op_loss"], o["margin_kept"]))
             continue
         k2l = (P["K2"].get("last") or {}).get("value")
-        L.append("| %s | %d | %s | %s / %s | %s / %s / %s | %s | %s | %s / %s | %s | %s | %s | %s |" % (
+        k2 = "%s / %s" % (pc(k2l), pc(P["K2"].get("median"))) if P["K2"].get("median") is not None else (P["K2"].get("why") or "не определено: причина не названа")
+        L.append("| %s | %d | %s | %s | %s / %s / %s | %s | %s | %s / %s | %s | %s | %s | %s |" % (
             p["ticker"], p["reports"], pc(P["K1"].get("median")) if P["K1"].get("median") is not None else P["K1"].get("why"),
-            pc(k2l), pc(P["K2"].get("median")), pc(P["K3"].get("min")), pc(P["K3"].get("max")),
+            k2, pc(P["K3"].get("min")), pc(P["K3"].get("max")),
             P["K3"].get("loss_years") if P["K3"].get("loss_years") is not None else P["K3"].get("why"),
             pc(P["K4"].get("value")) if P["K4"].get("value") is not None else P["K4"].get("why"), P["K5"]["text"],
             pc(P["K6"].get("last_year")), pc(P["K6"].get("g5")), "; ".join(P["warnings"]) or "—", o["profit"], o["no_op_loss"], o["margin_kept"]))
@@ -1152,7 +1241,7 @@ def render_report(res, meta, probe=False):
     L += ["", "Компаний вне списков и предположений (п. 7.5: нет трёх годовых отчётов на %s или пяти периодов в 2019–2023): %d (%s)." % (
         PANEL_DATE, len(ex), ", ".join(ex) or "—"), ""]
     for key, ind in res["lists"]["indicators"].items():
-        fmt = lambda xs: ", ".join("%s %s" % (x["ticker"], pc(x["value"]) if V.num(x["value"]) else x["value"]) for x in sorted(
+        fmt = lambda xs: ", ".join("%s %s" % (x["ticker"], list_value_text(key, x["value"])) for x in sorted(
             xs, key=lambda x: x["ticker"])) or "—"
         L += ["### %s" % ind["title"], "- у компаний с тремя «да»: %s" % fmt(ind["all_yes"]), "- у компаний хотя бы с одним «нет»: %s" % fmt(ind["any_no"]),
               "- без «нет», но с «не определено»: %s" % fmt(ind["no_no_some_undefined"]),
@@ -1161,8 +1250,10 @@ def render_report(res, meta, probe=False):
           "Код предположений о порогах не формулирует. Порогами закона они не становятся: порог можно утвердить только после проверки на заранее записанном наборе "
           "других компаний или других лет.", "", "## Воспроизводимость (п. 3.6)", "",
           "- Хеш коммита: %s; файл закрепления sha256: %s; таблица показателей sha256: %s (версия %s)" % (
-              meta.get("commit"), meta.get("pin_sha256"), meta.get("table_sha256"), meta.get("table_version")),
-          "- Время запуска: %s; Python %s; зависимости: %s" % (meta.get("started"), meta.get("python"), ", ".join(meta.get("dependencies") or []) or "только стандартная библиотека"),
+              meta.get("commit") or NOT_RECORDED_PROBE if probe else meta.get("commit"), meta.get("pin_sha256") or NOT_RECORDED_PROBE if probe else meta.get("pin_sha256"),
+              meta.get("table_sha256"), meta.get("table_version")),
+          "- Время запуска: %s; Python %s; зависимости: %s" % (meta.get("started"), meta.get("python"), (
+              ", ".join(meta.get("dependencies") or []) or NOT_RECORDED_PROBE) if probe else (", ".join(meta.get("dependencies") or []) or "только стандартная библиотека")),
           "- Выгрузок: %d (контрольные суммы -- в run_info.json, сами ответы -- в папке raw/)" % meta.get("fetch_count", 0), "",
           "### Все попытки расчёта (в т. ч. с ошибкой)", "", "| Бумага | Дата | Вид | Результат |", "|---|---|---|---|"]
     L += ["| %s | %s | %s | %s |" % (a["ticker"], a["date"], a["kind"], "ок" if a["ok"] else "ОШИБКА: %s" % a["error"]) for a in res["attempts"]]
@@ -1281,12 +1372,35 @@ def selftest(src, tickers, out, root=ROOT):
     return res
 
 
+def make_source(a):
+    """Источник по ключам: --from-raw -- сохранённые ответы (сеть и токены не нужны), иначе живые."""
+    if a.from_raw:
+        if os.path.realpath(a.from_raw) == os.path.realpath(a.out):
+            raise NamedRefusal("RAW_OUT_SAME", "--out совпадает с --from-raw: сохранённые ответы нельзя перезаписывать")
+        if a.tiingo_max is not None:
+            raise NamedRefusal("RAW_WITH_LIMIT", "--tiingo-max не имеет смысла с --from-raw: сети нет")
+        return RawSource(a.from_raw)
+    return LiveSource(tiingo_max=a.tiingo_max)
+
+
+def report_tail(a, src):
+    """Печать после записи: число обращений к Tiingo (если живой источник) и, по ключу, REPORT.md целиком."""
+    if getattr(src, "tiingo_max", None) is not None or hasattr(src, "tiingo_calls"):
+        print("обращений к Tiingo: %d%s" % (src.tiingo_calls, " (предел %d)" % src.tiingo_max if src.tiingo_max is not None else ""))
+    if a.print_report:
+        with open(os.path.join(a.out, "REPORT.md"), encoding="utf-8") as fh:
+            sys.stdout.write(fh.read())
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("mode", nargs="?", choices=["run", "selftest"], help="run -- исторический прогон (после закрепления); selftest -- проба формата вне списка")
     ap.add_argument("--tickers", help="только для selftest: тикеры вне config/watchlist.csv через запятую")
     ap.add_argument("--make-pin", action="store_true", help="напечатать содержимое будущего файла закрепления (ничего не пишет)")
     ap.add_argument("--out", help="папка запуска (исходные ответы, входы, результат, отчёт)")
+    ap.add_argument("--print-report", action="store_true", help="после записи напечатать REPORT.md целиком в stdout")
+    ap.add_argument("--from-raw", help="папка прошлого запуска: читать ответы SEC и Tiingo из её raw/ (сети нет; --out должна быть другой папкой)")
+    ap.add_argument("--tiingo-max", type=int, help="предел обращений к Tiingo за запуск (одна попытка на обращение, без повторов; сверх предела запрос не уходит)")
     a = ap.parse_args(argv)
     try:
         if a.make_pin:
@@ -1297,17 +1411,20 @@ def main(argv=None):
                 ap.error("нужно: selftest --tickers A,B --out <папка>")
             ts = check_probe_tickers(a.tickers.split(","))      # ПЕРВОЙ: до env и до любой сети
             check_probe_out(a.out)
-            res = selftest(LiveSource(), ts, a.out)
+            src = make_source(a)
+            res = selftest(src, ts, a.out)
             print("проба готова: %s (не проверка правил)" % a.out)
+            report_tail(a, src)
             return 4 if res["deviations"] else 0
         if a.mode != "run" or not a.out or a.tickers:
             ap.error("нужно: run --out <папка> или --make-pin (--tickers -- только у selftest)")
         git_fn = git_runner(ROOT)
         pin, companies = check_lock(ROOT, git_fn, a.out)
-        src = LiveSource()
+        src = make_source(a)
         res, fetched = run_check(src, companies, out=a.out)
         write_run(a.out, res, fetched, run_meta(git_fn, os.path.join(ROOT, PIN_FILE)))
         print("готово: %s (вывод: %s)" % (a.out, res["overall"]))
+        report_tail(a, src)
         return 4 if res["deviations"] else 0
     except NamedRefusal as e:
         print("ОТКАЗ %s: %s" % (e.code, e.reason), file=sys.stderr)
