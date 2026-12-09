@@ -1,0 +1,124 @@
+{
+ "answer": "NOT_COMPUTED",
+ "answer_text": "не рассчитано: нет годового отчёта по форме 10-K; отдельные правила не приняты (раздел 6)",
+ "as_of": "2026-12-08",
+ "daily_check_thresholds": {
+  "reason": "редакция опытная, п. 7.1",
+  "value": null
+ },
+ "edition": 4,
+ "engine": null,
+ "fy_end": null,
+ "inputs": {
+  "as_of": "2026-12-08",
+  "cash": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "data_accn": null,
+  "data_filed": null,
+  "debt": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "ends": [],
+  "filings": {
+   "as_of": "2026-12-08",
+   "has_10k": false,
+   "latest_10k": null,
+   "newer_annual": null,
+   "quarterlies": null,
+   "source": "SEC EDGAR, список документов (submissions)"
+  },
+  "has_data": false,
+  "in_portfolio": false,
+  "law": {
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md",
+   "sha256": "be42ef621ac532d13ea0fa611cbf9df2cd34066dbe1bfa8790f1d51adb375a14"
+  },
+  "price": {
+   "date": "2026-12-07",
+   "input": "price",
+   "period": "закрытие 2026-12-07",
+   "source": "Tiingo",
+   "ticker": "NBIS",
+   "unit": "USD",
+   "value": 93.71
+  },
+  "price_currency": "USD",
+  "price_history": [],
+  "report_currency": {
+   "reason": "не рассчитано: разные валюты (отчётность не в долларах США: RUB)",
+   "refused": "CURRENCY_MISMATCH"
+  },
+  "series": {
+   "assets": [],
+   "capex": [],
+   "cost_of_revenue": [],
+   "current_liabilities": [],
+   "dividend_declared_ps": [],
+   "dividends_paid": [],
+   "liabilities": [],
+   "net_income": [],
+   "ocf": [],
+   "operating_income": [],
+   "revenue": [],
+   "shares_basic": [],
+   "shares_diluted": []
+  },
+  "sic": {
+   "input": "sic",
+   "name": "Services-Computer Programming, Data Processing, Etc.",
+   "period": "на день расчёта",
+   "source": "SEC EDGAR, сведения о компании",
+   "value": 7370
+  },
+  "splits": [],
+  "table": {
+   "sha256": "3f72b747d0500d8bf46da0e9ae18b1c282ceb167625e505e798eebb568437d7f",
+   "version": "2026-12-08/2"
+  },
+  "ticker": "NBIS"
+ },
+ "law": {
+  "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md",
+  "sha256": "be42ef621ac532d13ea0fa611cbf9df2cd34066dbe1bfa8790f1d51adb375a14"
+ },
+ "lines": [],
+ "portfolio": null,
+ "rank_record": null,
+ "recalc": null,
+ "reference": {
+  "age": {
+   "days": null,
+   "fy_end": null,
+   "line": "возраст данных определить не удалось",
+   "quarterlies": null,
+   "quarterlies_line": null,
+   "stale": null
+  },
+  "cash": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "computed_on": "2026-12-08",
+  "debt": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "debt_minus_cash": null,
+  "panel": null,
+  "pe_history": null
+ },
+ "refusal": {
+  "reason": "не рассчитано: нет годового отчёта по форме 10-K; отдельные правила не приняты (раздел 6)",
+  "refused": "NO_10K"
+ },
+ "status": "NOT_COMPUTED",
+ "steps": {},
+ "table": {
+  "sha256": "3f72b747d0500d8bf46da0e9ae18b1c282ceb167625e505e798eebb568437d7f",
+  "version": "2026-12-08/2"
+ },
+ "ticker": "NBIS"
+}

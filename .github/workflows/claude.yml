@@ -86,6 +86,15 @@ jobs:
             6) в карточку задачи написать короткий отчёт:
                gh issue comment ${{ github.event.issue.number }} --body "<итог + ссылка на заявку>"
 
+            НЕ РАБОТАЙ В ФОНЕ. Здесь нет человека и нет уведомлений: как только ты заканчиваешь
+            ход, сессия закрывается и всё незакоммиченное теряется. Поэтому:
+            - не запускай команды в фоне (`&`, `nohup`, run_in_background, Monitor) и не пиши
+              «жду завершения» — жди на переднем плане, с достаточным таймаутом команды;
+            - долгие проверки (полная проба мутаций) запускай ПОСЛЕ того, как ветка запушена и
+              заявка открыта; их итог допиши в заявку. Не успевает — напиши в заявке, сколько
+              пройдено и где остановился;
+            - последним действием всегда должен быть комментарий в карточку с итогом.
+
             ГРАНИЦЫ РАБОТЫ — соблюдать строго, они экономят лимит подписки оператора:
             - работай в новейшем каталоге CONSILIUM_REPO_v4_2_* И в корневых tools/, config/,
               Reports/floor1/, Reports/pilot_*/, а также создавай mailbox/REPORT_* — если
@@ -107,6 +116,36 @@ jobs:
           name: claude-session-log
           path: /home/runner/work/_temp/claude-execution-output.json
           if-no-files-found: warn
+
+      - name: Итог сессии в журнал (для разбора прогонов без результата)
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          p = "/home/runner/work/_temp/claude-execution-output.json"
+          if not os.path.exists(p):
+              print("протокола сессии нет")
+              raise SystemExit(0)
+          try:
+              data = json.load(open(p, encoding="utf-8"))
+          except Exception as e:
+              print("протокол сессии не разобран:", repr(e)[:200])
+              raise SystemExit(0)
+          msgs = data if isinstance(data, list) else [data]
+          res = [m for m in msgs if isinstance(m, dict) and m.get("type") == "result"]
+          if not res:
+              print("в протоколе нет итоговой записи")
+              raise SystemExit(0)
+          r = res[-1]
+          den = r.get("permission_denials") or []
+          print("ходов:", r.get("num_turns"), "| отказов в разрешении:", len(den))
+          for d in den[:10]:
+              if isinstance(d, dict):
+                  print("ОТКАЗ В РАЗРЕШЕНИИ:", d.get("tool_name"),
+                        json.dumps(d.get("tool_input"), ensure_ascii=False)[:500])
+          print("=== ПОСЛЕДНИЙ ОТВЕТ АГЕНТА ===")
+          print(str(r.get("result") or "(пусто)")[:6000])
+          PY
 
       - name: Уведомить карточку, если бот не успел или упал
         if: failure() || cancelled()

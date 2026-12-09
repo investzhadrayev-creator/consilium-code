@@ -74,6 +74,7 @@ def run_node_suite():
                 os.path.join(TESTS_DIR, "test_parse_di.js"),
                 os.path.join(TESTS_DIR, "test_verify_entity.js"),
                 os.path.join(TESTS_DIR, "test_brief_render.js"),
+                os.path.join(TESTS_DIR, "test_brief_render_cli.js"),
                 os.path.join(TESTS_DIR, "test_fp_merge.js"),
                 os.path.join(TESTS_DIR, "test_lite_assemble.js"),
                 os.path.join(TESTS_DIR, "test_parse_verdict.js"),
