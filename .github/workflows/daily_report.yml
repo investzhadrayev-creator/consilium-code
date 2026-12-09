@@ -18,11 +18,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Опоздавший слот расписания GitHub — пропуск (вовремя запускают часы clock.yml)
+        if: github.event_name == 'schedule'
+        run: |
+          # Слоты расписания начинаются в 15:37 UTC. Запуск по расписанию раньше 15:00 UTC — это вчерашний слот,
+          # который GitHub исполнил с опозданием на 9–13 ч. Его файл получил бы сегодняшнюю дату и
+          # заблокировал бы вечерний запуск от часов (так было 09.12.2026). Поэтому он ничего не делает.
+          echo "событие schedule, сейчас $(date -u +%H:%M) UTC"
+          if [ "$(date -u +%-H)" -lt 15 ]; then
+            echo "опоздавший вчерашний слот: пропуск"
+            echo "LATE_SLOT=1" >> "$GITHUB_ENV"
+          fi
       - name: Идемпотентность (результат дня уже на main?)
+        if: env.LATE_SLOT != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/schedule_guard.py check daily-report
-      - if: env.ALREADY_PUBLISHED != '1'
+      - if: env.ALREADY_PUBLISHED != '1' && env.LATE_SLOT != '1'
         env:
           GH_TOKEN: ${{ github.token }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -32,7 +44,7 @@ jobs:
           OPERATOR_EMAIL: ${{ secrets.OPERATOR_EMAIL }}
         run: python3 tools/daily_report.py
       - name: Валидатор данных на main за 26 ч (замена PR-проверке, которая не стартует на auto/* PR)
-        if: always() && env.ALREADY_PUBLISHED != '1'
+        if: always() && env.ALREADY_PUBLISHED != '1' && env.LATE_SLOT != '1'
         env:
           GH_TOKEN: ${{ github.token }}   # валидатор проверяет через gh api, кем слит PR с DECISION
         run: |
