@@ -334,10 +334,12 @@ def compare_one(ticker, I, facts, inst):
     ends = I.get("ends") or []
     sd = (I.get("series") or {}).get("shares_diluted") or []
     early = V_early(sd, ends)
+    import valuation_v4 as V
+    warn = [l for l in VAL._shares_after_answer(after) if l.startswith(V.SH_EARLY_WARNING)] if after.get("status") == "OK" else []   # п. 1.1: печатается рядом с ответом
     return {"ticker": ticker, "fy_end": ends[0] if ends else None, "data_accn": I.get("data_accn"), "engine": after.get("engine"),
             "before": _code(before), "after": _code(after), "after_refusal": (after.get("refusal") or {}).get("reason"),
             "applies": sc.get("applies"), "cover": sc.get("cover"), "printed_eps": sc.get("printed_eps"), "proportion": sc.get("proportion"),
-            "stop": sc.get("stop"), "early_unread": early, "facts_read": isinstance(facts, dict) and "facts" in facts,
+            "stop": sc.get("stop"), "early_unread": early, "early_warning": warn[0] if warn else None, "facts_read": isinstance(facts, dict) and "facts" in facts,
             "has_10k": bool((I.get("filings") or {}).get("has_10k"))}
 
 
@@ -378,17 +380,18 @@ def _state(st):
 def table_row(c):
     t = c["ticker"]
     if not c["facts_read"] and c["applies"] is not True:
-        return "| %s | — | не сверялась: нет входов (%s) | — | — | — | %s → %s |" % (
+        return "| %s | — | не сверялась: нет входов (%s) | — | — | — | — | %s → %s |" % (
             t, "нет годового 10-K в файле базы" if not c["has_10k"] else "companyfacts не получен", c["before"], c["after"])
     ck, ek, pf = c["cover"], c["printed_eps"], c["proportion"]
     if not c["applies"]:
         why = ("остановлен п. 1.1 (число акций не прочитано)" if (c["stop"] or {}).get("refused") == "SHARES_UNREAD" else
                "расчёт остановлен до проверок: %s" % (c["after_refusal"] or "причина не названа"))
-        return "| %s | %s | %s | — | — | — | %s → %s%s |" % (t, c["engine"] or "—", why, c["before"], c["after"], "" if c["before"] == c["after"] else " (**ИЗМЕНИЛСЯ**)")
+        return "| %s | %s | %s | — | — | — | нет | %s → %s%s |" % (t, c["engine"] or "—", why, c["before"], c["after"], "" if c["before"] == c["after"] else " (**ИЗМЕНИЛСЯ**)")
     yrs = " / ".join(_r(y.get("ratio")) if y.get("checked") else "—" for y in ek["years"])
-    return "| %s | %s | %s %s | %s | %s | %s | %s → %s%s |" % (
+    return "| %s | %s | %s %s | %s | %s | %s | %s | %s → %s%s |" % (
         t, c["engine"] or "—", _state(ck["state"]), _r(ck.get("ratio")), _state(ek["state"]), yrs,
-        "да" if pf.get("fired") else "нет" if pf.get("fired") is not None else "не определён", c["before"], c["after"],
+        "да" if pf.get("fired") else "нет" if pf.get("fired") is not None else "не определён",
+        ("да (годы: %s)" % ", ".join(x["fy_end"][:4] for x in c["early_unread"])) if c.get("early_warning") else "нет", c["before"], c["after"],
         " (не изменился)" if c["before"] == c["after"] else " (**ИЗМЕНИЛСЯ**)")
 
 
@@ -475,7 +478,7 @@ def build_report(cases, ctx, argv_line, commit, skipped_no_input):
          "Коды ответов — как в расчёте, без слов рекомендаций.", ""]
     L += ["## 1. Таблица по всем компаниям списка", "",
           "Отношения: п. 1.2 — S0 ÷ сумма классов на обложке; п. 1.3 — по годам T / T−1 / T−2 (расчётная ÷ напечатанная); «—» — год не проверен.", "",
-          "| Компания | Движок | Обложка (1.2) | Печатная (1.3) | Отношения по годам | Признак 1.4 | Ответ до → после |", "|---|---|---|---|---|---|---|"]
+          "| Компания | Движок | Обложка (1.2) | Печатная (1.3) | Отношения по годам | Признак 1.4 | Предупреждение об укороченной истории числа акций | Ответ до → после |", "|---|---|---|---|---|---|---|---|"]
     L += [table_row(c) for c in cases]
     L.append("")
     det = [c for c in cases if needs_detail(c)]
@@ -528,6 +531,8 @@ def build_report(cases, ctx, argv_line, commit, skipped_no_input):
         L += [""] + detail_lines(smr, I, facts)[2:]
     L += ["", "## 5. Годы T−3…T−5 с не положительным или непрочитанным числом акций, все компании", ""]
     any_early = False
+    warned = [c["ticker"] for c in cases if c.get("early_warning")]
+    L += ["Предупреждение «внимание: история числа акций укорочена…» печатается рядом с ответом у: %s." % (", ".join(warned) or "нет таких компаний"), ""]
     for c in cases:
         if c["early_unread"]:
             any_early = True

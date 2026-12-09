@@ -733,6 +733,22 @@ class TestReport(unittest.TestCase):
         self.assertIn("TST: ФГ до %s — ноль (значение в данных: 0); ФГ до %s — ноль (значение в данных: 0)" % (T.end(2021), T.end(2020)),
                       SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", []))
 
+    def test_the_report_names_the_companies_with_the_shortened_history_warning_in_a_column_and_in_the_summary(self):
+        f = facts_a()
+        rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+        next(r for r in rows if r["end"] == T.end(2021))["val"] = 0
+        c, I = self.case(f)
+        g = facts_a()
+        c2, I2 = self.case(g)
+        self.assertTrue(c["early_warning"].startswith("внимание: история числа акций укорочена"))
+        self.assertIsNone(c2["early_warning"])
+        text = SS.build_report([dict(c, ticker="SHORT"), dict(c2, ticker="FULL")], {"SHORT": (I, f), "FULL": (I2, g)}, "cmd", "abc", [])
+        self.assertIn("| Предупреждение об укороченной истории числа акций |", text)
+        row = lambda t: [x for x in text.split("\n") if x.startswith("| %s |" % t)][0]      # noqa: E731
+        self.assertIn("да (годы: 2021)", row("SHORT"))
+        self.assertNotIn("да (годы", row("FULL"))
+        self.assertIn("печатается рядом с ответом у: SHORT.", text)
+
     def test_every_table_row_has_the_header_cell_count_including_a_company_without_inputs(self):
         f = facts_a()
         c, I = self.case(f)
