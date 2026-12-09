@@ -586,9 +586,11 @@ def shares_check_inputs(facts, I, cover_instance=None):
     if cover_instance is not None:
         out["cover"] = check_instance(cover_instance, accn, ends[0]) if ends and ends[0] else refusal("NO_DATA", "нет годов")
         out["cover_source"] = "экземпляр XBRL документа %s" % cover_instance.get("accn")
+        out["cover_source_kind"] = "instance"
     else:
         out["cover"] = cover_values(facts, accn) if accn else refusal("NOT_READ", "номер документа расчёта не определён")
         out["cover_source"] = "companyfacts (экземпляра XBRL нет; класс не назван)"
+        out["cover_source_kind"] = "companyfacts_fallback"      # экземпляр не прочитан (или не запрашивался): число с обложки взято из сводных данных без разреза по классам
     years = []
     for i in range(3):
         e = ends[i] if i < len(ends) else None

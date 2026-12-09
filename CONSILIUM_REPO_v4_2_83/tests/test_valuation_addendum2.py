@@ -885,16 +885,35 @@ class TestSecondNote(unittest.TestCase):
         self.assertEqual(R["refusal"]["reason"], COVER_NOT_RUN)
 
     def test_the_line_has_the_source_and_the_date_of_the_cover_and_says_when_the_source_names_no_classes(self):
-        R = calc(facts_a())                                         # companyfacts: класс не назван
+        R = calc(facts_a())                                         # экземпляр не прочитан: companyfacts без разреза по классам
         line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
         self.assertIn("companyfacts", line)
         self.assertIn(T.filed(2025), line)
-        self.assertIn("источник не называет классы", line)
+        self.assertIn(VAL.COVER_FALLBACK_NOTE, line)
+        self.assertEqual(R["shares_check"]["cover"]["source_kind"], "companyfacts_fallback")
+        self.assertEqual(R["shares_check"]["cover"]["source_note"], VAL.COVER_FALLBACK_NOTE)
         inst = xml_instance([("us-gaap:CommonClassAMember", 10 * M)])
-        R = calc(facts_a(cover=None), inst=inst)
+        R = calc(facts_a(cover=None), inst=inst)                    # экземпляр прочитан, класс один: ни одной из двух фраз
         line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
         self.assertIn("экземпляр XBRL", line)
         self.assertNotIn("источник не называет классы", line)
+        self.assertNotIn(VAL.COVER_FALLBACK_NOTE, line)
+        ck = R["shares_check"]["cover"]
+        self.assertEqual((ck["source_kind"], ck["source_note"]), ("instance", None))
+        inst = xml_instance([("us-gaap:CommonClassAMember", 10 * M)])    # экземпляр прочитан, значение одно и без названного класса: класс один, фраза не печатается
+        inst["cover"][0]["class"] = None
+        R = calc(facts_a(cover=None), inst=inst)
+        line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
+        self.assertNotIn("источник не называет классы", line)
+        self.assertNotIn(VAL.COVER_FALLBACK_NOTE, line)
+
+    def test_instance_read_with_several_values_and_an_unnamed_class_says_so_but_not_the_fallback(self):
+        inst = xml_instance([("us-gaap:CommonClassAMember", 5 * M), ("us-gaap:CommonClassBMember", 5 * M)])
+        inst["cover"][1]["class"] = None
+        R = calc(facts_a(cover=None), inst=inst)
+        line = [x for x in VAL.render_text(R).split("\n") if x.startswith(TITLE)][0]
+        self.assertIn("источник не называет классы", line)
+        self.assertNotIn(VAL.COVER_FALLBACK_NOTE, line)
 
     def test_printed_eps_in_another_currency_is_not_a_checked_year_and_the_reason_is_printed(self):
         for mk in (facts_a, facts_b):
@@ -992,6 +1011,41 @@ class TestSecondNote(unittest.TestCase):
         self.assertIn("SHARES_COVER_NOT_BASED", V.SHARES_REFUSALS)
         self.assertIn("SHARES_PROPORTION_UNDEFINED", V.SHARES_REFUSALS)
         self.assertEqual((SS.POINTS["SHARES_COVER_NOT_BASED"], SS.POINTS["SHARES_PROPORTION_UNDEFINED"]), ("п. 1.2", "п. 1.4"))
+
+    def test_the_list_of_stop_codes_is_exactly_the_codes_the_code_can_raise(self):
+        import re
+        codes = set()
+        for f in ("valuation_v4.py", "valuation.py", "valuation_gather.py", "valuation_history.py", "valuation_rank.py"):
+            with open(os.path.join(REPO, "..", "tools", f), encoding="utf-8") as fh:
+                codes |= set(re.findall(r'"(SHARES_[A-Z_]+)"', fh.read()))
+        self.assertEqual(codes, set(V.SHARES_REFUSALS))          # код отказа, которого нет в перечне (или перечень с лишним), читался бы потребителями по-разному
+        self.assertEqual(set(SS.POINTS), set(V.SHARES_REFUSALS))
+
+    def test_every_stop_code_reaches_the_rank_table_the_place_line_and_the_text_without_a_rank_record(self):
+        for code in V.SHARES_REFUSALS:
+            reason = "не рассчитано: тестовая причина %s" % code
+            R = calc(facts_a())
+            R["shares_check"]["stop"] = {"refused": code, "reason": reason}
+            R["rank_record"] = None                                        # панели нет, а расчёт остановлен
+            self.assertIn("не вошла: тестовая причина %s" % code, VAL._place_line(R))
+            with tempfile.TemporaryDirectory() as d:                       # единственный вызов rank_list -- через scan_dir
+                with open(os.path.join(d, "STP_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
+                    json.dump(R, fh, ensure_ascii=False)
+                recs, missing = RANK.scan_dir(d, T.AS_OF)
+            self.assertEqual((recs, missing), ([], [{"ticker": "STP", "reason": "не вошла: тестовая причина %s" % code}]))
+
+    def test_rank_list_is_called_only_through_scan_dir(self):
+        import glob
+        for f in glob.glob(os.path.join(REPO, "..", "tools", "*.py")):
+            if os.path.basename(f) in ("valuation_v4.py", "mutation_probe.py"):
+                continue
+            with open(f, encoding="utf-8") as fh:
+                src = fh.read()
+            if "rank_list(" in src and os.path.basename(f) not in ("valuation_rank.py",):
+                self.fail("прямой вызов rank_list в %s: причина «не вошла» там не доедет" % f)
+        with open(os.path.join(REPO, "..", "tools", "valuation_rank.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn("scan_dir(a.dir, a.as_of)", src)
 
     def test_p_1_1_is_skipped_for_each_of_the_three_earlier_refusals_and_the_earlier_refusal_is_kept(self):
         def zero_shares():

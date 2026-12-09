@@ -327,6 +327,9 @@ def _shares_base(I):
             "applies": False, "unread": False, "early_unread": [], "cover": None, "printed_eps": None, "proportion": None, "stop": None}
 
 
+COVER_FALLBACK_NOTE = "экземпляр отчёта не прочитан, число акций на обложке взято из сводных данных SEC без разреза по классам"
+
+
 def _shares_checks(sc, I, c, eng):
     """Проверки 1.2, 1.3, 1.4 по входам I["shares_check"]; заполняет блок sc; -> отказ (п. 1.5) или None. Нет входа -- «не выполнена», не «пройдена»."""
     SC = I.get("shares_check") or {}
@@ -344,7 +347,15 @@ def _shares_checks(sc, I, c, eng):
             cover_adj = [x["val"] * kc for x in cover]
             classes = [{"class": x.get("class"), "end": x.get("end"), "raw": x["val"], "adjusted": x["val"] * kc} for x in cover]
     ck = V.cover_check(s0, cover_adj, unbased)
-    ck["classes_named"] = any(x.get("class") for x in cover) if isinstance(cover, list) else None      # источник не называет классы -- это печатается рядом (п. 1.6)
+    ck["classes_named"] = any(x.get("class") for x in cover) if isinstance(cover, list) else None
+    ck["source_kind"] = SC.get("cover_source_kind")
+    # что печатается рядом с результатом (п. 1.6): экземпляр не прочитан -- отдельный случай; экземпляр прочитан -- про классы только если значений несколько и не у всех назван класс
+    if ck["source_kind"] == "companyfacts_fallback":
+        ck["source_note"] = COVER_FALLBACK_NOTE
+    elif isinstance(cover, list) and len(cover) > 1 and not all(x.get("class") for x in cover):
+        ck["source_note"] = "источник не называет классы акций"
+    else:
+        ck["source_note"] = None
     ck.update(s0=s0, doc_accn=SC.get("cover_accn"), doc_filed=SC.get("cover_filed"), source=SC.get("cover_source"), split_factor=kc, classes=classes,
               limits=[float(V.COVER_LO), float(V.COVER_HI)],
               refusal=cover if is_ref(cover) else (None if cover_adj else refusal("NOT_BASED" if unbased else "NOT_READ", unbased or ck.get("why_text") or "обложка не прочитана")))
@@ -407,7 +418,7 @@ def _shares_line(R):
     if ck["ratio"] is not None:
         a += " (отношение %s; число акций в расчёте %s; на обложке документа %s: %s, сумма %s; %s%s)" % (
             fm(ck["ratio"], "%.4f"), fm(ck["s0"], "%.0f"), ck["doc_accn"], cls, fm(ck["sum"], "%.0f"), src,
-            "" if ck.get("classes_named") else "; источник не называет классы акций")
+            "; " + ck["source_note"] if ck.get("source_note") else "")
     else:
         a += " (%s; %s)" % ((ck.get("refusal") or {}).get("reason") or "обложка не прочитана", src)
     def _yr(y):
