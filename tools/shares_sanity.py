@@ -25,6 +25,10 @@ companyfacts (класса не называет) -- запасной источ
   python3 tools/shares_sanity.py --facts-dir DIR/facts [--instances-dir DIR/inst] [--json] [ТИКЕР ...]
       офлайн из сохранённого: companyfacts из DIR/<ТИКЕР>.json; экземпляры из каталога --instances-dir, файл <ТИКЕР>_<accession>.xml
       (без --instances-dir экземпляров нет: обложка из companyfacts без классов, это видно в cover_source).
+  python3 tools/shares_sanity.py --addendum2-report (--live | --facts-dir DIR [--instances-dir DIR]) [--json] [ТИКЕР ...]
+      отчёт сверки проверок числа акций по дополнению 2 (пп. 1.1–1.4): для каждого тикера списка ответ «до» (сохранённые входы как есть) и
+      «после» (те же входы + обложка и напечатанная прибыль из SEC, замок дополнения 2 включён принудительно -- режим измерения, файла закона
+      в репозитории нет); таблица, исходные значения для разбора вручную, годы T−3…T−5 с непрочитанным числом акций. Только чтение; Tiingo не вызывается.
   --json  -- вывод строк как JSON (все отказы с причиной, базис цены и файл базы);  без него -- таблица, базис цены и отказы.
 Без тикеров -- все тикеры базы, у которых последний файл оценки видел годовой 10-K.
 """
@@ -306,6 +310,243 @@ def render_summary(summ):
 fetch_instance = G.fetch_instance
 
 
+# ----------------------------------------------------------------------------- отчёт сверки по дополнению 2 (пп. 1.1–1.4)
+
+MEASURE_LOCK = {"accepted": True, "file": G.V.ADDENDUM2_FILE,
+                "sha256": "режим измерения: замок включён принудительно, файла закона в репозитории нет"}
+EPS_TAG_RE = ("Diluted", "AvailableToCommon", "EarningsPerShare", "NetIncomeLoss", "ProfitLoss", "WeightedAverage")
+
+
+def _code(R):
+    return R.get("answer") if isinstance(R, dict) else None
+
+
+def compare_one(ticker, I, facts, inst):
+    """Одна компания: ответ до (входы как лежат в базе) и после (те же входы + входы дополнения 2). -> dict. Чистая функция по входам."""
+    import copy
+    before = VAL.compute(copy.deepcopy(I))
+    J = copy.deepcopy(I)
+    J["addendum2"] = dict(MEASURE_LOCK)
+    if J.get("ends") and isinstance(facts, dict) and "facts" in facts:
+        J["shares_check"] = G.shares_check_inputs(facts, J, inst)
+    after = VAL.compute(J)
+    sc = after.get("shares_check") or {}
+    ends = I.get("ends") or []
+    sd = (I.get("series") or {}).get("shares_diluted") or []
+    early = V_early(sd, ends)
+    return {"ticker": ticker, "fy_end": ends[0] if ends else None, "data_accn": I.get("data_accn"), "engine": after.get("engine"),
+            "before": _code(before), "after": _code(after), "after_refusal": (after.get("refusal") or {}).get("reason"),
+            "applies": sc.get("applies"), "cover": sc.get("cover"), "printed_eps": sc.get("printed_eps"), "proportion": sc.get("proportion"),
+            "stop": sc.get("stop"), "early_unread": early, "facts_read": isinstance(facts, dict) and "facts" in facts,
+            "has_10k": bool((I.get("filings") or {}).get("has_10k"))}
+
+
+def V_early(series, ends):
+    import valuation_v4 as V
+    return [{k: v for k, v in x.items() if k != "index"} for x in V.shares_early_unread(series, ends)]
+
+
+def year_tags(facts, end):
+    """Все показатели годового периода, заканчивающегося end, по которым читается прибыль на акцию: имя, единица, начало периода, значение, документ.
+    Только то, что лежит в данных: причина расхождений не домысливается."""
+    out = []
+    for tax, d in ((facts or {}).get("facts") or {}).items():
+        for tag, rec in d.items():
+            if not any(k in tag for k in EPS_TAG_RE):
+                continue
+            for unit, rows in (rec.get("units") or {}).items():
+                for r in rows:
+                    if r.get("end") == end and r.get("start") and r.get("form") == G.ANNUAL_FORM:
+                        out.append({"tag": "%s:%s" % (tax, tag), "unit": unit, "start": r["start"], "end": end, "val": r.get("val"),
+                                    "accn": r.get("accn"), "filed": r.get("filed")})
+    return sorted(out, key=lambda x: (x["tag"], x["accn"] or "", x["start"]))
+
+
+def _r(x, f="%.4f"):
+    return "—" if x is None else (f % x).replace(".", ",")
+
+
+def _n(x):
+    return "—" if x is None else ("{:,.0f}".format(x) if abs(x) >= 1000 else ("%.4g" % x)).replace(",", " ").replace(".", ",")
+
+
+def _state(st):
+    import valuation_v4 as V
+    return V.STATE_RU.get(st, "—") if st else "—"
+
+
+def table_row(c):
+    t = c["ticker"]
+    if not c["facts_read"] and c["applies"] is not True:
+        return "| %s | — | не сверялась: нет входов (%s) | | | | | %s → %s |" % (
+            t, "нет годового 10-K в файле базы" if not c["has_10k"] else "companyfacts не получен", c["before"], c["after"])
+    ck, ek, pf = c["cover"], c["printed_eps"], c["proportion"]
+    if not c["applies"]:
+        why = ("остановлен п. 1.1 (число акций не прочитано)" if (c["stop"] or {}).get("refused") == "SHARES_UNREAD" else
+               "расчёт остановлен до проверок: %s" % (c["after_refusal"] or "причина не названа"))
+        return "| %s | %s | %s | — | — | — | %s → %s%s |" % (t, c["engine"] or "—", why, c["before"], c["after"], "" if c["before"] == c["after"] else " (**ИЗМЕНИЛСЯ**)")
+    yrs = " / ".join(_r(y.get("ratio")) if y.get("checked") else "—" for y in ek["years"])
+    return "| %s | %s | %s %s | %s | %s | %s | %s → %s%s |" % (
+        t, c["engine"] or "—", _state(ck["state"]), _r(ck.get("ratio")), _state(ek["state"]), yrs,
+        "да" if pf.get("fired") else "нет" if pf.get("fired") is not None else "не определён", c["before"], c["after"],
+        " (не изменился)" if c["before"] == c["after"] else " (**ИЗМЕНИЛСЯ**)")
+
+
+def needs_detail(c):
+    if c["before"] != c["after"]:
+        return True
+    if not c["applies"]:
+        return bool(c["stop"])
+    return c["cover"]["state"] != "passed" or c["printed_eps"]["state"] != "passed" or bool(c["proportion"].get("fired"))
+
+
+def detail_lines(c, I, facts):
+    """Исходные значения: каждое отношение пересчитывается вручную (единицы, даты периодов, документ SEC, название показателя)."""
+    L = ["### %s" % c["ticker"], "",
+         "Ответ до → после: %s → %s. Движок: %s. Документ расчёта (годовой 10-K): %s, ФГ до %s." % (c["before"], c["after"], c["engine"] or "не выбран", c["data_accn"], c["fy_end"])]
+    if c["after_refusal"]:
+        L.append("Отказ после: %s" % c["after_refusal"])
+    ck, ek = c["cover"], c["printed_eps"]
+    if c["applies"] and ck:
+        L += ["", "**П. 1.2, обложка (%s).** Число акций расчёта S0 = %s (разводнённое средневзвешенное последнего ФГ × сплиты после подачи документа, коэффициент %s). "
+              "Показатель `dei:EntityCommonStockSharesOutstanding`, единица shares, источник: %s, документ %s (подан %s)." % (
+                  _state(ck["state"]), _n(ck.get("s0")), ck.get("split_factor"), ck.get("source"), ck.get("doc_accn"), ck.get("doc_filed"))]
+        for x in ck.get("classes") or []:
+            L.append("- класс `%s`, на %s: %s (на базе S0: %s)" % (x.get("class") or "не назван", x.get("end"), _n(x.get("raw")), _n(x.get("adjusted"))))
+        if not ck.get("classes") and ck.get("refusal"):
+            L.append("- обложка не прочитана: %s" % ck["refusal"].get("reason"))
+        L.append("- сумма на базе S0: %s; отношение S0 / сумма = %s; пределы [%s; %s]" % (_n(ck.get("sum")), _r(ck.get("ratio")), _r(ck["limits"][0]), _r(ck["limits"][1])))
+        L += ["", "**П. 1.3, напечатанная прибыль на акцию (%s).** Пределы [%s; %s], год с |напечатанная| < %s не проверяется. "
+              "Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), "
+              "напечатанная `us-gaap:EarningsPerShareDiluted` (USD/shares)." % (_state(ek["state"]), _r(ek["limits"][0]), _r(ek["limits"][1]), _r(ek["min_printed"], "%.2f"))]
+        S = I.get("series") or {}
+        for i, y in enumerate(ek["years"]):
+            ni = (S.get("net_income") or [None] * 3)[i] if i < len(S.get("net_income") or []) else None
+            sd = (S.get("shares_diluted") or [None] * 3)[i] if i < len(S.get("shares_diluted") or []) else None
+            L.append("- ФГ до %s: чистая прибыль %s (документ %s); разводнённое число акций %s (документ %s); по расчёту %s; напечатано %s (документ %s)%s; отношение %s" % (
+                y.get("end"), _n(y.get("net_income")), (ni or {}).get("accn"), _n(y.get("diluted_shares_raw")), (sd or {}).get("accn"), _r(y.get("computed"), "%.4f"),
+                _r(y.get("printed"), "%.4f") if y.get("printed") is not None else ("несколько: %s" % y.get("printed_all") if y.get("ambiguous") else "не прочитано"),
+                y.get("accn"), "" if not y.get("printed_refusal") else " [отказ: %s]" % y["printed_refusal"].get("reason"),
+                _r(y.get("ratio")) if y.get("checked") else "год не проверен (%s)" % y.get("why")))
+    pf = c.get("proportion") or {}
+    if c["applies"] and pf:
+        L += ["", "**П. 1.4.** капитализация %s; чистая прибыль %s; свободный поток %s; выручка %s; признак: %s." % (
+            _n(pf.get("market_cap")), _n(pf.get("net_income")), _n(pf.get("fcf")), _n(pf.get("revenue")),
+            "да" if pf.get("fired") else "нет" if pf.get("fired") is not None else "не определён")]
+    return L
+
+
+def year_block(c, facts, year_end):
+    """MP-вид: все показатели прибыли на акцию за ФГ year_end так, как лежат в companyfacts, плюс произведение напечатанной разводнённой на число акций."""
+    rows = year_tags(facts, year_end)
+    L = ["Показатели годового периода, закончившегося %s, как они лежат в companyfacts (форма 10-K):" % year_end, ""]
+    L += ["| показатель | единица | начало периода | значение | документ | подан |", "|---|---|---|---|---|---|"]
+    for r in rows:
+        L.append("| `%s` | %s | %s | %s | %s | %s |" % (r["tag"], r["unit"], r["start"], r["val"], r["accn"], r["filed"]))
+    def pick(tag):
+        v = [r for r in rows if r["tag"] == tag]
+        return v
+    dil, eps = pick("us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding"), pick("us-gaap:EarningsPerShareDiluted")
+    L.append("")
+    seen = set()
+    for d in dil:
+        for e in eps:
+            if d["accn"] == e["accn"] and (d["accn"], d["val"], e["val"]) not in seen:
+                seen.add((d["accn"], d["val"], e["val"]))
+                L.append("Документ %s: напечатанная разводнённая %s × разводнённое число акций %s = %s" % (d["accn"], e["val"], d["val"], _n(e["val"] * d["val"])))
+    return L
+
+
+def build_report(cases, ctx, argv_line, commit, skipped_no_input):
+    """Текст отчёта. cases -- список compare_one; ctx[t] = (I, facts)."""
+    import datetime
+    L = ["# Сверка проверок числа акций (дополнение 2, пп. 1.1–1.4) на живых данных: отчёт измерения", "",
+         "Команда: `%s`" % argv_line, "Коммит ветки #804 (`claude/shares-checks-addendum-2`): `%s`" % commit,
+         "Дата прогона: %s. Входы: сохранённые `Reports/base/<ТИКЕР>/*_valuation.json` (последний файл тикера) и SEC (companyfacts, XBRL-экземпляр документа расчёта). "
+         "Tiingo не вызывался. Расчёты на прошлых датах не делались. Замок дополнения 2 включён принудительно (режим измерения: файла закона в репозитории нет)." % datetime.date.today().isoformat(),
+         "«До» — расчёт по сохранённым входам как они лежат в базе; «после» — те же входы плюс входы дополнения 2 и правила п. 1.1 с решением архитектора по годам T−3…T−5. "
+         "Коды ответов — как в расчёте, без слов рекомендаций.", ""]
+    L += ["## 1. Таблица по всем компаниям списка", "",
+          "Отношения: п. 1.2 — S0 ÷ сумма классов на обложке; п. 1.3 — по годам T / T−1 / T−2 (расчётная ÷ напечатанная); «—» — год не проверен.", "",
+          "| Компания | Движок | Обложка (1.2) | Печатная (1.3) | Отношения по годам | Признак 1.4 | Ответ до → после |", "|---|---|---|---|---|---|---|"]
+    L += [table_row(c) for c in cases]
+    L.append("")
+    det = [c for c in cases if needs_detail(c)]
+    L += ["## 2. Исходные значения по компаниям, где что-то не «пройдена» или ответ меняется", "",
+          "Компании: %s." % (", ".join(c["ticker"] for c in det) or "нет"), ""]
+    for c in det:
+        I, facts = ctx[c["ticker"]]
+        L += detail_lines(c, I, facts) + [""]
+    mp = next((c for c in cases if c["ticker"] == "MP"), None)
+    L += ["## 3. MP, год 2024", ""]
+    if mp is None or "MP" not in ctx:
+        L.append("MP не вошла в прогон.")
+    else:
+        I, facts = ctx["MP"]
+        e24 = next((e for e in (I.get("ends") or []) if e and e.startswith("2024")), None)
+        if not e24 or not isinstance(facts, dict):
+            L.append("Данных за 2024 год нет (companyfacts не получен или года нет в ряду).")
+        else:
+            L += year_block(mp, facts, e24)
+            L += ["", "Причина расхождения не домысливается: выше только то, что читается из данных."]
+    L += ["", "## 4. SMR", ""]
+    smr = next((c for c in cases if c["ticker"] == "SMR"), None)
+    if smr is None:
+        L.append("SMR не вошла в прогон.")
+    else:
+        I, facts = ctx["SMR"]
+        sd = (I.get("series") or {}).get("shares_diluted") or []
+        L.append("Разводнённое число акций (`us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding`, shares), как в данных:")
+        L.append("")
+        for x in sd:
+            L.append("- ФГ до %s: %s (документ %s, подан %s)" % ((x or {}).get("end"), (x or {}).get("value", x), (x or {}).get("accn"), (x or {}).get("filed")))
+        L += ["", "Проверки: п. 1.1 — %s; п. 1.2 — %s %s; п. 1.3 — %s (отношения по годам: %s). Ответ после п. 1 записки: %s (до: %s)%s." % (
+            "отказа нет" if (smr["stop"] or {}).get("refused") != "SHARES_UNREAD" else "ОТКАЗ: %s" % smr["stop"]["reason"],
+            _state((smr["cover"] or {}).get("state")), _r((smr["cover"] or {}).get("ratio")),
+            _state((smr["printed_eps"] or {}).get("state")), " / ".join(_r(y.get("ratio")) if y.get("checked") else "—" for y in ((smr["printed_eps"] or {}).get("years") or [])),
+            smr["after"], smr["before"], ("; причина после: %s" % smr["after_refusal"]) if smr["after_refusal"] else "")]
+        L += [""] + detail_lines(smr, I, facts)[2:]
+    L += ["", "## 5. Годы T−3…T−5 с не положительным или непрочитанным числом акций, все компании", ""]
+    any_early = False
+    for c in cases:
+        if c["early_unread"]:
+            any_early = True
+            L.append("- %s: %s" % (c["ticker"], "; ".join("ФГ до %s — %s (значение в данных: %s)" % (x["fy_end"], x["kind"], x["value"]) for x in c["early_unread"])))
+    if not any_early:
+        L.append("Таких компаний нет.")
+    if skipped_no_input:
+        L += ["", "Без входов (нет файла базы или нет годов): %s." % ", ".join(skipped_no_input)]
+    ch = [c for c in cases if c["before"] != c["after"]]
+    L += ["", "## 6. Итог", ""]
+    def point(c):
+        st = (c["stop"] or {}).get("refused")
+        pts = {"SHARES_UNREAD": "п. 1.1", "SHARES_COVER_FAILED": "п. 1.2", "SHARES_COVER_NOT_RUN": "п. 1.2", "SHARES_EPS_FAILED": "п. 1.3",
+               "SHARES_EPS_NOT_RUN": "п. 1.3", "SHARES_PROPORTION_NOT_CHECKED": "п. 1.4"}
+        return pts.get(st, "не по проверкам числа акций")
+    L.append("Ответ меняется у: %s." % ("; ".join("%s (%s → %s, %s)" % (c["ticker"], c["before"], c["after"], point(c)) for c in ch) or "ни у одной компании"))
+    return "\n".join(L) + "\n"
+
+
+def report_main(argv, files, facts_for, inst_for):
+    import subprocess
+    cases, ctx, skipped = [], {}, []
+    for t, p in files.items():
+        I = load_inputs(p)
+        if not I.get("ends"):
+            skipped.append(t)
+        facts = facts_for(t) if I.get("ends") else None
+        inst = inst_for(t, I.get("data_accn")) if I.get("ends") else None
+        cases.append(compare_one(t, I, facts, inst))
+        ctx[t] = (I, facts)
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or "не определён"
+    line = "python3 tools/shares_sanity.py " + " ".join(argv)
+    if "--json" in argv:
+        print(json.dumps({"command": line, "commit": commit, "cases": cases}, ensure_ascii=False, indent=1, sort_keys=True, default=str))
+    else:
+        print(build_report(cases, ctx, line, commit, skipped), end="")
+    return 0
+
+
 def _opt(argv, name):
     return argv[argv.index(name) + 1] if name in argv else None
 
@@ -372,6 +613,8 @@ def main(argv):
             p = p if p in have else have[-1]
             with open(p, encoding="utf-8") as fh:
                 return parse_instance(fh.read(), os.path.basename(p)[len(t) + 1:-4])
+    if "--addendum2-report" in argv:
+        return report_main(argv, files, facts_for, inst_for)
     rows, skipped = run(files, facts_for, inst_for)
     summ = summarize(rows)
     if "--json" in argv:

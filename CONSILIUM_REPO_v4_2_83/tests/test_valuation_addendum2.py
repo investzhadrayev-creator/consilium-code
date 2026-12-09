@@ -28,6 +28,7 @@ import valuation as VAL    # noqa: E402
 import valuation_gather as G    # noqa: E402
 import valuation_history as H    # noqa: E402
 import valuation_rank as RANK    # noqa: E402
+import shares_sanity as SS    # noqa: E402
 import valuation_v4 as V    # noqa: E402
 
 M = T.M
@@ -675,6 +676,47 @@ class TestHistory(unittest.TestCase):
             {"end": "2021-02-19", "val": 900 * M, "accn": TH.accn(2020), "fy": 2020, "fp": "FY", "form": "10-K", "filed": "2021-02-20"}]}}}
         r, I, att = self.cell(f)
         self.assertIn(COVER_FAILED, [x["reason"] for x in r["reasons"]])
+
+
+class TestReport(unittest.TestCase):
+    """Режим отчёта сверки tools/shares_sanity.py --addendum2-report: «до» и «после» считает рабочий расчёт, не отдельный код."""
+
+    def case(self, facts, inst=None):
+        I = build(facts, a2=OFF)                 # входы «как лежат в базе»: без входов дополнения 2
+        self.assertNotIn("shares_check", I)
+        return SS.compare_one("TST", I, facts, inst), I
+
+    def test_the_answer_after_is_the_answer_of_the_working_calculation_and_a_changed_answer_is_named_with_its_point(self):
+        f = facts_a(cover=(10 * M * 100,))        # на обложке в 100 раз больше акций, чем в расчёте
+        c, I = self.case(f)
+        self.assertEqual(c["before"], VAL.compute(build(f, a2=OFF))["answer"])
+        self.assertEqual(c["after"], "NOT_COMPUTED")
+        self.assertEqual(c["stop"]["refused"], "SHARES_COVER_FAILED")
+        text = SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", [])
+        self.assertIn("Ответ меняется у: TST (%s → NOT_COMPUTED, п. 1.2)" % c["before"], text)
+        self.assertIn("**ИЗМЕНИЛСЯ**", text)
+        self.assertIn("### TST", text)                                    # у компании с изменившимся ответом есть блок исходных значений
+        self.assertIn("`dei:EntityCommonStockSharesOutstanding`", text)
+        self.assertIn("Команда: `cmd`", text)
+        self.assertIn("`abc`", text)
+
+    def test_a_clean_company_does_not_change_and_has_no_detail_block(self):
+        f = facts_a()
+        c, I = self.case(f)
+        self.assertEqual(c["before"], c["after"])
+        self.assertFalse(SS.needs_detail(c))
+        self.assertIn("Ответ меняется у: ни у одной компании", SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", []))
+
+    def test_older_years_with_zero_shares_are_listed_with_the_raw_value_and_do_not_change_the_answer(self):
+        f = facts_a()
+        rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+        for y in (2021, 2020):
+            next(r for r in rows if r["end"] == T.end(y))["val"] = 0
+        c, I = self.case(f)
+        self.assertEqual([(x["fy_end"], x["value"]) for x in c["early_unread"]], [(T.end(2021), 0), (T.end(2020), 0)])
+        self.assertEqual(c["before"], c["after"])
+        self.assertIn("TST: ФГ до %s — ноль (значение в данных: 0); ФГ до %s — ноль (значение в данных: 0)" % (T.end(2021), T.end(2020)),
+                      SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", []))
 
 
 class TestPin(unittest.TestCase):
