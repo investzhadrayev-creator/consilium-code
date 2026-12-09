@@ -511,7 +511,7 @@ def build_report(cases, ctx, argv_line, commit, skipped_no_input):
     for c in cases:
         if c["early_unread"]:
             any_early = True
-            L.append("- %s: %s" % (c["ticker"], "; ".join("ФГ до %s — %s (значение в данных: %s)" % (x["fy_end"], x["kind"], x["value"]) for x in c["early_unread"])))
+            L.append("- %s: %s" % (c["ticker"], "; ".join("ФГ до %s — %s (%s)" % (x["fy_end"], x["kind"], "значение в данных: %s" % x["value"] if x["value"] is not None else "значения в данных нет") for x in c["early_unread"])))
     if not any_early:
         L.append("Таких компаний нет.")
     if skipped_no_input:
