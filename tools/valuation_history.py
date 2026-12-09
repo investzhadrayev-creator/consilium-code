@@ -185,20 +185,22 @@ def git_runner(root=ROOT):
     return run
 
 
-def addendum_state():
-    """Состояние дополнения 1 в рабочем дереве СЕЙЧАС: то же чтение, которым build_inputs решает, читать ли Деньги и Долг по дополнению."""
-    info = G.addendum_info()
+def addendum_state(root=None):
+    """Состояние дополнения 1 в рабочем дереве СЕЙЧАС: то же чтение, которым build_inputs решает, читать ли Деньги и Долг по дополнению.
+    Один вызов -- одно чтение файла; корень -- репозиторий, другой только явным параметром root."""
+    info = G.addendum_info(root)
     return {"accepted": V.addendum_on(info), "sha256": info.get("sha256") if V.addendum_on(info) else None}
 
 
-def pin_content_expected(git_fn):
+def pin_content_expected(git_fn, root=None):
     """Что должно лежать в файле закрепления для ТЕКУЩЕГО кода: -> dict (поля, которые считает инструмент)."""
     rc, head = git_fn(["rev-parse", "HEAD"])
     if rc != 0 or not head:
         raise NamedRefusal("GIT_UNAVAILABLE", "не удалось получить хеш текущего коммита (git rev-parse HEAD)")
+    ad = addendum_state(root)        # ОДНО чтение: «принято» и контрольная сумма из одного и того же состояния файла
     return {"commit": head, "table_sha256": G.table_info()["sha256"], "table_version": G.TABLE_VERSION, "params": run_params(),
             "prereg_sha256": _file_sha(os.path.join(ROOT, PREREG_FILE)), "law_sha256": _file_sha(os.path.join(ROOT, LAW_FILE)),
-            "addendum1_accepted": addendum_state()["accepted"], "addendum1_sha256": addendum_state()["sha256"],
+            "addendum1_accepted": ad["accepted"], "addendum1_sha256": ad["sha256"],
             "boundary_tests": [{k: t[k] for k in ("id", "expected", "got")} for t in run_boundary_tests()]}
 
 
@@ -268,7 +270,7 @@ def check_lock(root=ROOT, git_fn=None, out_dir=None):
     """Отказывается (NamedRefusal), если закрепление не выполнено. Возвращает (pin, таблица компаний)."""
     git_fn = git_fn or git_runner(root)
     pin = read_pin_from_commit(git_fn)
-    exp = pin_content_expected(git_fn)
+    exp = pin_content_expected(git_fn, root)
     rec = pin.get("commit")
     if not (isinstance(rec, str) and HASH_RE.fullmatch(rec)):
         raise NamedRefusal("PIN_COMMIT_INVALID", "хеш коммита в файле закрепления не 40 шестнадцатеричных знаков: %r" % (rec,))
@@ -297,11 +299,11 @@ def check_lock(root=ROOT, git_fn=None, out_dir=None):
     return pin, check_companies(pin)
 
 
-def make_pin(git_fn=None):
+def make_pin(git_fn=None, root=None):
     """Текст будущего файла закрепления (в mailbox/ не пишется). Поля, которые заполняет архитектор, пустые."""
     git_fn = git_fn or git_runner(ROOT)
     check_tree_clean(git_fn)
-    exp = pin_content_expected(git_fn)
+    exp = pin_content_expected(git_fn, root)
     exp["companies"] = [{"ticker": t, "cik": "", "tiingo": "", "share_class": ""} for t in TICKERS]
     bt = run_boundary_tests()
     head = ["## ДЛЯ ОПЕРАТОРА",

@@ -339,7 +339,7 @@ def _provenance_problems(I):
     return bad
 
 
-def can_publish(R, text=None):
+def can_publish(R, text=None, root=None):
     """-> (ok, [причины]). Сверяет напечатанное с ПЕРЕСЧЁТОМ по тем же входам (для обоих движков): R обязан совпасть с compute(R["inputs"]),
     а text -- с render_text пересчёта. Файл закона редакции 4 должен лежать в репозитории (п. 0.7); пороги цены -- пустые с причиной (п. 7.1)."""
     why = []
@@ -350,9 +350,9 @@ def can_publish(R, text=None):
         return False, why + ["в выходе нет входов расчёта: сверить нечем"]
     if R.get("edition") != EDITION:
         why.append("выход не по редакции 4")
-    if V.addendum_on(I.get("addendum1")) and not V.addendum_accepted(I.get("addendum1"), G.ADDENDUM_ROOT or ROOT):
+    if V.addendum_on(I.get("addendum1")) and not V.addendum_accepted(I.get("addendum1"), root or ROOT):
         why.append(ADDENDUM_NOT_ACCEPTED)
-    if not V.addendum_on(I.get("addendum1")) and os.path.isfile(os.path.join(G.ADDENDUM_ROOT or ROOT, V.ADDENDUM1_FILE)):
+    if not V.addendum_on(I.get("addendum1")) and os.path.isfile(os.path.join(root or ROOT, V.ADDENDUM1_FILE)):
         why.append(ADDENDUM_FILE_IGNORED)       # замок и файл разошлись в обратную сторону: файл есть, а выход читал по-старому
     try:
         R2 = compute(I)
@@ -369,9 +369,9 @@ def can_publish(R, text=None):
     return (not why), why
 
 
-def guarded(R, text=None):
+def guarded(R, text=None, root=None):
     """Если публиковать нельзя -- R заменяется отказом PUBLISH_GUARD (ни ответа, ни цен)."""
-    ok, why = can_publish(R, text)
+    ok, why = can_publish(R, text, root)
     if ok:
         return R
     G2 = dict(R)
@@ -762,10 +762,10 @@ def _not_computed_values(R):
 
 # ----------------------------------------------------------------------------- вывод: файлы и команда
 
-def render_outputs(R, text=None):
+def render_outputs(R, text=None, root=None):
     """-> (json_text, txt_text) для ОДНОГО и того же R, прошедшего защиту. Не прошёл -- в оба файла идёт отказ защиты."""
     t = text if text is not None else render_text(R)
-    R = guarded(R, t)
+    R = guarded(R, t, root)
     if R["status"] != "OK" or R.get("refusal"):
         t = render_text(R)
     return json.dumps(R, ensure_ascii=False, indent=1, sort_keys=True), t
@@ -813,7 +813,7 @@ EXIT_HELP = """Коды возврата:
 Файлы пишутся парой: оба или ни одного (временные имена и переименование)."""
 
 
-def main(argv=None):
+def main(argv=None, root=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EXIT_HELP)
     ap.add_argument("ticker", nargs="?")
     ap.add_argument("--ticker", dest="ticker_opt")
@@ -841,7 +841,7 @@ def main(argv=None):
     I = G.live_inputs(t, a.as_of, token)
     I["in_portfolio"] = bool(a.portfolio)
     R = compute(I)
-    jtext, ttext = render_outputs(R)      # оба текста готовы до записи любого файла
+    jtext, ttext = render_outputs(R, root=root)      # оба текста готовы до записи любого файла
     R = json.loads(jtext)
     os.makedirs(a.out_dir, exist_ok=True)
     base = os.path.join(a.out_dir, "%s_%s_valuation" % (t, a.as_of))

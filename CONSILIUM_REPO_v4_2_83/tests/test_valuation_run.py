@@ -24,7 +24,17 @@ import valuation as VAL    # noqa: E402
 import valuation_gather as G    # noqa: E402
 import valuation_rank as RANK    # noqa: E402
 import valuation_v4 as V    # noqa: E402
-G.ADDENDUM_ROOT = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # замок по файлу: тест не зависит от того, слит ли файл дополнения 1
+NO_TREE = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # дерево без файла дополнения 1: тест не зависит от того, слит ли файл; передаётся явным параметром, глобалей нет
+NO_AD = G.addendum_info(root=NO_TREE)
+
+
+def build_inputs(*a, **k):
+    k.setdefault("addendum", NO_AD)
+    return G.build_inputs(*a, **k)
+
+
+def can_publish(R, text=None):
+    return VAL.can_publish(R, text, root=NO_TREE)
 
 AS_OF = "2026-12-08"
 YEARS = [2020, 2021, 2022, 2023, 2024, 2025]
@@ -94,7 +104,7 @@ def make_rows(price=15.0, splits=()):
 
 
 def inputs(price=15.0, facts=None, subs=None, rows=None, exchange="NASDAQ", ticker="TST", splits=()):
-    return G.build_inputs(ticker, AS_OF, facts if facts is not None else make_facts(), subs if subs is not None else make_subs(),
+    return build_inputs(ticker, AS_OF, facts if facts is not None else make_facts(), subs if subs is not None else make_subs(),
                           rows if rows is not None else make_rows(price, splits), exchange)
 
 
@@ -266,7 +276,7 @@ class TestGatherRules(unittest.TestCase):
         self.assertEqual(amend["status"], "OK")                 # поправка новым годовым отчётом не считается
 
     def test_no_sec_data_is_named_refusal(self):
-        R = run(G.build_inputs("TST", AS_OF, None, make_subs(), make_rows(), "NASDAQ"))
+        R = run(build_inputs("TST", AS_OF, None, make_subs(), make_rows(), "NASDAQ"))
         self.assertEqual(R["refusal"]["refused"], "NO_FACTS")
         self.assertEqual(R["answer"], "NOT_COMPUTED")
 
@@ -344,7 +354,7 @@ class TestEngineARun(unittest.TestCase):
         self.assertEqual(a["line"], V.STALE_LINE)
         self.assertIn("подано квартальных отчётов (10-Q): 2", VAL.render_text(A()))
         self.assertFalse(run(inputs(subs=make_subs()))["reference"]["age"]["quarterlies"] is None)
-        nolist = G.build_inputs("TST", AS_OF, make_facts(), None, make_rows(), "NASDAQ")
+        nolist = build_inputs("TST", AS_OF, make_facts(), None, make_rows(), "NASDAQ")
         self.assertIn("определить не удалось", VAL.compute(nolist)["reference"]["age"]["quarterlies_line"])
 
     def test_balance_by_year_feeds_k1_and_k2(self):
@@ -547,13 +557,13 @@ class TestEngineBRun(unittest.TestCase):
         out = tempfile.mkdtemp()
         with mock.patch.object(G, "live_inputs", return_value=inputs(5.0, facts=loss_facts())), mock.patch.dict(os.environ, {"TIINGO_TOKEN": "x", "SEC_USER_AGENT": "t t@t"}):
             with redirect_stdout(io.StringIO()):
-                self.assertEqual(VAL.main(["TST", "--as-of", AS_OF, "--out-dir", out]), 0)
+                self.assertEqual(VAL.main(["TST", "--as-of", AS_OF, "--out-dir", out], root=NO_TREE), 0)
         out2 = tempfile.mkdtemp()
         with mock.patch.object(G, "live_inputs", return_value=inputs(5.0, facts=make_facts(drop=("CostOfRevenue", "OperatingIncomeLoss"), NetIncomeLoss=fact_rows({y: -1 * M for y in YEARS}),
                                                                                               NetCashProvidedByUsedInOperatingActivities=fact_rows({y: 18 * M for y in YEARS if y != 2025})))), \
                 mock.patch.dict(os.environ, {"TIINGO_TOKEN": "x", "SEC_USER_AGENT": "t t@t"}):
             with redirect_stdout(io.StringIO()):
-                self.assertEqual(VAL.main(["TST", "--as-of", AS_OF, "--out-dir", out2]), 4)
+                self.assertEqual(VAL.main(["TST", "--as-of", AS_OF, "--out-dir", out2], root=NO_TREE), 4)
 
     def test_b_never_recalculates_on_a_new_price(self):
         R = A(5.0, facts=loss_facts())
@@ -571,41 +581,41 @@ class TestPublishGuard(unittest.TestCase):
 
     def test_untouched_outputs_of_both_engines_pass(self):
         for R in (self.A, self.B):
-            ok, why = VAL.can_publish(R, VAL.render_text(R))
+            ok, why = can_publish(R, VAL.render_text(R))
             self.assertTrue(ok, why)
             RR = json.loads(json.dumps(R))           # после записи в файл и чтения -- то же
-            self.assertTrue(VAL.can_publish(RR, VAL.render_text(RR))[0])
+            self.assertTrue(can_publish(RR, VAL.render_text(RR))[0])
 
     def test_printed_buy_price_differing_from_recalculation_blocks(self):
         R = copy.deepcopy(self.A)
         R["steps"]["buy_price"] += 1
-        ok, why = VAL.can_publish(R)
+        ok, why = can_publish(R)
         self.assertFalse(ok)
         self.assertTrue(any("steps" in w for w in why))
 
     def test_printed_answer_of_engine_b_differing_from_recalculation_blocks(self):
         R = copy.deepcopy(self.B)
         R["answer"], R["answer_text"] = "SPEC_REQUIRED_NOT_ABOVE", "Спекулятивная бумага: требуемый рост не выше фактического"
-        self.assertFalse(VAL.can_publish(R)[0])
+        self.assertFalse(can_publish(R)[0])
 
     def test_changed_input_without_recalculation_blocks(self):
         R = copy.deepcopy(self.A)
         R["inputs"]["series"]["net_income"][0]["value"] *= 2
-        self.assertFalse(VAL.can_publish(R)[0])
+        self.assertFalse(can_publish(R)[0])
 
     def test_text_not_matching_recalculation_blocks(self):
         t = VAL.render_text(self.A).replace("Ждать", "Покупать").replace("Не покупать", "Покупать")
-        self.assertFalse(VAL.can_publish(self.A, t + "лишняя строка\n")[0])
+        self.assertFalse(can_publish(self.A, t + "лишняя строка\n")[0])
 
     def test_law_file_of_edition_4_must_be_accepted(self):
         R = copy.deepcopy(self.A)
         R["law"]["sha256"] = "0" * 64
-        ok, why = VAL.can_publish(R)
+        ok, why = can_publish(R)
         self.assertFalse(ok)
         self.assertIn(VAL.LAW_NOT_ACCEPTED, why)
         R2 = copy.deepcopy(self.A)
         R2["law"]["file"] = "mailbox/DECISION_2026-12-07_VALUATION_RULES_v3.md"
-        self.assertFalse(VAL.can_publish(R2)[0])
+        self.assertFalse(can_publish(R2)[0])
         self.assertEqual(VAL.LAW_FILE, "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md")
         self.assertTrue(os.path.isfile(os.path.join(VAL.ROOT, VAL.LAW_FILE)))
 
@@ -614,27 +624,27 @@ class TestPublishGuard(unittest.TestCase):
         for R in (self.A, self.B):
             bad = copy.deepcopy(R)
             bad["daily_check_thresholds"] = {"value": 51.18, "reason": None}
-            ok, why = VAL.can_publish(bad)
+            ok, why = can_publish(bad)
             self.assertFalse(ok)
             self.assertTrue(any("пороги" in w for w in why))
             bad2 = copy.deepcopy(R)
             bad2["daily_check_thresholds"] = {"value": None, "reason": None}       # пусто, но без причины
-            self.assertFalse(VAL.can_publish(bad2)[0])
+            self.assertFalse(can_publish(bad2)[0])
 
     def test_missing_provenance_blocks(self):
         R = copy.deepcopy(self.A)
         del R["inputs"]["series"]["revenue"][0]["accn"]
-        ok, why = VAL.can_publish(R)
+        ok, why = can_publish(R)
         self.assertFalse(ok)
         self.assertTrue(any("документа SEC" in w for w in why))
         R = copy.deepcopy(self.A)
         R["inputs"]["price"]["period"] = ""
-        self.assertFalse(VAL.can_publish(R)[0])
+        self.assertFalse(can_publish(R)[0])
 
     def test_blocked_output_prints_no_answer_and_no_prices(self):
         R = copy.deepcopy(self.A)
         R["steps"]["V"] += 5
-        j, t = VAL.render_outputs(R)
+        j, t = VAL.render_outputs(R, root=NO_TREE)
         out = json.loads(j)
         self.assertEqual((out["status"], out["answer"]), ("NOT_COMPUTED", "NOT_COMPUTED"))
         self.assertEqual(out["steps"], {})
@@ -644,7 +654,7 @@ class TestPublishGuard(unittest.TestCase):
     def test_missing_inputs_cannot_be_checked(self):
         R = copy.deepcopy(self.A)
         del R["inputs"]
-        self.assertFalse(VAL.can_publish(R)[0])
+        self.assertFalse(can_publish(R)[0])
 
 
 # ----------------------------------------------------------------------------- п. 2.13: пересчёт на новую цену
@@ -659,7 +669,7 @@ class TestRecalc(unittest.TestCase):
         self.assertIsNone(ref)
         self.assertEqual(new["steps"]["V"], self.R["steps"]["V"])
         self.assertEqual(new["steps"]["price"], 12.0)
-        self.assertTrue(VAL.can_publish(new)[0])
+        self.assertTrue(can_publish(new)[0])
         T = VAL.render_text(new)
         self.assertIn("не пересчитываются: они посчитаны на 08.12.2026", T)
         self.assertEqual(new["reference"]["computed_on"], AS_OF)
@@ -695,7 +705,7 @@ class TestCommand(unittest.TestCase):
     def call(self, argv, I, env=None):
         with mock.patch.object(G, "live_inputs", return_value=I), mock.patch.dict(os.environ, self.ENV if env is None else env, clear=env is not None):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                return VAL.main(argv)
+                return VAL.main(argv, root=NO_TREE)
 
     def test_exit_codes_and_file_names(self):
         out = tempfile.mkdtemp()
@@ -715,7 +725,7 @@ class TestCommand(unittest.TestCase):
         self.call(["TST", "--as-of", AS_OF, "--out-dir", out], inputs())
         R = json.load(open(os.path.join(out, "TST_2026-12-08_valuation.json"), encoding="utf-8"))
         T = open(os.path.join(out, "TST_2026-12-08_valuation.txt"), encoding="utf-8").read()
-        self.assertTrue(VAL.can_publish(R, T)[0])
+        self.assertTrue(can_publish(R, T)[0])
         self.assertEqual(R["edition"], 4)
         self.assertEqual(R["law"]["file"], VAL.LAW_FILE)
 

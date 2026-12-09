@@ -25,18 +25,8 @@ import valuation as VAL    # noqa: E402,F401
 import valuation_gather as G    # noqa: E402
 import valuation_history as H    # noqa: E402
 import valuation_v4 as V    # noqa: E402
-_NO_ADDENDUM_ROOT = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # замок по файлу: тест не зависит от того, слит ли файл дополнения 1
-_SAVED_ADDENDUM_ROOT = []
-
-
-def setUpModule():
-    # подмена только на время этого файла и с возвратом: состояние не утекает в другие тесты набора
-    _SAVED_ADDENDUM_ROOT.append(G.ADDENDUM_ROOT)
-    G.ADDENDUM_ROOT = _NO_ADDENDUM_ROOT
-
-
-def tearDownModule():
-    G.ADDENDUM_ROOT = _SAVED_ADDENDUM_ROOT.pop()
+NO_TREE = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # дерево без файла дополнения 1: передаётся явным параметром root, глобалей нет
+NO_AD = G.addendum_info(root=NO_TREE)
 
 M = 1_000_000
 PREREG = open(os.path.join(REPO, H.PREREG_FILE), encoding="utf-8").read()
@@ -215,6 +205,7 @@ COMPANIES = [{"ticker": t, "cik": str(1000 + i), "tiingo": t, "share_class": "о
 
 class TestLock(unittest.TestCase):
     def setUp(self):
+        self.tree = NO_TREE
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = os.path.join(self.tmp.name, "pin.md")
@@ -222,7 +213,7 @@ class TestLock(unittest.TestCase):
         self.addCleanup(PIN_ON_DISK.__setitem__, 0, None)
 
     def pin(self, git=None, mutate=None):
-        exp = H.pin_content_expected(git or fake_git())
+        exp = H.pin_content_expected(git or fake_git(), self.tree)
         exp["companies"] = copy.deepcopy(COMPANIES)
         if mutate:
             mutate(exp)
@@ -231,12 +222,12 @@ class TestLock(unittest.TestCase):
 
     def code(self, git=None):
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, git or fake_git())
+            H.check_lock(self.tree, git or fake_git())
         return cm.exception.code
 
     def test_a_matching_pin_lets_the_run_start(self):
         self.pin()
-        pin, comp = H.check_lock(REPO, fake_git())
+        pin, comp = H.check_lock(self.tree, fake_git())
         self.assertEqual(sorted(comp), sorted(H.TICKERS))
 
     def test_no_pin_file_refuses(self):
@@ -251,7 +242,7 @@ class TestLock(unittest.TestCase):
         self.pin(mutate=lambda e: e.update(commit="b" * 40))
         self.assertEqual(self.code(fake_git(ancestor=False)), "PIN_COMMIT_MISMATCH")
         self.assertEqual(self.code(fake_git(ancestor=True, changed=["tools/valuation.py"])), "PIN_COMMIT_MISMATCH")
-        pin, _ = H.check_lock(REPO, fake_git(ancestor=True, changed=["mailbox/PIN.md", "journal/a.log", "Reports/x/y.md"]))
+        pin, _ = H.check_lock(self.tree, fake_git(ancestor=True, changed=["mailbox/PIN.md", "journal/a.log", "Reports/x/y.md"]))
         self.assertEqual(pin["commit"], "b" * 40)
 
     def test_after_the_pin_a_change_anywhere_but_mailbox_journal_reports_refuses(self):
@@ -303,20 +294,18 @@ class TestLock(unittest.TestCase):
         return d
 
     def with_tree(self, root):
-        old = G.ADDENDUM_ROOT
-        G.ADDENDUM_ROOT = root
-        self.addCleanup(setattr, G, "ADDENDUM_ROOT", old)
+        self.tree = root          # явный корень для вызовов этого теста; модульных переменных не трогаем
 
     def test_the_pin_records_whether_the_addendum_is_accepted_and_its_checksum(self):
-        exp = H.pin_content_expected(fake_git())
+        exp = H.pin_content_expected(fake_git(), self.tree)
         self.assertEqual((exp["addendum1_accepted"], exp["addendum1_sha256"]), (False, None))
         root = self.addendum_root()
         self.with_tree(root)
-        exp = H.pin_content_expected(fake_git())
+        exp = H.pin_content_expected(fake_git(), self.tree)
         self.assertEqual((exp["addendum1_accepted"], exp["addendum1_sha256"]), (True, G.addendum_info(root=root)["sha256"]))
-        self.assertIn("Дополнение 1 принято: да (sha256 файла %s)" % exp["addendum1_sha256"], H.make_pin(fake_git()))
+        self.assertIn("Дополнение 1 принято: да (sha256 файла %s)" % exp["addendum1_sha256"], H.make_pin(fake_git(), self.tree))
         self.with_tree(os.path.join(self.tmp.name, "нет такого каталога"))
-        self.assertIn("Дополнение 1 принято: нет.", H.make_pin(fake_git()))
+        self.assertIn("Дополнение 1 принято: нет.", H.make_pin(fake_git(), self.tree))
 
     def test_property_any_difference_between_the_pinned_and_the_present_state_of_the_addendum_refuses(self):
         a, b = self.addendum_root("файл А\n"), self.addendum_root("файл Б\n")
@@ -327,9 +316,26 @@ class TestLock(unittest.TestCase):
                 self.pin()
                 self.with_tree(present)
                 if pinned == present:
-                    H.check_lock(REPO, fake_git())      # то же состояние -- замок пропускает
+                    H.check_lock(self.tree, fake_git())      # то же состояние -- замок пропускает
                 else:
                     self.assertEqual(self.code(), "PIN_ADDENDUM_MISMATCH", (pinned, present))
+
+    def test_property_the_pin_reads_the_addendum_once_so_accepted_and_checksum_come_from_one_state(self):
+        # файл «меняется» между чтениями: каждое чтение отдаёт другое состояние. Один вызов -- одно состояние; два вызова разошлись бы
+        states = [G.addendum_info(root=self.addendum_root("А\n")), G.addendum_info(root=NO_TREE)]
+        calls = []
+
+        def flip(root=None):
+            calls.append(root)
+            return states[min(len(calls) - 1, 1)]
+        with mock.patch.object(G, "addendum_info", side_effect=flip):
+            exp = H.pin_content_expected(fake_git(), self.tree)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual((exp["addendum1_accepted"], exp["addendum1_sha256"]), (True, states[0]["sha256"]))
+        for st in states:                                           # «принято» без контрольной суммы и наоборот -- невозможны
+            with mock.patch.object(G, "addendum_info", return_value=st):
+                e = H.pin_content_expected(fake_git(), self.tree)
+            self.assertEqual(e["addendum1_accepted"], e["addendum1_sha256"] is not None)
 
     def test_a_pin_that_does_not_state_the_addendum_at_all_refuses_even_when_the_file_is_absent(self):
         for drop in ("addendum1_accepted", "addendum1_sha256"):
@@ -344,7 +350,7 @@ class TestLock(unittest.TestCase):
             e["companies"][3]["cik"] = ""
         self.pin(mutate=blank)
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, fake_git())
+            H.check_lock(self.tree, fake_git())
         self.assertEqual(cm.exception.code, "PIN_COMPANIES_INCOMPLETE")
         self.assertIn(H.TICKERS[3], cm.exception.reason)
         self.pin(mutate=lambda e: e.update(companies=e["companies"][:-1]))
@@ -353,7 +359,7 @@ class TestLock(unittest.TestCase):
     def test_no_git_hash_refuses_instead_of_guessing(self):
         self.pin()
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, fake_git(fail_rev=True))
+            H.check_lock(self.tree, fake_git(fail_rev=True))
         self.assertEqual(cm.exception.code, "GIT_UNAVAILABLE")
 
     def test_the_real_repo_has_no_pin_so_the_command_refuses_before_any_network(self):
@@ -366,7 +372,7 @@ class TestLock(unittest.TestCase):
 
     def test_make_pin_prints_blank_fields_and_boundary_results_and_writes_nothing(self):
         before = set(os.listdir(os.path.join(REPO, "mailbox")))
-        text = H.make_pin(fake_git())
+        text = H.make_pin(fake_git(), self.tree)
         self.assertEqual(set(os.listdir(os.path.join(REPO, "mailbox"))), before)
         self.assertTrue(text.startswith("## ДЛЯ ОПЕРАТОРА"))
         pin = H.parse_pin(text)
@@ -377,7 +383,7 @@ class TestLock(unittest.TestCase):
         with self.assertRaises(H.NamedRefusal) as cm:                 # незаполненное закрепление замок не пропускает
             with open(self.path, "w", encoding="utf-8") as fh:
                 fh.write(text)
-            H.check_lock(REPO, fake_git())
+            H.check_lock(self.tree, fake_git())
         self.assertEqual(cm.exception.code, "PIN_COMPANIES_INCOMPLETE")
 
     def test_make_pin_refuses_on_a_dirty_tree(self):
@@ -391,10 +397,10 @@ class TestPastDateRule(unittest.TestCase):
     def test_a_report_filed_on_day_D_is_not_used_but_the_day_before_is(self):
         D = H.D1
         on_d = hfacts(filed_fn=lambda y: D if y == 2020 else "%d-02-20" % (y + 1))
-        r = G.build_inputs("T", D, H.filter_facts(on_d, D), None, {}, "NASDAQ")
+        r = G.build_inputs("T", D, H.filter_facts(on_d, D), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertEqual(r["ends"][0], fy_end(2019))                       # 2020 подан в день D -- не используется
         before = hfacts(filed_fn=lambda y: "2021-12-30" if y == 2020 else "%d-02-20" % (y + 1))
-        r = G.build_inputs("T", D, H.filter_facts(before, D), None, {}, "NASDAQ")
+        r = G.build_inputs("T", D, H.filter_facts(before, D), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertEqual(r["ends"][0], fy_end(2020))                       # на день раньше -- используется
 
     def test_a_later_restatement_is_not_used_the_value_from_the_earlier_document_stays(self):
@@ -403,10 +409,10 @@ class TestPastDateRule(unittest.TestCase):
         base = next(x for x in ni if x["end"] == fy_end(2020))
         ni.append(dict(base, val=999 * M, accn="0000000009-22-RESTATE", filed="2022-03-01"))       # пересчёт ПОСЛЕ D1
         ni.append(dict(base, val=7 * M, accn="0000000009-21-REVISED", filed="2021-06-01"))         # пересчёт ДО D1 -- берётся он
-        I = G.build_inputs("T", H.D1, H.filter_facts(facts, H.D1), None, {}, "NASDAQ")
+        I = G.build_inputs("T", H.D1, H.filter_facts(facts, H.D1), None, {}, "NASDAQ", addendum=NO_AD)
         x = I["series"]["net_income"][0]
         self.assertEqual((x["value"], x["accn"]), (7 * M, "0000000009-21-REVISED"))
-        I2 = G.build_inputs("T", H.D1, H.filter_facts(facts, "2021-06-01"), None, {}, "NASDAQ")
+        I2 = G.build_inputs("T", H.D1, H.filter_facts(facts, "2021-06-01"), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertNotEqual(I2["series"]["net_income"][0]["accn"], "0000000009-21-REVISED")      # поданный В день D -- не берётся
 
     def test_the_filter_is_strictly_before_D_for_submissions_too(self):
@@ -420,7 +426,7 @@ class TestPastDateRule(unittest.TestCase):
 
     def test_a_split_after_D_is_not_applied_and_a_split_on_D_is(self):
         b = book(splits={"2022-06-01": 4.0, "2021-12-31": 2.0})
-        r = G.build_inputs("T", H.D1, None, None, H.book_rows(b, H.D1), "NASDAQ")
+        r = G.build_inputs("T", H.D1, None, None, H.book_rows(b, H.D1), "NASDAQ", addendum=NO_AD)
         self.assertEqual([s["date"] for s in r["splits"]], ["2021-12-31"])
         rows = H.book_rows(b, H.D1)
         self.assertNotIn("2022-06-01", rows)
@@ -446,7 +452,7 @@ class TestPastDateRule(unittest.TestCase):
     def test_facts_from_the_working_calculation_equal_the_tool_row(self):
         facts, subs = hfacts(), hsubs()
         r = row_at(20.0, facts=facts, subs=subs)
-        I = G.build_inputs("TST", H.D1, H.filter_facts(facts, H.D1), H.filter_submissions(subs, H.D1), H.book_rows(book({H.D1: 20.0}), H.D1), "NASDAQ")
+        I = G.build_inputs("TST", H.D1, H.filter_facts(facts, H.D1), H.filter_submissions(subs, H.D1), H.book_rows(book({H.D1: 20.0}), H.D1), "NASDAQ", addendum=NO_AD)
         R = VAL.compute(I)
         self.assertEqual((r["value"], r["buy_price"], r["group"]), (R["steps"]["V"], R["steps"]["buy_price"], R["answer"]))
         self.assertEqual(r["engine"], R["engine"])
@@ -461,7 +467,7 @@ class TestPastDateRule(unittest.TestCase):
         self.assertTrue(I["cash"]["components"])
 
     def test_a_year_filed_before_D_but_the_last_of_the_list_ends_after_D_is_ignored(self):
-        I = G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), None, {}, "NASDAQ")
+        I = G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), None, {}, "NASDAQ", addendum=NO_AD)
         self.assertNotIn(fy_end(2021), I["ends"])
 
 
@@ -540,7 +546,7 @@ class TestGroups(unittest.TestCase):
 class TestStrictInRows(unittest.TestCase):
     def test_strict_value_is_the_working_ruler_and_the_answer_follows_the_rule(self):
         r = row_at(1.0)
-        c = VAL._context(G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), H.filter_submissions(hsubs(), H.D1), {}, "NASDAQ"))
+        c = VAL._context(G.build_inputs("T", H.D1, H.filter_facts(hfacts(), H.D1), H.filter_submissions(hsubs(), H.D1), {}, "NASDAQ", addendum=NO_AD))
         sr, _ = V.strict_ruler(c["eps"][:5], c["fcf_ps"][:5])
         self.assertEqual(r["strict_value"], sr)
         self.assertEqual(r["strict_buy_price"], V.valuation(sr, sr)[1])
@@ -1394,7 +1400,7 @@ class TestPinIsReadOnlyFromTheCommit(unittest.TestCase):
         self.addCleanup(PIN_ON_DISK.__setitem__, 0, None)
 
     def write(self, **over):
-        exp = H.pin_content_expected(fake_git())
+        exp = H.pin_content_expected(fake_git(), NO_TREE)
         exp["companies"] = copy.deepcopy(COMPANIES)
         exp.update(over)
         with open(self.path, "w", encoding="utf-8") as fh:
@@ -1402,14 +1408,14 @@ class TestPinIsReadOnlyFromTheCommit(unittest.TestCase):
 
     def code(self, git):
         with self.assertRaises(H.NamedRefusal) as cm:
-            H.check_lock(REPO, git)
+            H.check_lock(NO_TREE, git)
         return cm.exception.code
 
     def test_the_pin_is_read_with_git_show_of_head_and_not_from_the_disk(self):
         self.write()
         seen = []
         git = fake_git()
-        H.check_lock(REPO, lambda a: seen.append(list(a)) or git(a))
+        H.check_lock(NO_TREE, lambda a: seen.append(list(a)) or git(a))
         self.assertIn(["show", "HEAD:" + H.PIN_FILE], seen)
         os.remove(self.path)                                       # на диске файла нет, в коммите -- нет: отказ
         self.assertEqual(self.code(fake_git()), "PIN_MISSING")
@@ -1418,7 +1424,7 @@ class TestPinIsReadOnlyFromTheCommit(unittest.TestCase):
         self.write()
         for st in (" M " + H.PIN_FILE, "?? " + H.PIN_FILE, "M  " + H.PIN_FILE):
             self.assertEqual(self.code(fake_git(pin_dirty=st)), "PIN_TREE_DIRTY", st)
-        H.check_lock(REPO, fake_git(dirty=" M mailbox/other.md"))           # прочие правки в mailbox/ не мешают
+        H.check_lock(NO_TREE, fake_git(dirty=" M mailbox/other.md"))           # прочие правки в mailbox/ не мешают
 
     def test_a_failing_status_of_the_pin_file_refuses(self):
         self.write()
@@ -1433,7 +1439,7 @@ class TestPinIsReadOnlyFromTheCommit(unittest.TestCase):
             self.assertEqual(self.code(lambda a: calls.append(list(a)) or git(a)), "PIN_COMMIT_INVALID", repr(bad))
             self.assertFalse([c for c in calls if c[0] in ("merge-base", "diff")], repr(bad))
         self.write(commit="a" * 40)
-        H.check_lock(REPO, fake_git())
+        H.check_lock(NO_TREE, fake_git())
 
 
 def nine(adj_d, adj_e):

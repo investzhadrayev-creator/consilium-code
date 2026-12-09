@@ -127,7 +127,7 @@ class TestHumanBlockHasNoMachineWords(unittest.TestCase):
         S["B_above"] = T.A(20.0, facts=loss())
         S["B_not_above"] = T.A(2.0, facts=loss(ocf=0))
         S["B_no_comparison"] = T.A(20.0, facts=loss(drop=("CostOfRevenue",)))
-        S["refused_no_facts"] = T.run(G.build_inputs("TST", T.AS_OF, None, T.make_subs(), T.make_rows(), "NASDAQ"))
+        S["refused_no_facts"] = T.run(G.build_inputs("TST", T.AS_OF, None, T.make_subs(), T.make_rows(), "NASDAQ", addendum=T.NO_AD))
         return S
 
     def test_all_answers_of_both_engines_and_refusals_are_reached(self):
@@ -329,7 +329,7 @@ class Snap:
     @classmethod
     def inputs(cls, t):
         sec, px = cls.load(t)
-        return G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], {d: (v[0], v[1]) for d, v in px["rows"].items()}, px["exch"])
+        return G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], {d: (v[0], v[1]) for d, v in px["rows"].items()}, px["exch"], addendum=T.NO_AD)
 
 
 # ----------------------------------------------------------------------------- Часть 3.3: снимки реальных компаний
