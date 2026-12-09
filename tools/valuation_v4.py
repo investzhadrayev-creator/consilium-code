@@ -799,16 +799,21 @@ SHARES_REFUSALS = ("SHARES_UNREAD", "SHARES_COVER_FAILED", "SHARES_COVER_NOT_RUN
 
 def addendum2_on(info):
     """Дополнение 2 включено: вход расчёта говорит «принято» И называет sha256 файла (как addendum_on)."""
-    return isinstance(info, dict) and info.get("accepted") is True and isinstance(info.get("sha256"), str)
+    if not isinstance(info, dict):
+        return False
+    return info.get("accepted") is True and isinstance(info.get("sha256"), str)
 
 
 def addendum2_accepted(info, root=None):
     """Замок по файлу (как addendum_accepted): файл дополнения 2 лежит в репозитории, и sha256 в выходе совпадает с ним."""
-    path = os.path.join(root or ROOT, ADDENDUM2_FILE)
-    if not isinstance(info, dict) or info.get("file") != ADDENDUM2_FILE or not os.path.isfile(path):
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM2_FILE:
         return False
-    with open(path, "rb") as fh:
-        return isinstance(info.get("sha256"), str) and info["sha256"] == hashlib.sha256(fh.read()).hexdigest()
+    try:
+        with open(os.path.join(root or ROOT, ADDENDUM2_FILE), "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+    except OSError:                       # файла нет -- замок закрыт
+        return False
+    return isinstance(info.get("sha256"), str) and info["sha256"] == digest
 
 
 def shares_unread(series, ends):

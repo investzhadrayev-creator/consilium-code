@@ -2474,6 +2474,7 @@ CASES = [
     ('v4-365', '../tools/valuation_v4.py', 'return refusal("SHARES_COVER_NOT_RUN", SH_COVER_NOT_RUN)', 'return refusal("SHARES_COVER_NOT_RUN", SH_COVER_FAILED)', 'test_valuation_addendum2.TestCover.test_cover_not_read_is_not_executed_and_not_executed_is_not_passed_for_both_engines', 'not executed and not passed have their own words'),
     ('v4-366', '../tools/valuation.py', '    if sc["accepted"] and I.get("has_data") and not (is_ref(eng)', '    if False and sc["accepted"] and I.get("has_data") and not (is_ref(eng)', 'test_valuation_addendum2.TestSharesRead.test_property_a_non_positive_share_count_of_any_calculation_year_stops_before_any_division_for_both_engines', 'p. 1.1 stop is wired into the calculation'),
     ('vh-eat-01', '../tools/valuation_history.py', '(set(ts) & read_watchlist(root)) | ', '', 'test_valuation_history.TestProbeOutsideTheList.test_eat_is_in_the_watchlist_file_only_and_the_probe_refuses_it_as_a_list_company', 'probe refuses EAT (watchlist file, not in the history TICKERS)'),
+    ('v4-367', '../tools/valuation_v4.py', '    return isinstance(info.get("sha256"), str) and info["sha256"] == digest', '    return True', 'test_valuation_addendum2.TestLock.test_a_calculation_claiming_the_addendum_without_the_file_is_not_published_and_the_reverse', 'the addendum 2 sha256 in the output must match the file'),
 ]
 
 
