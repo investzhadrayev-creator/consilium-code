@@ -1201,11 +1201,11 @@ class TestProbeOutsideTheList(unittest.TestCase):
             with open(os.path.join(d, "REPORT.md"), encoding="utf-8") as fh:
                 first = fh.read().splitlines()[0]
             self.assertTrue(os.path.isfile(os.path.join(d, "result.json")))
-        self.assertEqual(first, "ПРОБА ФОРМАТА на компаниях вне списка — не проверка правил")
+        self.assertEqual(first, "# REPORT — проба формата на компаниях вне списка (редакция 4)")     # решение архитектора #760 п. 7: без баннера и без блока оператора
         self.assertEqual([r["ticker"] for r in res["dates"][H.D1]["rows"]], ["ZZZA", "ZZZB"])
         self.assertTrue(any(k == "sec_facts" and v == "7001" for k, v in src.calls))
         self.assertEqual(sorted(os.listdir(os.path.join(REPO, "mailbox"))), before)
-        self.assertNotIn(first, H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"}).splitlines()[0])
+        self.assertNotIn(first, H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"}).splitlines()[0])      # у настоящего отчёта первая строка другая
 
     def test_a_ticker_unknown_to_sec_is_a_named_refusal_not_a_guess(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(H.NamedRefusal) as cm:

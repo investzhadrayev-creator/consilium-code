@@ -820,12 +820,15 @@ def panel_for(ticker, facts, subs, book, exchange, source_errors):
     return rec, attempt
 
 
-def flag_positive(values):
-    """п. 7.2: «нет» -- хотя бы в одном году значение известно и не больше нуля; «да» -- известно и больше нуля во всех; иначе «не определено»."""
+def flag_positive(values, what=None):
+    """п. 7.2: «нет» -- хотя бы в одном году значение известно и не больше нуля; «да» -- известно и больше нуля во всех; иначе «не определено»
+    (с причиной, если назван вход what: сколько лет из пяти не прочитано -- не определено без причины не печатается)."""
     if any(V.num(x) and x <= 0 for x in values):
         return NO
     if all(V.num(x) and x > 0 for x in values):
         return YES
+    if what:
+        return "%s: вход «%s» не прочитан за %d из %d лет" % (UNK, what, sum(1 for x in values if not V.num(x)), len(values))
     return UNK
 
 
@@ -868,7 +871,14 @@ def outcome_for(ticker, facts, median_2018):
     op = VAL.vals(G.series(f, "operating_income", ends, END))
     rv = VAL.vals(G.series(f, "revenue", ends, END))
     mk, d = flag_margin(op, rv, median_2018)
-    return {"ticker": ticker, "periods": len(ends), "ends": ends, "profit": flag_positive(ni), "no_op_loss": flag_positive(op), "margin_kept": mk,
+    if mk == UNK:
+        if len(op) != OUTCOME_PERIODS or len(rv) != OUTCOME_PERIODS or not all(V.num(o) and V.num(r) and r > 0 for o, r in zip(op, rv)):
+            bad_op, bad_rv = sum(1 for x in op if not V.num(x)), sum(1 for x in rv if not (V.num(x) and x > 0))
+            mk = "%s: не прочитаны вход «операционная прибыль» (%d из %d лет) и вход «выручка» (%d из %d лет)" % (UNK, bad_op, len(op), bad_rv, len(rv))
+        elif median_2018 is None:
+            mk = "%s: нет медианы маржи на %s (К3 не определена)" % (UNK, PANEL_DATE)
+    return {"ticker": ticker, "periods": len(ends), "ends": ends, "profit": flag_positive(ni, "чистая прибыль"),
+            "no_op_loss": flag_positive(op, "операционная прибыль"), "margin_kept": mk,
             "margin_diff_pp": d, "net_income": ni, "op_income": op, "revenue": rv}
 
 
@@ -1170,12 +1180,12 @@ def rulers_winner_text(rulers):
 
 
 def render_report(res, meta, probe=False):
-    L = [PROBE_BANNER, ""] if probe else []
-    L += ["## ДЛЯ ОПЕРАТОРА",
+    # решение архитектора (#760, п. 7): в пробе нет ни баннера, ни блока «ДЛЯ ОПЕРАТОРА» (это не отчёт проверки); заголовок называет пробу сам
+    L = [] if probe else ["## ДЛЯ ОПЕРАТОРА",
          "- Что меняется: ничего в правилах — это отчёт исторической проверки правил оценки по заранее записанному порядку.",
          "- Тип: ЗАКОН (отчёт проверки; от вывода зависит, включать ли сообщения «покупать» в Telegram) — прочитать «Вывод» ниже.",
-         "- Риск, если слить с ошибкой: неверный вывод повлияет на решение о сообщениях «покупать»; проверяют два внешних рецензента (п. 8.1).", "",
-         "# REPORT — проверка правил оценки на истории (редакция 4)", "",
+         "- Риск, если слить с ошибкой: неверный вывод повлияет на решение о сообщениях «покупать»; проверяют два внешних рецензента (п. 8.1).", ""]
+    L += ["# REPORT — %s (редакция 4)" % ("проба формата на компаниях вне списка" if probe else "проверка правил оценки на истории"), "",
          "Основания данных: %s; %s." % (res["basis"]["sic"], res["basis"]["exchange"]), "",
          "## Вывод (раздел 6 порядка), простыми словами", ""]
     if res.get("provisional"):
@@ -1186,13 +1196,12 @@ def render_report(res, meta, probe=False):
         s = res["dates"][D]["state"]
         L.append("- Дата %s: **%s** (бумаг с ответами «Покупать» и «Ждать»: %d; из них отстали от VOO больше чем на 5,00 п.п. в год: %d; без определённой доходности: %d)" % (
             D, STATE_RU[st], s["n"], s["k"], s["undefined"]))
-    L += ["", "Две даты между собой не складываются; список из %d компаний составлен сегодня и состоит из выживших (пп. 1.2, 2.3)." % len(res["dates"][D1]["rows"]), ""]
+    L += ["", "Две даты между собой не складываются" + ("" if probe else "; список из %d компаний составлен сегодня и состоит из выживших (пп. 1.2, 2.3)" % len(res["dates"][D1]["rows"])) + ".", ""]
     for D in (D1, D2):
         d = res["dates"][D]
         S, voo = d["summary"], d["voo"]
         L += ["## Дата %s (до конечной даты %s: %d дней)" % (D, END, voo["days"]), "",
-              "VOO: R %s, в год %s. Источник цен и поправок: Tiingo (adjClose -- цена закрытия с поправкой на сплиты и дивиденды; поправки считает Tiingo, "
-              "инструмент их не пересчитывает)." % (pc(voo["R"]), pc(voo["G"])), "",
+              "VOO: R %s, в год %s. Источник цен: Tiingo (поля и их происхождение — в разделе «Поправки источника цен»)." % (pc(voo["R"]), pc(voo["G"])), "",
               "### Таблица всех %d компаний (п. 5.1)" % len(d["rows"]), "",
               "| Компания | Группа | Причины | Цена на D | Оценка | Цена покупки | Строгая оценка | Строгий ответ | R | G | G VOO | Разница, п.п. |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -1221,7 +1230,15 @@ def render_report(res, meta, probe=False):
                   rulers_winner_text(S["rulers"]),
                   S["rulers"]["main"]["papers"], S["rulers"]["main"]["lagged"], S["rulers"]["main"]["defined"],
                   S["rulers"]["strict"]["papers"], S["rulers"]["strict"]["lagged"], S["rulers"]["strict"]["defined"]), ""]
-    L += ["## Панель качества на %s и исходы 2019–2023 (раздел 7)" % PANEL_DATE, "",
+    L += ["## Поправки источника цен (п. 4.4)", "",
+          "- Поля ответа Tiingo, которые читает инструмент: `adjClose` (доходность считается по нему), `close` (цена на дату D), `splitFactor` (проверка: неизвестный коэффициент "
+          "сплита — отдельная причина, не единица). Поле `divCash` не читается.",
+          "- Инструмент поправки НЕ пересчитывает: берёт `adjClose` и `splitFactor` как отданы источником.",
+          "- Страница документации Tiingo: %s" % TIINGO_DOC_URL,
+          "- Что из этого известно из первоисточника: сами поля и их значения — из ответов Tiingo (папка raw/, контрольные суммы в run_info.json). Определение полей и метод поправок "
+          "в отчёте не пересказываются: текст страницы документации инструмент не читает, и в этом отчёте он первоисточником не подтверждён.",
+          "- Дата выгрузки цен: %s." % (meta.get("price_fetched") or "не записана"), "",
+          "## Панель качества на %s и исходы 2019–2023 (раздел 7)" % PANEL_DATE, "",
           "| Компания | отчётов | К1 | К2 (последний / медиана) | К3 (мин / макс / лет с убытком) | К4 | К5 | К6 (за год / за 5 лет) | Предупреждения | Прибыльность | Без операционных убытков | Маржа сохранена |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for p in res["panel"]:
@@ -1236,7 +1253,8 @@ def render_report(res, meta, probe=False):
             k2, pc(P["K3"].get("min")), pc(P["K3"].get("max")),
             P["K3"].get("loss_years") if P["K3"].get("loss_years") is not None else P["K3"].get("why"),
             pc(P["K4"].get("value")) if P["K4"].get("value") is not None else P["K4"].get("why"), P["K5"]["text"],
-            pc(P["K6"].get("last_year")), pc(P["K6"].get("g5")), "; ".join(P["warnings"]) or "—", o["profit"], o["no_op_loss"], o["margin_kept"]))
+            pc(P["K6"].get("last_year")), pc(P["K6"].get("g5")), "; ".join(P["warnings"] + (["в списки п. 7.3 не входит (п. 7.5)"] if p["ticker"] in res["lists"]["excluded_7_5"] and o["periods"] >= OUTCOME_PERIODS else [])) or "—",
+            o["profit"], o["no_op_loss"], o["margin_kept"]))
     ex = res["lists"]["excluded_7_5"]
     L += ["", "Компаний вне списков и предположений (п. 7.5: нет трёх годовых отчётов на %s или пяти периодов в 2019–2023): %d (%s)." % (
         PANEL_DATE, len(ex), ", ".join(ex) or "—"), ""]
@@ -1265,7 +1283,7 @@ def render_report(res, meta, probe=False):
     return "\n".join(L) + "\n"
 
 
-PROBE_BANNER = "ПРОБА ФОРМАТА на компаниях вне списка — не проверка правил"
+TIINGO_DOC_URL = "https://www.tiingo.com/documentation/end-of-day"
 WATCHLIST_FILE = "config/watchlist.csv"
 
 
@@ -1305,6 +1323,9 @@ def write_run(out, res, fetched, meta, probe=False):
             json.dump(VAL._canon(I), fh, ensure_ascii=False, indent=1)
     body = {k: v for k, v in res.items() if k != "_inputs"}
     meta = dict(meta, fetch_count=len(fetched))
+    px = sorted(f.fetched_at for f in fetched if "tiingo" in (f.url or "").lower() or f.name.lower().startswith(("px", "tiingo", "price")))
+    if px:
+        meta["price_fetched"] = px[-1][:10]
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as fh:
         json.dump(VAL._canon(body), fh, ensure_ascii=False, indent=1)
     with open(os.path.join(out, "run_info.json"), "w", encoding="utf-8") as fh:
