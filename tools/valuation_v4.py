@@ -454,6 +454,10 @@ def rank_list(records, as_of=None):
         elif as_of:
             excl.append({"ticker": t, "reason": "не вошла: дата расчёта неизвестна"})
             continue
+        if r.get("shares_check_stop"):                     # дополнение 2, п. 1.5: расчёт остановлен проверкой числа акций -- места нет, причина названа
+            excl.append({"ticker": t, "reason": "не вошла: " + r["shares_check_stop"][len("не рассчитано: "):] if r["shares_check_stop"].startswith("не рассчитано: ")
+                         else "не вошла: " + r["shares_check_stop"]})
+            continue
         vals = [r.get(k) for k in ("op_income", "market_cap", "debt", "cash", "k1")]
         if not all(num(x) for x in vals):
             excl.append({"ticker": t, "reason": "не вошла: показатель не определён"})
@@ -761,3 +765,144 @@ def with_marks(text, marks):
 
 def debt_replaced_by_liabilities(marks):
     return any(m["code"] in ("debt_current_only", "debt_all_liabilities") for m in (marks or []))
+
+
+# ----------------------------------------------------------------------------- дополнение 2: проверки числа акций (замок и чистые правила)
+# Закон: mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md, разделы 1 и 3. Пределы и тексты -- дословно из закона; под компанию не подбираются.
+
+ADDENDUM2_FILE = "mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md"
+ADDENDUM2_OFF_LINE = "дополнение 2: не принято"
+ADDENDUM2_ON_LINE = "дополнение 2: принято"
+COVER_LO, COVER_HI = Fraction(1, 3), Fraction(3)                # п. 1.2: вне [1/3; 3] -- не пройдена
+EPS_LO, EPS_HI = Fraction(90, 100), Fraction(110, 100)          # п. 1.3: вне [0,90; 1,10] -- не пройдена
+EPS_MIN_PRINTED = Fraction(5, 100)                              # п. 1.3: |напечатанная| < 0,05 -- год не проверенный
+CAP_REVENUE_MULT = 20                                           # п. 1.4
+
+PASSED, FAILED, NOT_RUN = "passed", "failed", "not_run"         # п. 1.1: три состояния; «не выполнена» не равно «пройдена»
+STATE_RU = {PASSED: "пройдена", FAILED: "не пройдена", NOT_RUN: "не выполнена"}
+
+SH_UNREAD = "не рассчитано: число акций не прочитано"                                                                       # п. 1.1
+SH_COVER_FAILED = "не рассчитано: число акций в расчёте не согласуется с числом акций на обложке отчёта"                    # п. 1.2
+SH_COVER_NOT_RUN = "не рассчитано: число акций нечем проверить (обложка не прочитана)"                                      # п. 1.2
+SH_EPS_FAILED = "не рассчитано: прибыль на акцию по расчёту не совпадает с напечатанной в отчёте"                           # п. 1.3
+SH_EPS_NOT_RUN_A = ("не рассчитано: прибыль на акцию нечем проверить "
+                    "(в отчёте нет напечатанной прибыли на акцию без разреза по классам)")                                 # п. 1.3, движок А
+SH_EPS_NOT_RUN_B_NOTE = ("проверка «напечатанная прибыль на акцию» не выполнена: в отчёте нет напечатанной прибыли на акцию "
+                         "без разреза по классам; расчёт продолжается")                                                    # п. 1.3, движок Б: «это печатается»
+SH_PROPORTION_WARNING = ("внимание: показатели отчёта несоразмерны капитализации по расчёту; число акций подтверждено обложкой и "
+                         "напечатанной прибылью на акцию — проверьте цену, новости и разовые статьи")                       # п. 1.4
+SH_PROPORTION_B_REFUSED = "не рассчитано: показатели отчёта несоразмерны капитализации, а прибыль на акцию нечем проверить"   # п. 1.4, движок Б
+SH_LINE_TITLE = "Проверка числа акций"                                                                                      # п. 1.6
+SHARES_REFUSALS = ("SHARES_UNREAD", "SHARES_COVER_FAILED", "SHARES_COVER_NOT_RUN", "SHARES_EPS_FAILED", "SHARES_EPS_NOT_RUN",
+                   "SHARES_PROPORTION_NOT_CHECKED")
+
+
+def addendum2_on(info):
+    """Дополнение 2 включено: вход расчёта говорит «принято» И называет sha256 файла (как addendum_on)."""
+    return isinstance(info, dict) and info.get("accepted") is True and isinstance(info.get("sha256"), str)
+
+
+def addendum2_accepted(info, root=None):
+    """Замок по файлу (как addendum_accepted): файл дополнения 2 лежит в репозитории, и sha256 в выходе совпадает с ним."""
+    path = os.path.join(root or ROOT, ADDENDUM2_FILE)
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM2_FILE or not os.path.isfile(path):
+        return False
+    with open(path, "rb") as fh:
+        return isinstance(info.get("sha256"), str) and info["sha256"] == hashlib.sha256(fh.read()).hexdigest()
+
+
+def shares_unread(series, ends):
+    """п. 1.1. series -- ряд разводнённого числа акций (факты | отказы), ends -- концы ФГ [T, T−1, …] (None -- отчёта нет).
+    Год с отчётом: число акций не число или не положительно -> отказ. Годы T..T−2 обязательны (на них стоит выбор движка и расчёт);
+    для T−3..T−5 «не прочитано» остаётся «история не определена» (пп. 2.5, 4.7 допускают короткую историю), но прочитанное
+    неположительное число -- отказ и там. -> None | отказ."""
+    bad = []
+    for i, e in enumerate(ends or []):
+        if e is None:
+            continue
+        x = series[i] if i < len(series or []) else None
+        v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
+        read = num(v)
+        if read and v > 0 and v == v and v != float("inf"):
+            continue
+        if i <= 2 or read:
+            bad.append(e)
+    if bad:
+        return refusal("SHARES_UNREAD", SH_UNREAD + " (годы: %s)" % ", ".join(bad))
+    return None
+
+
+def cover_check(s0, cover_adj):
+    """п. 1.2. s0 -- число акций расчёта (п. 0.5), cover_adj -- [число акций каждого класса на обложке, уже на базе S0 по сплитам] | отказ | None.
+    -> {"state", "ratio", "sum"}. Обложка не прочитана -> «не выполнена» (не «пройдена»); отношение вне [1/3; 3] -> «не пройдена»."""
+    if cover_adj is None or is_ref(cover_adj) or not cover_adj or any(not num(x) or x < 0 for x in cover_adj) or not num(s0) or s0 <= 0:
+        return {"state": NOT_RUN, "ratio": None, "sum": None}
+    total = sum(_F(x) for x in cover_adj)        # класс с нулём акций на обложке (RDDT, класс C) -- прочитанное значение, а не «не прочитано»
+    if total <= 0:
+        return {"state": NOT_RUN, "ratio": None, "sum": float(total)}
+    r = _F(s0) / total
+    return {"state": PASSED if COVER_LO <= r <= COVER_HI else FAILED, "ratio": float(r), "sum": float(total)}
+
+
+def eps_year_check(computed, printed):
+    """п. 1.3, один год. -> {"checked", "ok", "ratio", "why"}. Напечатанная по модулю < 0,05 или нет входа -- год не проверенный.
+    Знаки разные, либо отношение вне [0,90; 1,10] -- год не пройден."""
+    if not num(printed):
+        return {"checked": False, "ok": None, "ratio": None, "why": "напечатанная прибыль на акцию не прочитана"}
+    if abs(_F(printed)) < EPS_MIN_PRINTED:
+        return {"checked": False, "ok": None, "ratio": None, "why": "напечатанная прибыль на акцию по модулю меньше 0,05: год не проверяется"}
+    if not num(computed):
+        return {"checked": False, "ok": None, "ratio": None, "why": "прибыль на акцию по расчёту не определена"}
+    r = _F(computed) / _F(printed)
+    sign_diff = (computed < 0) != (printed < 0) and computed != 0
+    return {"checked": True, "ok": (not sign_diff) and EPS_LO <= r <= EPS_HI, "ratio": float(r), "sign_differs": sign_diff, "why": None}
+
+
+def printed_eps_check(years):
+    """п. 1.3 по годам [{"computed", "printed", "ambiguous"}] (три последних года). -> {"state", "years", "checked"}.
+    Хотя бы один проверенный год не пройден -> «не пройдена»; проверенных лет нет -> «не выполнена»; иначе «пройдена».
+    Неоднозначная напечатанная величина (несколько значений за год) -- год не проверен, и вся проверка «не выполнена» (не гадаем, какое верное)."""
+    rows = []
+    for y in years:
+        if y.get("ambiguous"):
+            rows.append({"checked": False, "ok": None, "ratio": None, "why": "напечатанных значений несколько: сравнение не однозначно", "ambiguous": True})
+        else:
+            rows.append(eps_year_check(y.get("computed"), y.get("printed")))
+    checked = [r for r in rows if r["checked"]]
+    if any(r.get("ambiguous") for r in rows):
+        st = FAILED if any(r["ok"] is False for r in checked) else NOT_RUN
+    elif any(r["ok"] is False for r in checked):
+        st = FAILED
+    elif not checked:
+        st = NOT_RUN
+    else:
+        st = PASSED
+    return {"state": st, "years": rows, "checked": len(checked)}
+
+
+def proportion_flag(net_income, fcf, revenue, market_cap):
+    """п. 1.4: три условия (строгие): прибыль > капитализации; поток > капитализации; выручка > 20 капитализаций.
+    Условие без входа -- None (не «ложь»): не срабатывает, но названо. -> {"fired", "conditions", "undefined"}."""
+    if not num(market_cap) or market_cap <= 0:
+        return {"fired": None, "conditions": {}, "undefined": ["капитализация"]}
+    cap = _F(market_cap)
+    cond = {"net_income": (_F(net_income) > cap) if num(net_income) else None,
+            "fcf": (_F(fcf) > cap) if num(fcf) else None,
+            "revenue": (_F(revenue) > CAP_REVENUE_MULT * cap) if num(revenue) else None}
+    return {"fired": any(v is True for v in cond.values()), "conditions": cond, "undefined": sorted(k for k, v in cond.items() if v is None)}
+
+
+def shares_verdict(engine, cover, eps, prop):
+    """п. 1.5 и п. 1.4 (отказ движка Б). cover/eps -- результаты проверок, prop -- proportion_flag. -> None | отказ.
+    Движок А: обе пройдены. Движок Б: 1.2 пройдена и 1.3 не «не пройдена»; плюс отказ п. 1.4 при несоразмерности и невыполненной 1.3."""
+    if cover["state"] == FAILED:
+        return refusal("SHARES_COVER_FAILED", SH_COVER_FAILED)
+    if cover["state"] == NOT_RUN:
+        return refusal("SHARES_COVER_NOT_RUN", SH_COVER_NOT_RUN)
+    if eps["state"] == FAILED:
+        return refusal("SHARES_EPS_FAILED", SH_EPS_FAILED)
+    if eps["state"] == NOT_RUN and engine == "A":
+        return refusal("SHARES_EPS_NOT_RUN", SH_EPS_NOT_RUN_A)
+    if eps["state"] == NOT_RUN and engine == "B" and prop.get("fired"):
+        return refusal("SHARES_PROPORTION_NOT_CHECKED", SH_PROPORTION_B_REFUSED)
+    return None

@@ -17,6 +17,7 @@ import os
 import sys
 import time
 import urllib.request
+import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -127,12 +128,125 @@ def addendum_info(root=None):
         return {"file": V.ADDENDUM1_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest(), "accepted": True}
 
 
+def addendum2_info(root=None):
+    """Замок по файлу дополнения 2 -- тем же порядком, что addendum_info: файл есть -> принято, sha256 файла в выходе; файла нет -> не принято."""
+    path = os.path.join(root or ROOT, V.ADDENDUM2_FILE)
+    if not os.path.isfile(path):
+        return {"file": V.ADDENDUM2_FILE, "sha256": None, "accepted": False}
+    with open(path, "rb") as fh:
+        return {"file": V.ADDENDUM2_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest(), "accepted": True}
+
+
 def _d(s):
     return dt.date.fromisoformat(s)
 
 
 def _days(a, b):
     return (_d(b) - _d(a)).days
+
+
+# ----------------------------------------------------------------------------- чтение обложки и напечатанной прибыли на акцию
+# ОДИН код для расчёта (дополнение 2, пп. 1.2, 1.3) и для измерителя tools/shares_sanity.py (перенесено из него без изменения смысла).
+
+def _rows(facts, tax, tag, unit):
+    try:
+        return facts["facts"][tax][tag]["units"].get(unit) or []
+    except (KeyError, TypeError, AttributeError):
+        return []
+
+
+def _dedupe(vals):
+    """Схлопывает только повторы ОДНОГО И ТОГО ЖЕ факта: ключ = конец, число, КЛАСС (и сырая строка, если она есть).
+    Два класса с одинаковым числом акций -- разные факты и не схлопываются."""
+    seen, out = set(), []
+    for v in vals:
+        k = (v["end"], v["val"], v.get("class"), v.get("row"))
+        if k not in seen:
+            seen.add(k)
+            out.append(v)
+    return out
+
+
+def cover_values(facts, accn):
+    """Все значения dei:EntityCommonStockSharesOutstanding документа accn (10-K). Нет -- отказ (не ноль)."""
+    rows = [{"end": r.get("end"), "val": r["val"], "class": None, "row": json.dumps(r, sort_keys=True)}
+            for r in _rows(facts, "dei", "EntityCommonStockSharesOutstanding", "shares")
+            if r.get("accn") == accn and r.get("form") == ANNUAL_FORM and V.num(r.get("val"))]
+    rows = sorted(_dedupe(rows), key=lambda r: (r["end"] or "", r["val"]))
+    if not rows:
+        return refusal("NOT_READ", "на обложке документа %s нет dei:EntityCommonStockSharesOutstanding" % accn)
+    return [{"end": r["end"], "val": r["val"], "class": None} for r in rows]
+
+
+def printed_eps(facts, accn, end):
+    """us-gaap:EarningsPerShareDiluted за ФГ с концом end из документа accn (без разреза по классам). Нет -- отказ."""
+    rows = []
+    for r in _rows(facts, "us-gaap", "EarningsPerShareDiluted", "USD/shares"):
+        if r.get("accn") != accn or r.get("form") != ANNUAL_FORM or r.get("end") != end or not r.get("start") or not V.num(r.get("val")):
+            continue
+        if not DURATION_DAYS[0] <= _days(r["start"], end) <= DURATION_DAYS[1]:
+            continue
+        rows.append({"end": end, "val": r["val"]})
+    rows = _dedupe(rows)
+    if not rows:
+        return refusal("NOT_READ", "нет стандартного показателя EarningsPerShareDiluted без разреза по классам за ФГ, закончившийся %s, в документе %s" % (end, accn))
+    return rows
+
+
+def parse_instance_cover(xml_text):
+    """Обложка из самого документа (XBRL-экземпляр *_htm.xml): ВСЕ значения dei:EntityCommonStockSharesOutstanding с классом, если он
+    назван в разрезе (companyfacts такие значения теряет). -> [{"val", "end", "class"}] | отказ. Класс -- имя члена разреза или None."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as e:
+        return refusal("NOT_READ", "экземпляр XBRL не разобран: %s" % str(e)[:80])
+    loc = lambda t: t.rsplit("}", 1)[-1]   # noqa: E731
+    ctx = {}
+    for c in root:
+        if loc(c.tag) == "context":
+            dims = [m.text.strip() for m in c.iter() if loc(m.tag) in ("explicitMember", "typedMember") and (m.text or "").strip()]
+            inst = [e.text for e in c.iter() if loc(e.tag) == "instant"]
+            ctx[c.get("id")] = (dims, inst[0] if inst else None)
+    out = []
+    for e in root:
+        if loc(e.tag) != "EntityCommonStockSharesOutstanding" or e.get("contextRef") not in ctx:
+            continue
+        try:
+            v = float(e.text)
+        except (TypeError, ValueError):
+            continue
+        dims, end = ctx[e.get("contextRef")]
+        out.append({"val": v, "end": end, "class": ", ".join(dims) or None})
+    out = _dedupe(out)
+    return out or refusal("NOT_READ", "в экземпляре XBRL нет dei:EntityCommonStockSharesOutstanding")
+
+
+def parse_instance(xml_text, accn):
+    """Экземпляр XBRL документа accn -> {"accn", "doc_type", "period_end", "cover"}. accn -- номер документа, из которого экземпляр
+    взят (имя файла / адрес загрузки), не из самого XML. doc_type и period_end -- dei:DocumentType и dei:DocumentPeriodEndDate."""
+    meta = {"accn": accn, "doc_type": None, "period_end": None, "cover": parse_instance_cover(xml_text)}
+    try:
+        for e in ET.fromstring(xml_text):
+            t = e.tag.rsplit("}", 1)[-1]
+            if t == "DocumentType" and meta["doc_type"] is None:
+                meta["doc_type"] = (e.text or "").strip()
+            elif t == "DocumentPeriodEndDate" and meta["period_end"] is None:
+                meta["period_end"] = (e.text or "").strip()
+    except ET.ParseError:
+        pass
+    return meta
+
+
+def check_instance(inst, accn, fy_end):
+    """Экземпляр годится для обложки документа accn с концом ФГ fy_end? -> обложка (список) | именованный отказ. Подмены нет."""
+    if inst["accn"] != accn:
+        return refusal("ACCN_MISMATCH", "экземпляр XBRL взят из документа %s, а расчёт стоит на документе %s (последний 10-K, п. 0.9): обложка не читается"
+                       % (inst["accn"], accn))
+    if inst["doc_type"] != ANNUAL_FORM:
+        return refusal("DOC_MISMATCH", "экземпляр документа %s: dei:DocumentType = %r, ожидался %s" % (accn, inst["doc_type"], ANNUAL_FORM))
+    if inst["period_end"] != fy_end:
+        return refusal("DOC_MISMATCH", "экземпляр документа %s: dei:DocumentPeriodEndDate = %r, конец ФГ расчёта %s" % (accn, inst["period_end"], fy_end))
+    return inst["cover"]
 
 
 # ----------------------------------------------------------------------------- чистая часть: из companyfacts в ряды
@@ -455,10 +569,38 @@ def price_history(rows, ends):
     return out
 
 
-def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, addendum=None):
+def shares_check_inputs(facts, I, cover_instance=None):
+    """Входы проверок числа акций (дополнение 2, пп. 1.2, 1.3): обложка ТОГО ЖЕ 10-K, по которому идёт расчёт (data_accn), и напечатанная
+    разводнённая прибыль на акцию за три последних года из документов, в которых лежит число акций каждого года. Читает тот же код, что измеритель.
+    cover_instance -- разобранный экземпляр XBRL документа (parse_instance): у значения есть класс; нет его -- companyfacts (класс не назван)."""
+    accn, ends, S = I.get("data_accn"), I.get("ends") or [], I.get("series") or {}
+    out = {"cover_accn": accn, "cover_filed": I.get("data_filed")}
+    if cover_instance is not None:
+        out["cover"] = check_instance(cover_instance, accn, ends[0]) if ends and ends[0] else refusal("NO_DATA", "нет годов")
+        out["cover_source"] = "экземпляр XBRL документа %s" % cover_instance.get("accn")
+    else:
+        out["cover"] = cover_values(facts, accn) if accn else refusal("NOT_READ", "номер документа расчёта не определён")
+        out["cover_source"] = "companyfacts (экземпляра XBRL нет; класс не назван)"
+    years = []
+    for i in range(3):
+        e = ends[i] if i < len(ends) else None
+        sd = (S.get("shares_diluted") or [None] * 3)[i] if i < len(S.get("shares_diluted") or []) else None
+        if e is None:
+            years.append({"end": None, "accn": None, "values": refusal("ABSENT", "годового отчёта за этот год нет")})
+        elif not isinstance(sd, dict) or is_ref(sd):
+            years.append({"end": e, "accn": None, "values": refusal("NOT_READ", "число акций года не прочитано: документ, из которого брать напечатанную прибыль, не определён")})
+        else:
+            years.append({"end": e, "accn": sd["accn"], "values": printed_eps(facts, sd["accn"], e)})
+    out["printed_eps"] = years
+    return out
+
+
+def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, addendum=None, addendum2=None, cover_instance=None):
     """ВСЕ входы расчёта. facts -- companyfacts или None; submissions -- ответ SEC о компании или None; rows -- цены Tiingo.
-    addendum -- замок по файлу дополнения 1 (addendum_info); по умолчанию читается из репозитория."""
-    I = {"ticker": ticker, "as_of": as_of, "law": law or law_info(), "table": table_info(), "addendum1": addendum or addendum_info()}
+    addendum, addendum2 -- замки по файлам дополнений 1 и 2 (addendum_info, addendum2_info); по умолчанию читаются из репозитория.
+    cover_instance -- разобранный XBRL-экземпляр документа расчёта (только для дополнения 2)."""
+    I = {"ticker": ticker, "as_of": as_of, "law": law or law_info(), "table": table_info(), "addendum1": addendum or addendum_info(),
+         "addendum2": addendum2 or addendum2_info()}
     on = V.addendum_on(I["addendum1"])
     I["price"] = price_fact(rows, as_of, ticker)
     I["price_currency"] = ("USD" if (exchange or "").strip().upper() in US_EXCHANGES else
@@ -490,10 +632,26 @@ def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, ad
     I["cash"] = cash_fact(facts, ends[0], as_of, on) if ends else refusal("NO_FACTS", "нет годов")
     I["debt"] = debt_fact(facts, ends[0], as_of, on) if ends else refusal("NO_FACTS", "нет годов")
     I["price_history"] = price_history(rows, ends)
+    if V.addendum2_on(I["addendum2"]) and ends:     # входы дополнения 2 собираются только при принятом дополнении: без файла входы прежние
+        I["shares_check"] = shares_check_inputs(facts, I, cover_instance)
     return I
 
 
 # ----------------------------------------------------------------------------- живая часть
+
+def fetch_instance(cik, accn, ef):
+    """Живьём: XBRL-экземпляр (*_htm.xml) документа accn из каталога документа на EDGAR. -> текст | None (нет такого файла)."""
+    import urllib.request
+    base = "https://www.sec.gov/Archives/edgar/data/%d/%s/" % (int(cik), accn.replace("-", ""))
+    names = [i["name"] for i in ef._get(base + "index.json")["directory"]["item"]]
+    inst = [n for n in names if n.endswith("_htm.xml")]
+    if not inst:
+        return None
+    ef._throttle()
+    req = urllib.request.Request(base + inst[0], headers={"User-Agent": ef.SEC_USER_AGENT})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read().decode("utf-8")
+
 
 def _tiingo(path, token, retries=2):
     last = None
@@ -538,4 +696,12 @@ def live_inputs(ticker, as_of, token):
             subs = ef._get("https://data.sec.gov/submissions/CIK%s.json" % cik)
     except Exception as e:
         print("SEC недоступен: %s" % str(e)[:160], file=sys.stderr)
-    return build_inputs(ticker, as_of, facts, subs, rows, exch)
+    inst = None
+    if cik and facts and V.addendum2_on(addendum2_info()):      # дополнение 2: обложка читается из экземпляра XBRL документа расчёта (у значения есть класс)
+        _, accn, _ = year_ends(facts, as_of)
+        try:
+            x = fetch_instance(cik, accn, ef) if accn else None
+            inst = parse_instance(x, accn) if x else None
+        except Exception as e:
+            print("экземпляр XBRL %s недоступен: %s" % (accn, str(e)[:120]), file=sys.stderr)
+    return build_inputs(ticker, as_of, facts, subs, rows, exch, cover_instance=inst)

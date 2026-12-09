@@ -33,7 +33,6 @@ import glob
 import json
 import os
 import sys
-import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -69,34 +68,7 @@ def ratio(a, b, why):
     return a / b
 
 
-def _rows(facts, tax, tag, unit):
-    try:
-        return facts["facts"][tax][tag]["units"].get(unit) or []
-    except (KeyError, TypeError, AttributeError):
-        return []
-
-
-def _dedupe(vals):
-    """Схлопывает только повторы ОДНОГО И ТОГО ЖЕ факта: ключ = конец, число, КЛАСС (и сырая строка, если она есть).
-    Два класса с одинаковым числом акций -- разные факты и не схлопываются."""
-    seen, out = set(), []
-    for v in vals:
-        k = (v["end"], v["val"], v.get("class"), v.get("row"))
-        if k not in seen:
-            seen.add(k)
-            out.append(v)
-    return out
-
-
-def cover_values(facts, accn):
-    """Все значения dei:EntityCommonStockSharesOutstanding документа accn (10-K). Нет -- отказ (не ноль)."""
-    rows = [{"end": r.get("end"), "val": r["val"], "class": None, "row": json.dumps(r, sort_keys=True)}
-            for r in _rows(facts, "dei", "EntityCommonStockSharesOutstanding", "shares")
-            if r.get("accn") == accn and r.get("form") == G.ANNUAL_FORM and num(r.get("val"))]
-    rows = sorted(_dedupe(rows), key=lambda r: (r["end"] or "", r["val"]))
-    if not rows:
-        return refusal("NOT_READ", "на обложке документа %s нет dei:EntityCommonStockSharesOutstanding" % accn)
-    return [{"end": r["end"], "val": r["val"], "class": None} for r in rows]
+_rows, _dedupe, cover_values = G._rows, G._dedupe, G.cover_values   # общий код с расчётом (valuation_gather): измеритель и расчёт читают обложку одним кодом
 
 
 def balance_values(facts, accn, end):
@@ -109,75 +81,7 @@ def balance_values(facts, accn, end):
     return rows
 
 
-def printed_eps(facts, accn, end):
-    """us-gaap:EarningsPerShareDiluted за ФГ с концом end из документа accn (без разреза по классам). Нет -- отказ."""
-    rows = []
-    for r in _rows(facts, "us-gaap", "EarningsPerShareDiluted", "USD/shares"):
-        if r.get("accn") != accn or r.get("form") != G.ANNUAL_FORM or r.get("end") != end or not r.get("start") or not num(r.get("val")):
-            continue
-        if not G.DURATION_DAYS[0] <= G._days(r["start"], end) <= G.DURATION_DAYS[1]:
-            continue
-        rows.append({"end": end, "val": r["val"]})
-    rows = _dedupe(rows)
-    if not rows:
-        return refusal("NOT_READ", "нет стандартного показателя EarningsPerShareDiluted без разреза по классам за ФГ, закончившийся %s, в документе %s" % (end, accn))
-    return rows
-
-
-def parse_instance_cover(xml_text):
-    """Обложка из самого документа (XBRL-экземпляр *_htm.xml): ВСЕ значения dei:EntityCommonStockSharesOutstanding с классом, если он
-    назван в разрезе (companyfacts такие значения теряет). -> [{"val", "end", "class"}] | отказ. Класс -- имя члена разреза или None."""
-    try:
-        root = ET.fromstring(xml_text)
-    except ET.ParseError as e:
-        return refusal("NOT_READ", "экземпляр XBRL не разобран: %s" % str(e)[:80])
-    loc = lambda t: t.rsplit("}", 1)[-1]   # noqa: E731
-    ctx = {}
-    for c in root:
-        if loc(c.tag) == "context":
-            dims = [m.text.strip() for m in c.iter() if loc(m.tag) in ("explicitMember", "typedMember") and (m.text or "").strip()]
-            inst = [e.text for e in c.iter() if loc(e.tag) == "instant"]
-            ctx[c.get("id")] = (dims, inst[0] if inst else None)
-    out = []
-    for e in root:
-        if loc(e.tag) != "EntityCommonStockSharesOutstanding" or e.get("contextRef") not in ctx:
-            continue
-        try:
-            v = float(e.text)
-        except (TypeError, ValueError):
-            continue
-        dims, end = ctx[e.get("contextRef")]
-        out.append({"val": v, "end": end, "class": ", ".join(dims) or None})
-    out = _dedupe(out)
-    return out or refusal("NOT_READ", "в экземпляре XBRL нет dei:EntityCommonStockSharesOutstanding")
-
-
-def parse_instance(xml_text, accn):
-    """Экземпляр XBRL документа accn -> {"accn", "doc_type", "period_end", "cover"}. accn -- номер документа, из которого экземпляр
-    взят (имя файла / адрес загрузки), не из самого XML. doc_type и period_end -- dei:DocumentType и dei:DocumentPeriodEndDate."""
-    meta = {"accn": accn, "doc_type": None, "period_end": None, "cover": parse_instance_cover(xml_text)}
-    try:
-        for e in ET.fromstring(xml_text):
-            t = e.tag.rsplit("}", 1)[-1]
-            if t == "DocumentType" and meta["doc_type"] is None:
-                meta["doc_type"] = (e.text or "").strip()
-            elif t == "DocumentPeriodEndDate" and meta["period_end"] is None:
-                meta["period_end"] = (e.text or "").strip()
-    except ET.ParseError:
-        pass
-    return meta
-
-
-def check_instance(inst, accn, fy_end):
-    """Экземпляр годится для обложки документа accn с концом ФГ fy_end? -> обложка (список) | именованный отказ. Подмены нет."""
-    if inst["accn"] != accn:
-        return refusal("ACCN_MISMATCH", "экземпляр XBRL взят из документа %s, а расчёт стоит на документе %s (последний 10-K, п. 0.9): обложка не читается"
-                       % (inst["accn"], accn))
-    if inst["doc_type"] != G.ANNUAL_FORM:
-        return refusal("DOC_MISMATCH", "экземпляр документа %s: dei:DocumentType = %r, ожидался %s" % (accn, inst["doc_type"], G.ANNUAL_FORM))
-    if inst["period_end"] != fy_end:
-        return refusal("DOC_MISMATCH", "экземпляр документа %s: dei:DocumentPeriodEndDate = %r, конец ФГ расчёта %s" % (accn, inst["period_end"], fy_end))
-    return inst["cover"]
+printed_eps, parse_instance_cover, parse_instance, check_instance = G.printed_eps, G.parse_instance_cover, G.parse_instance, G.check_instance
 
 
 def _val(f):
@@ -399,18 +303,7 @@ def render_summary(summ):
     return "\n".join(L)
 
 
-def fetch_instance(cik, accn, ef):
-    """Живьём: XBRL-экземпляр (*_htm.xml) документа accn из каталога документа на EDGAR. -> текст | None (нет такого файла)."""
-    import urllib.request
-    base = "https://www.sec.gov/Archives/edgar/data/%d/%s/" % (int(cik), accn.replace("-", ""))
-    names = [i["name"] for i in ef._get(base + "index.json")["directory"]["item"]]
-    inst = [n for n in names if n.endswith("_htm.xml")]
-    if not inst:
-        return None
-    ef._throttle()
-    req = urllib.request.Request(base + inst[0], headers={"User-Agent": ef.SEC_USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8")
+fetch_instance = G.fetch_instance
 
 
 def _opt(argv, name):
