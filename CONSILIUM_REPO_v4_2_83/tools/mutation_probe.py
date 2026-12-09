@@ -2473,6 +2473,7 @@ CASES = [
     ('v4-364', '../tools/valuation_v4.py', '"ok": (not sign_diff) and EPS_LO <= r <= EPS_HI', '"ok": (not sign_diff) and EPS_LO < r < EPS_HI', 'test_valuation_addendum2.TestPrintedEps.test_property_limits_0_90_and_1_10_are_inclusive_and_just_outside_fails', 'printed-EPS limits are inclusive'),
     ('v4-365', '../tools/valuation_v4.py', 'return refusal("SHARES_COVER_NOT_RUN", SH_COVER_NOT_RUN)', 'return refusal("SHARES_COVER_NOT_RUN", SH_COVER_FAILED)', 'test_valuation_addendum2.TestCover.test_cover_not_read_is_not_executed_and_not_executed_is_not_passed_for_both_engines', 'not executed and not passed have their own words'),
     ('v4-366', '../tools/valuation.py', '    if sc["accepted"] and I.get("has_data") and not (is_ref(eng)', '    if False and sc["accepted"] and I.get("has_data") and not (is_ref(eng)', 'test_valuation_addendum2.TestSharesRead.test_property_a_non_positive_share_count_of_any_calculation_year_stops_before_any_division_for_both_engines', 'p. 1.1 stop is wired into the calculation'),
+    ('vh-eat-01', '../tools/valuation_history.py', '(set(ts) & read_watchlist(root)) | ', '', 'test_valuation_history.TestProbeOutsideTheList.test_eat_is_in_the_watchlist_file_only_and_the_probe_refuses_it_as_a_list_company', 'probe refuses EAT (watchlist file, not in the history TICKERS)'),
 ]
 
 
