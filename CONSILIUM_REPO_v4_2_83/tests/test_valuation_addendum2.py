@@ -39,7 +39,7 @@ UNREAD = "не рассчитано: число акций не прочитан
 COVER_FAILED = "не рассчитано: число акций в расчёте не согласуется с числом акций на обложке отчёта"                           # п. 1.2
 COVER_NOT_RUN = "не рассчитано: число акций нечем проверить (обложка не прочитана)"                                             # п. 1.2
 EPS_FAILED = "не рассчитано: прибыль на акцию по расчёту не совпадает с напечатанной в отчёте"                                  # п. 1.3
-EPS_NOT_RUN_A = "не рассчитано: прибыль на акцию нечем проверить (в отчёте нет напечатанной прибыли на акцию без разреза по классам)"   # п. 1.3, А
+EPS_NOT_RUN_A = "не рассчитано: прибыль на акцию нечем проверить (нет ни одного года с сопоставимой напечатанной прибылью на акцию)"   # п. 1.3, А
 WARNING = ("внимание: показатели отчёта несоразмерны капитализации по расчёту; число акций подтверждено обложкой и напечатанной прибылью "
            "на акцию — проверьте цену, новости и разовые статьи")                                                              # п. 1.4
 B_PROPORTION = "не рассчитано: показатели отчёта несоразмерны капитализации, а прибыль на акцию нечем проверить"               # п. 1.4, Б
@@ -415,13 +415,20 @@ class TestPrintedEps(unittest.TestCase):
         self.assertIn("напечатанная прибыль на акцию — не выполнена", line(nr))
         self.assertIn("напечатанная прибыль на акцию — не пройдена", line(fl))
 
-    def test_several_printed_values_for_one_year_are_not_guessed_the_check_is_not_executed(self):
+    def test_several_printed_values_for_one_year_are_not_guessed_the_year_is_not_checked_the_candidates_are_kept(self):
+        """п. 1.1: расходящиеся значения без правила выбора -- «не прочитано»: год не проверен, кандидаты в машинном выходе; остальные годы проверяются."""
         f = facts_a()
         rows = f["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"]
         rows.append(dict(next(r for r in rows if r["end"] == T.end(2025)), val=99.0))
         R = calc(f)
-        self.assertEqual(R["shares_check"]["printed_eps"]["state"], "not_run")
-        self.assertTrue(R["shares_check"]["printed_eps"]["years"][0]["ambiguous"])
+        y = R["shares_check"]["printed_eps"]["years"]
+        self.assertTrue(y[0]["ambiguous"])
+        self.assertFalse(y[0]["checked"])
+        self.assertEqual(len(y[0]["printed_all"]), 2)                          # кандидаты сохранены
+        self.assertIn("99.0", [str(v) for v in y[0]["printed_all"]])
+        self.assertTrue(y[1]["checked"] and y[2]["checked"])                    # остальные годы проверены
+        self.assertEqual(R["shares_check"]["printed_eps"]["state"], "passed")
+        self.assertIn("правила выбора", [l for l in VAL.render_text(R).split("\n") if l.startswith(TITLE)][0])   # причина года печатается
 
     def test_case_CELH_the_computed_eps_is_1_69_times_the_printed_one(self):
         """CELH (10-K 0001341766-26-000024): прибыль 107 999 000 $ делится на 254 911 000 акций; напечатано 0,25 (после дивидендов по привилегированным)."""
@@ -587,7 +594,7 @@ class TestOutput(unittest.TestCase):
         self.assertEqual(len(line), 1)
         line = line[0]
         for part in ("обложка — пройдена", "отношение 1,0000", T.accn(2025), "CommonClassA 6 000 000", "CommonClassB 4 000 000", "сумма 10 000 000",
-                     "число акций в расчёте 10 000 000", "напечатанная прибыль на акцию — пройдена", "2025 — отношение 1,0000", "признак несоразмерности: нет"):
+                     "число акций в расчёте 10 000 000", "напечатанная прибыль на акцию — пройдена", "2025 — пройден: по расчёту 1,5000, напечатано 1,5000, отношение 1,0000", "признак несоразмерности: нет"):
             self.assertIn(part, line)
 
     def test_the_line_is_printed_always_when_the_addendum_is_accepted_even_for_a_stopped_or_refused_calculation(self):
@@ -983,6 +990,122 @@ class TestSecondNote(unittest.TestCase):
             R = VAL.compute(I)
             self.assertEqual(R["refusal"]["refused"], name)
             self.assertFalse(R["shares_check"]["unread"], name)
+
+
+class TestThirdNote(unittest.TestCase):
+    """Третья записка архитектора (раунд 18): пп. 1.1, 1.3, 1.4, 1.6 и 3.3 дословно. Тексты записаны здесь, а не берутся из кода."""
+    EARLY_WARNING = ("внимание: история числа акций укорочена — за часть ранних лет число акций не прочитано; "
+                     "темпы посчитаны по оставшимся годам")
+
+    def set_shares(self, f, year, val):
+        rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+        next(r for r in rows if r["end"] == T.end(year))["val"] = val
+
+    def test_the_shortened_history_warning_is_printed_next_to_the_answer_with_the_years_for_each_of_the_older_years(self):
+        for mk in (facts_a, facts_b):
+            for year in (2022, 2021, 2020):
+                f = mk()
+                self.set_shares(f, year, 0)
+                R = calc(f)
+                lines = VAL.render_text(R).split("\n")
+                hit = [l for l in lines if l.startswith(self.EARLY_WARNING)]
+                self.assertEqual(hit, ["%s (годы: %d)" % (self.EARLY_WARNING, year)], (mk.__name__, year))
+                ans = next(i for i, l in enumerate(lines) if l.startswith("ОТВЕТ:"))
+                self.assertIn(hit[0], lines[ans + 1:ans + 4])                          # рядом с ответом
+
+    def test_the_shortened_history_warning_is_not_printed_without_an_unread_older_year_and_without_the_file(self):
+        self.assertNotIn("история числа акций укорочена", VAL.render_text(calc(facts_a())))
+        f = facts_a()
+        self.set_shares(f, 2021, 0)
+        self.assertNotIn("история числа акций укорочена", VAL.render_text(calc(f, a2=OFF)))
+
+    def test_a_missing_value_of_an_older_year_also_gives_the_warning_not_only_a_non_positive_one(self):
+        f = facts_a()
+        rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
+        rows[:] = [r for r in rows if r["end"] != T.end(2021)]
+        R = calc(f)
+        self.assertEqual((R["refusal"] or {}).get("refused"), None)
+        self.assertIn("история числа акций укорочена", VAL.render_text(R))
+
+    def test_an_infinite_share_count_is_not_a_finite_number_newest_years_refuse_older_years_are_unread(self):
+        f = facts_a()
+        self.set_shares(f, 2025, float("inf"))
+        self.assertEqual(calc(f)["refusal"]["refused"], "SHARES_UNREAD")
+        f = facts_a()
+        self.set_shares(f, 2021, float("inf"))
+        R = calc(f)
+        self.assertEqual([x["fy_end"] for x in R["shares_check"]["early_unread"]], [T.end(2021)])
+        self.assertIn(self.EARLY_WARNING, VAL.render_text(R))
+
+    def test_the_shortened_history_warning_reaches_the_machine_output_text_and_no_warning_on_a_stopped_calculation(self):
+        f = facts_a()
+        self.set_shares(f, 2021, 0)
+        R = calc(f)
+        self.assertEqual([x["fy_end"] for x in R["shares_check"]["early_unread"]], [T.end(2021)])
+        R2 = calc(f, a2=ON, price=15.0)
+        self.assertEqual(VAL.render_text(R), VAL.render_text(R2))
+        f = facts_a(cover=(10 * M * 50,))                                              # расчёт остановлен проверкой: ответа нет, предупреждения рядом нет
+        self.set_shares(f, 2021, 0)
+        self.assertNotIn(self.EARLY_WARNING, VAL.render_text(calc(f)))
+
+    def test_new_text_of_the_refusal_of_engine_a_when_no_year_is_comparable(self):
+        R = calc(facts_a(eps_years=()))
+        self.assertEqual(R["refusal"]["reason"],
+                         "не рассчитано: прибыль на акцию нечем проверить (нет ни одного года с сопоставимой напечатанной прибылью на акцию)")
+
+    def test_property_a_year_with_net_income_and_shares_from_different_documents_is_not_checked_and_says_why(self):
+        f = facts_a()
+        ni = f["facts"]["us-gaap"]["NetIncomeLoss"]["units"]["USD"]
+        row = next(r for r in ni if r["end"] == T.end(2024))
+        row["accn"], row["filed"] = "0000000001-26-009999", "2026-03-01"                    # другой, более поздний документ
+        R = calc(f)
+        y = R["shares_check"]["printed_eps"]["years"]
+        self.assertFalse(y[1]["checked"])
+        self.assertIn("из разных документов", y[1]["why"])
+        self.assertTrue(y[0]["checked"] and y[2]["checked"])
+        line = [l for l in VAL.render_text(R).split("\n") if l.startswith(TITLE)][0]
+        self.assertIn("2024 — не проверен: чистая прибыль (документ 0000000001-26-009999)", line)
+
+    def test_the_line_gives_for_each_of_the_three_years_the_state_the_raw_values_and_the_ratio_or_the_reason(self):
+        f = facts_a(eps_override={2024: 0.01})
+        R = calc(f)
+        line = [l for l in VAL.render_text(R).split("\n") if l.startswith(TITLE)][0]
+        self.assertIn("2025 — пройден: по расчёту 1,5000, напечатано 1,5000, отношение 1,0000", line)
+        self.assertIn("2024 — не проверен: напечатанная прибыль на акцию по модулю меньше 0,05: год не проверяется", line)
+        R = calc(facts_a(eps_override={2023: 3.0}))
+        line = [l for l in VAL.render_text(R).split("\n") if l.startswith(TITLE)][0]
+        self.assertIn("2023 — не пройден: по расчёту 1,3000, напечатано 3,0000, отношение 0,4333", line)
+
+    def test_capitalisation_is_defined_only_for_positive_price_and_positive_s0(self):
+        for price in (0.0, -1.0):
+            R = calc(facts_a(), price=price)
+            pf = (R.get("shares_check") or {}).get("proportion")
+            if pf:                                                                         # расчёт дошёл до признака
+                self.assertIsNone(pf["market_cap"], price)
+                self.assertIsNone(pf["fired"], price)
+
+    def test_the_proportion_warning_needs_the_flag_and_both_checks_passed(self):
+        case = TestProportion().case
+        R = case(price=1.0, ni_last=10 * M + 1)
+        self.assertEqual((states(R), R["shares_check"]["proportion"]["line"]), (("passed", "passed"), WARNING))
+        self.assertIn(WARNING, VAL.render_text(R))
+        R = calc(facts_b(), price=0.1)                                                      # движок Б: признак сработал, 1.3 пройдена
+        self.assertEqual(states(R), ("passed", "passed"))
+        self.assertIn(WARNING, VAL.render_text(R))
+        f = facts_a(ni_last=30 * M, eps_override={2025: 1.0})                                # признак сработал (прибыль 30 млн > капитализации 15 млн), 1.3 не пройдена
+        R = calc(f, price=1.5)
+        pf = R["shares_check"]["proportion"]
+        self.assertEqual((pf["fired"], states(R)[1], pf["line"]), (True, "failed", None))     # строки предупреждения в выходе нет
+        self.assertNotIn(WARNING, VAL.render_text(R))
+        R = calc(facts_b(eps_years=()), price=0.1)                                          # движок Б: 1.3 не выполнена -- отказ, предупреждения нет
+        self.assertEqual(R["refusal"]["reason"], B_PROPORTION)
+        self.assertNotIn(WARNING, VAL.render_text(R))
+
+    def test_the_pin_sentence_is_in_the_law_words_verbatim(self):
+        self.assertEqual(H.PIN_ADDENDUM2_SENTENCE,
+                         "Дополнение 2 (проверка числа акций) внесено до закрепления кода и до первого расчёта на прошлых датах, по случаю FOUR "
+                         "от 09.12.2026 и по сверке кода на текущих данных от 10.12.2026 (случаи CELH, MP, SMR; уточнены правила для непрочитанных "
+                         "и неопределённых величин, пределы 1/3–3 и 0,90–1,10 не менялись). Все просмотренные случаи — разработочные, а не независимая проверка")
 
 
 if __name__ == "__main__":
