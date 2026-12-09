@@ -55,7 +55,9 @@ INPUT_TABLE = {
         ("us-gaap", "NetCashProvidedByUsedInOperatingActivities"),
         ("us-gaap", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations")]},
     "capex": {"kind": "duration", "unit": "USD", "tags": [
-        ("us-gaap", "PaymentsToAcquirePropertyPlantAndEquipment"), ("us-gaap", "PaymentsToAcquireProductiveAssets")]},
+        ("us-gaap", "PaymentsToAcquirePropertyPlantAndEquipment"), ("us-gaap", "PaymentsToAcquireProductiveAssets"),
+        # LLY: строка «Purchases of property and equipment» (10-K 0000059478-26-000013, R9) -- общая покупка основных средств
+        ("us-gaap", "PaymentsToAcquireOtherPropertyPlantAndEquipment")]},
     "shares_diluted": {"kind": "duration", "unit": "shares", "tags": [
         ("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding"),
         ("us-gaap", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted")]},
@@ -87,7 +89,7 @@ DEBT_CURRENT_ALL = [("us-gaap", "DebtCurrent")]
 DEBT_CURRENT_LT_PART = [("us-gaap", "LongTermDebtCurrent")]
 DEBT_SHORT_EXTRA = [("us-gaap", "ShortTermBorrowings"), ("us-gaap", "CommercialPaper")]
 
-TABLE_VERSION = "2026-12-08/2"
+TABLE_VERSION = "2026-12-09/1"
 
 
 def table_text():

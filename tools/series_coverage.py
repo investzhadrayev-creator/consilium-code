@@ -2,6 +2,11 @@
 """Полнота входных рядов по списку: за какие из YEARS_BACK последних ФГ значение есть, за какие нет, и почему (по companyfacts SEC).
 
     SEC_USER_AGENT="Имя email" python3 tools/series_coverage.py --as-of YYYY-MM-DD [--cache-dir DIR] [--json OUT] [--tickers A,B]
+    SEC_USER_AGENT="Имя email" python3 tools/series_coverage.py --as-of YYYY-MM-DD --capex-compare TAG [--cache-dir DIR] [--tickers A,B]
+
+--capex-compare TAG: «было → стало» по входам (только SEC, без цен): для каждой компании входы собираются дважды -- с перечнем
+вложений как в коде и с тем же перечнем без TAG -- и сравниваются все входы (кроме отпечатка самой таблицы). Расчёт ответа не делается
+(нужны цены); печатается, у кого изменились входы и какие вложения были и стали.
 
 Без цен и без Tiingo: вызывается только valuation_gather.build_inputs с пустым рядом цен. --cache-dir: companyfacts/submissions
 кладутся туда и читаются оттуда (повторный запуск не ходит в сеть). Причина пропуска ищется по первоисточнику, не угадывается:
@@ -106,12 +111,28 @@ def analyse(ticker, facts, subs, as_of):
     return out
 
 
+def capex_compare(facts, subs, ticker, as_of, tag):
+    """-> (изменились ли входы, ряд вложений было, ряд вложений стало). «Было» -- перечень без tag; перечень восстанавливается всегда."""
+    spec = G.INPUT_TABLE["capex"]
+    full = list(spec["tags"])
+    after = G.build_inputs(ticker, as_of, facts, subs, {}, "NASDAQ")
+    spec["tags"] = [t for t in full if t[1] != tag]
+    try:
+        before = G.build_inputs(ticker, as_of, facts, subs, {}, "NASDAQ")
+    finally:
+        spec["tags"] = full
+    strip = lambda I: json.dumps({k: v for k, v in I.items() if k != "table"}, sort_keys=True, ensure_ascii=False, default=str)  # noqa: E731
+    show = lambda I: [(x.get("tag"), x.get("value")) if not G.is_ref(x) else "отказ" for x in I["series"].get("capex", [])]  # noqa: E731
+    return strip(before) != strip(after), show(before), show(after)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--as-of", required=True)
     ap.add_argument("--cache-dir")
     ap.add_argument("--json")
     ap.add_argument("--tickers")
+    ap.add_argument("--capex-compare", metavar="TAG", help="сравнить входы с перечнем вложений без TAG и с ним (только SEC)")
     ap.add_argument("--watchlist", default=os.path.join(ROOT, "config", "watchlist.csv"))
     a = ap.parse_args(argv)
     if a.cache_dir:
@@ -123,7 +144,19 @@ def main(argv=None):
         if not facts:
             res.append({"ticker": t, "has_data": False, "series": {}, "gaps": [], "note": "companyfacts SEC не получены"})
             continue
+        if a.capex_compare:
+            res.append({"ticker": t, "cmp": capex_compare(facts, subs, t, a.as_of, a.capex_compare)})
+            continue
         res.append(analyse(t, facts, subs, a.as_of))
+    if a.capex_compare:
+        for r in res:
+            if "cmp" not in r:
+                print("%s: нет данных SEC (%s)" % (r["ticker"], r.get("note")))
+                continue
+            changed, before, after = r["cmp"]
+            print("%s: %s" % (r["ticker"], "ИЗМЕНИЛОСЬ: вложения было %s -> стало %s" % (before, after) if changed else "входы побайтно те же"))
+        print("\nизменились входы у: %s" % (", ".join(r["ticker"] for r in res if "cmp" in r and r["cmp"][0]) or "никого"))
+        return 0
     if a.json:
         json.dump(res, open(a.json, "w"), ensure_ascii=False, indent=1, sort_keys=True)
     print("| тикер | " + " | ".join(n for _, n in SERIES) + " |")
