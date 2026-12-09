@@ -707,6 +707,14 @@ class TestReport(unittest.TestCase):
         self.assertFalse(SS.needs_detail(c))
         self.assertIn("Ответ меняется у: ни у одной компании", SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", []))
 
+    def test_a_check_that_is_not_passed_gets_a_detail_block_even_when_the_answer_does_not_change(self):
+        f = facts_b(eps_years=())                      # у движка Б нет напечатанной прибыли: п. 1.3 «не выполнена», расчёт идёт дальше
+        c, I = self.case(f)
+        self.assertEqual(c["before"], c["after"])
+        self.assertEqual(c["printed_eps"]["state"], "not_run")
+        self.assertTrue(SS.needs_detail(c))
+        self.assertIn("### TST", SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", []))
+
     def test_older_years_with_zero_shares_are_listed_with_the_raw_value_and_do_not_change_the_answer(self):
         f = facts_a()
         rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
