@@ -187,8 +187,23 @@ class FakeIMAP:
         FakeIMAP.searches.append(crit)
         return "OK", [b" ".join(FakeIMAP.mails)]   # permissive server: the client must filter
 
+    fetch_log = []         # все строки запросов fetch
+    headers_fetches = []   # номера, запрошенные пакетами заголовков
+    body_fetches = []      # номера, чьё тело загружено целиком
+
     def fetch(self, i, what):
         FakeIMAP.fetched = what
+        FakeIMAP.fetch_log.append(what)
+        if "HEADER.FIELDS" in what:   # пакет: i = b"1,2,3"; ответ как у imaplib: (мета, данные) + b")"
+            nums = i.split(b",")
+            FakeIMAP.headers_fetches.append(nums)
+            out = []
+            for n in nums:
+                raw = FakeIMAP.mails[n]
+                hdr = raw.split(b"\r\n\r\n", 1)[0] + b"\r\n\r\n"
+                out += [(n + b" (BODY[HEADER.FIELDS (SUBJECT FROM MESSAGE-ID)] {%d}" % len(hdr), hdr), b")"]
+            return "OK", out
+        FakeIMAP.body_fetches.append(i)
         return "OK", [(b"1", FakeIMAP.mails[i])]
 
     def store(self, *a):
@@ -207,12 +222,13 @@ class TestBridgeMain(Patched):
             f.write("# header\n")
         self.env(GMAIL_ADDRESS="op@example.com", GMAIL_APP_PASSWORD="x", MAIL_AUTH_TOKEN="TOK")
         FakeIMAP.mails, FakeIMAP.searches, FakeIMAP.stored, FakeIMAP.selected = {}, [], [], []
+        FakeIMAP.headers_fetches, FakeIMAP.body_fetches = [], []
         FakeIMAP.refuse, FakeIMAP.listing = (), []
         self.patch(B.imaplib, "IMAP4_SSL", FakeIMAP)
         self.patch(B, "sh", lambda *a, **k: "")
         self.patch(autocommit, "publish", lambda *a, **k: True)
         self.calls = []
-        self.patch(B, "do_task", lambda t, b: self.calls.append(("TASK", t, b)))
+        self.patch(B, "do_task", lambda t, b, *a: self.calls.append(("TASK", t, b)))   # *a: msgid, retry (issue #695)
         self.sent = self.notified()
 
     def add(self, key, raw):
@@ -309,8 +325,9 @@ class TestBridgeMain(Patched):
         reads = []
         def origin():
             reads.append(1)
-            # read #1 is the TASK-DIRECT sync at start (issue #196); a parallel run journals m2 while we
-            # are busy with m1 -> visible from the 3rd read (the 2nd command-level read) on
+            # read #1 TASK-DIRECT (issue #196), #2 the one snapshot before the loop (issue #695), #3 fresh read
+            # before m1; a parallel run journals m2 while we are busy with m1 -> visible from the 3rd read on,
+            # so the fresh read before m2 (#4) must catch it
             return ("2026-11-01T18:00:31Z | TASK | [CONSILIUM-TASK] Два | body_sha=0 | msgid=<m2@x>\n"
                     if len(reads) >= 3 else "")
         self.patch(B, "origin_journal_text", origin)
@@ -506,7 +523,7 @@ class TestJournalReplayDoesNotReexecute(Patched):
         self.published = []
         self.patch(autocommit, "publish", lambda *a, **k: self.published.append(a) or True)
         self.calls = []
-        self.patch(B, "do_task", lambda t, b: self.calls.append(("TASK", t, b)))
+        self.patch(B, "do_task", lambda t, b, *a: self.calls.append(("TASK", t, b)))   # *a: msgid, retry (issue #695)
         self.patch(B, "do_file", lambda s, b: self.calls.append(("FILE", s, b)))
         self.patch(B, "do_merge", lambda s, b: self.calls.append(("MERGE", s, b)))
         self.sent = self.notified()

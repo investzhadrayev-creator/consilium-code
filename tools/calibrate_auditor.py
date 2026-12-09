@@ -94,7 +94,7 @@ def main():
             print(f"CALIBRATION UNAVAILABLE {item[0]}: {e}")
             failed.append(f"{item[0]}: {e}")
             continue
-        if not autocommit.publish(paths, f"calibration {item[1]} {item[2]}", author="consilium-calibrate"):
+        if not autocommit.publish_named(paths, f"calibration {item[1]} {item[2]}", author="consilium-calibrate"):
             failed.append(f"{item[0]}: публикация не прошла проверку")
         else:
             print("calibration published:", paths)

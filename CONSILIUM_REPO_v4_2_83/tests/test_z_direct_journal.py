@@ -146,7 +146,7 @@ class TestResultLines(BridgeBase):
         return [l for l in self.journal() if " | RESULT | " in l]
 
     def test_success_is_ok_with_what_was_done(self):
-        self.patch(B, "do_task", lambda t, b: "issue https://x/issues/9")
+        self.patch(B, "do_task", lambda t, b, *a: "issue https://x/issues/9")
         self.add = T.TestBridgeMain.add
         T.FakeIMAP.mails[b"1"] = self.mail("[CONSILIUM-TASK] Сделай X")
         self.run_main()
@@ -165,7 +165,7 @@ class TestResultLines(BridgeBase):
         self.assertIn("| refused | MERGE REFUSED pr#5: тесты не запускались |", r)
 
     def test_executor_without_description_is_named_not_invented(self):
-        self.patch(B, "do_task", lambda t, b: None)
+        self.patch(B, "do_task", lambda t, b, *a: None)
         T.FakeIMAP.mails[b"1"] = self.mail("[CONSILIUM-TASK] X")
         self.run_main()
         (r,) = self.results()

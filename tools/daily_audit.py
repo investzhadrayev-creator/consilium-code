@@ -181,7 +181,7 @@ def write_commit(today, md, red, unavailable=False):
     with open(path, "w", encoding="utf-8") as f:
         f.write(md)
     import autocommit
-    ok = autocommit.publish([path], f"daily audit {today}" + (" [RED]" if red else ""),
+    ok = autocommit.publish_named([path], f"daily audit {today}" + (" [RED]" if red else ""),
                             author="consilium-audit")
     if red:
         hard = rule_violations(md)

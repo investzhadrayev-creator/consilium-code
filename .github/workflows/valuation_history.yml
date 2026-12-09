@@ -1,0 +1,121 @@
+name: valuation-history
+
+# Проверка правил оценки (редакция 4) на прошлых датах — по порядку
+# mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK.md. Без ИИ: считает tools/valuation_history.py.
+#
+# Три режима (запуск ТОЛЬКО вручную):
+#   selftest — проба формата ответов SEC и источника цен на компаниях ВНЕ списка наблюдения.
+#              Не проверка правил; в репозиторий ничего не пишет; тикер из списка — отказ инструмента.
+#   make-pin — печатает в журнал содержимое будущего файла закрепления (п. 3.1 порядка). Ничего не пишет.
+#   run      — исторический прогон. Инструмент сам отказывается работать, пока в main нет файла
+#              закрепления или код изменился после закреплённого коммита (п. 3.2 порядка).
+#              Отчёт публикуется в mailbox/ через tools/autocommit.py.
+#
+# Папка запуска (исходные ответы источников, входы, результат, отчёт) сохраняется приложением к запуску.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Режим: selftest — проба вне списка; make-pin — напечатать закрепление; run — прогон (после закрепления)"
+        type: choice
+        options: [selftest, make-pin, run]
+        default: selftest
+      tickers:
+        description: "Только для selftest: тикеры ВНЕ списка наблюдения, через запятую"
+        default: "KO,JNJ"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency: { group: valuation-history, cancel-in-progress: false }
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODE: ${{ inputs.mode }}
+      TICKERS: ${{ inputs.tickers }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Проба, закрепление или прогон (без ИИ)
+        id: go
+        env:
+          TIINGO_TOKEN: ${{ secrets.TIINGO_TOKEN }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          OUT="$RUNNER_TEMP/valuation_history_run"
+          echo "out=$OUT" >> "$GITHUB_OUTPUT"
+          rc=0
+          case "$MODE" in
+            make-pin)
+              python3 -u tools/valuation_history.py --make-pin || rc=$?
+              ;;
+            selftest)
+              python3 -u tools/valuation_history.py selftest --tickers "$TICKERS" --out "$OUT" || rc=$?
+              ;;
+            run)
+              python3 -u tools/valuation_history.py run --out "$OUT" || rc=$?
+              ;;
+            *)
+              echo "неизвестный режим: $MODE"; exit 1
+              ;;
+          esac
+          echo "valuation_history.py: код возврата $rc (0 — готово; 4 — готово, есть отклонения; 2 — именованный отказ)"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          if [ -f "$OUT/REPORT.md" ]; then
+            echo "----- начало отчёта (первые 60 строк) -----"
+            head -60 "$OUT/REPORT.md"
+          fi
+          if [ "$rc" != "0" ] && [ "$rc" != "4" ]; then exit 1; fi
+
+      - name: Ключи не должны попасть в файлы запуска
+        if: always() && inputs.mode != 'make-pin'
+        env:
+          TIINGO_TOKEN: ${{ secrets.TIINGO_TOKEN }}
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          OUT: ${{ steps.go.outputs.out }}
+        run: |
+          [ -d "$OUT" ] || { echo "папки запуска нет — проверять нечего"; exit 0; }
+          bad=0
+          for name in TIINGO_TOKEN SEC_USER_AGENT; do
+            val="$(printenv "$name" || true)"
+            if [ -n "$val" ] && grep -rlF -- "$val" "$OUT" >/dev/null 2>&1; then
+              echo "в файлах запуска найдено значение секрета $name — папка удалена, публикация отменена"; bad=1
+            fi
+          done
+          if [ "$bad" = "1" ]; then rm -rf "$OUT"; exit 1; fi
+          echo "значений секретов в файлах запуска нет"
+
+      - name: Сохранить папку запуска приложением
+        if: always() && inputs.mode != 'make-pin'
+        uses: actions/upload-artifact@v4
+        with:
+          name: valuation-history-${{ inputs.mode }}-${{ github.run_id }}
+          path: ${{ steps.go.outputs.out }}
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Опубликовать отчёт прогона в mailbox/ (только режим run)
+        if: inputs.mode == 'run' && (steps.go.outputs.rc == '0' || steps.go.outputs.rc == '4')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ steps.go.outputs.out }}
+        run: |
+          DAY="$(TZ=Asia/Almaty date +%F)"   # дата в названии файла — по времени Астаны
+          REP="mailbox/REPORT_${DAY}_VALUATION_HISTORY_CHECK.md"
+          RES="mailbox/REPORT_${DAY}_VALUATION_HISTORY_CHECK_result.json"
+          INFO="mailbox/REPORT_${DAY}_VALUATION_HISTORY_CHECK_run_info.json"
+          for f in "$REP" "$RES" "$INFO"; do
+            if [ -e "$f" ]; then echo "файл $f уже есть: mailbox/ только дополняется, перезапись запрещена"; exit 1; fi
+          done
+          cp "$OUT/REPORT.md" "$REP"
+          cp "$OUT/result.json" "$RES"
+          cp "$OUT/run_info.json" "$INFO"
+          python3 tools/autocommit.py "valuation history check ${DAY}" "$REP" "$RES" "$INFO"

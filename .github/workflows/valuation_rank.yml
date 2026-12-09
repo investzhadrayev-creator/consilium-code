@@ -1,0 +1,45 @@
+name: valuation-rank
+
+# Место в списке (п. 3.7 закона о правилах оценки, редакция 4) — справка, не совет.
+# Без ИИ и без обращений к SEC и к источнику цен: таблица строится из файлов оценки,
+# которые уже лежат в Reports/base/ (новейший расчёт каждой компании не старше 30 дней).
+# Результат — Reports/base/RANK.md, публикуется через tools/autocommit.py
+# (ветка auto/* → заявка → встроенная проверка → слияние; замок main не обходится).
+#
+# Запуск: после каждого пакета отчётов (analyst-batch) и вручную.
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [analyst-batch]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency: { group: valuation-rank, cancel-in-progress: false }
+
+jobs:
+  rank:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Построить таблицу списка и опубликовать
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DAY="$(date -u +%F)"   # тот же день (UTC), что и день расчёта в файлах оценки
+          rc=0
+          python3 tools/valuation_rank.py --dir Reports/base --as-of "$DAY" --markdown Reports/base/RANK.md || rc=$?
+          echo "valuation_rank.py: код возврата $rc (0 — таблица построена, 4 — не посчитано с причиной)"
+          if [ "$rc" != "0" ] && [ "$rc" != "4" ]; then
+            echo "Таблица списка не построена: ошибка запуска (код $rc)"; exit 1
+          fi
+          if [ ! -f Reports/base/RANK.md ]; then
+            echo "Таблица списка не записана: публиковать нечего (код $rc)"; exit 0
+          fi
+          python3 tools/autocommit.py "valuation rank ${DAY}" Reports/base/RANK.md

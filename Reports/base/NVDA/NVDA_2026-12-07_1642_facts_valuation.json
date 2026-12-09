@@ -1,0 +1,606 @@
+{
+ "active_step": "1.3",
+ "answer": "DONT_BUY",
+ "as_of": "2026-12-07",
+ "assumptions": [],
+ "buy_prices": {
+  "1.1": 92.06,
+  "1.2": 84.39,
+  "1.3": 77.9
+ },
+ "cross_check": "перекрёстной проверки каждого отчёта другими ИИ пока нет",
+ "data_age": {
+  "days": 316,
+  "fy_end": "2026-01-25",
+  "quarterlies": 2,
+  "quarterly_accn": [
+   "0001045810-26-000052",
+   "0001045810-26-000075"
+  ],
+  "quarterly_line": "после годового отчёта вышло 2 квартальных; в оценке они не учтены",
+  "stale": true,
+  "stale_line": "данным почти год: скоро выйдет новый годовой отчёт, оценка может устареть"
+ },
+ "input_hash": "cf62e96101e5b070f342cac8ecaa378b70893f962fcc80598b4525b4d62e6c49",
+ "inputs": {
+  "base_per_share": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "прибыль на акцию последнего ФГ (оценка считается только от неё)",
+   "origin": "derived",
+   "period": "ФГ 2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD/sh",
+   "value": 4.897895080362242
+  },
+  "dividend_growth": {
+   "accn": [
+    "0001045810-25-000023",
+    "0001045810-26-000021",
+    "0001045810-23-000017"
+   ],
+   "origin": "derived",
+   "period": "min(3 года, 5 лет) не выше темпа выручки",
+   "source": "закон п. 1.7 по дивиденду SEC",
+   "unit": null,
+   "value": 0.2
+  },
+  "dividend_growth_3y": {
+   "accn": [
+    "0001045810-25-000023",
+    "0001045810-26-000021"
+   ],
+   "period": "CAGR 3л ФГ 2023-01-29..2026-01-25",
+   "source": "SEC",
+   "unit": "ratio",
+   "value": 0.35720880829745316
+  },
+  "dividend_growth_5y": {
+   "accn": [
+    "0001045810-23-000017",
+    "0001045810-26-000021"
+   ],
+   "period": "CAGR 5л ФГ 2021-01-31..2026-01-25",
+   "source": "SEC",
+   "unit": "ratio",
+   "value": 0.20112443398143132
+  },
+  "dividend_per_share": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "дивиденд на акцию из отчётности, в деньгах; тег CommonStockDividendsPerShareDeclared",
+   "period": "ФГ 2026-01-25",
+   "source": "SEC",
+   "unit": "USD/sh",
+   "value": 0.04
+  },
+  "eps_per_share": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "вычислено: NI / средневзв. разводнённые акции, ФГ 2026-01-25 (НЕ отчётный EPS)",
+   "period": "ФГ 2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD/sh",
+   "value": 4.897895080362242
+  },
+  "exit_multiple": {
+   "accn": [
+    "0001045810-26-000021",
+    "0001045810-25-000023",
+    "0001045810-24-000029",
+    "0001045810-23-000017",
+    "0001045810-22-000036",
+    "0001045810-21-000010",
+    "0001045810-20-000010",
+    "0001045810-19-000023"
+   ],
+   "note": "{\"medians\": {\"5 лет\": 51.1463, \"10 лет\": 50.80855}, \"cap\": 15}",
+   "origin": "derived",
+   "period": "медианы P/E по годам, предел 15",
+   "source": "закон п. 1.5: цена Tiingo / прибыль на акцию SEC",
+   "unit": null,
+   "value": 15
+  },
+  "free_cash_flow": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "деньги от основной деятельности минус вложения в основные средства; OCF - capex(PP&E) ФГ 2026-01-25",
+   "period": "ФГ 2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD",
+   "value": 96676000000
+  },
+  "growth_rate": {
+   "accn": [
+    "0001045810-25-000023",
+    "0001045810-26-000021",
+    "0001045810-23-000017"
+   ],
+   "note": "{\"raw_min\": 0.6689858183148778, \"capped\": 0.2}",
+   "origin": "derived",
+   "period": "min(3 года, 5 лет), потолок 20 %",
+   "source": "закон п. 1.4 по выручке SEC",
+   "unit": null,
+   "value": 0.2
+  },
+  "hurdle": {
+   "accn": [],
+   "period": "горизонт 10 лет",
+   "source": "закон п. 1.1",
+   "unit": null,
+   "value": 0.12
+  },
+  "net_income": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "чистая прибыль за ФГ",
+   "period": "ФГ 2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD",
+   "value": 120067000000
+  },
+  "operating_income": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "операционная прибыль за ФГ",
+   "period": "ФГ 2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "USD",
+   "value": 130387000000
+  },
+  "price": {
+   "accn": [],
+   "period": "2026-12-04",
+   "source": "Tiingo",
+   "unit": "USD",
+   "value": 138.81
+  },
+  "rev_cagr_3y": {
+   "accn": [
+    "0001045810-25-000023",
+    "0001045810-26-000021"
+   ],
+   "period": "CAGR 3л ФГ 2023-01-29..2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "ratio",
+   "value": 1.0004509499443963
+  },
+  "rev_cagr_5y": {
+   "accn": [
+    "0001045810-23-000017",
+    "0001045810-26-000021"
+   ],
+   "period": "CAGR 5л ФГ 2021-01-31..2026-01-25",
+   "source": "SEC (адаптер К2, карточка)",
+   "unit": "ratio",
+   "value": 0.6689858183148778
+  },
+  "shares_change": {
+   "accn": [
+    "0001045810-23-000017",
+    "0001045810-26-000021"
+   ],
+   "note": "худшее для акционера из двух: изменение за окно до 5 лет",
+   "origin": "derived",
+   "period": "ФГ 2021-01-31..2026-01-25 (5 лет)",
+   "source": "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
+   "unit": "ratio",
+   "value": -0.004713548840719839
+  },
+  "shares_change_last_year": {
+   "accn": [
+    "0001045810-26-000021"
+   ],
+   "note": "последний финансовый год",
+   "period": "ФГ 2025-01-26..2026-01-25 (1 год)",
+   "source": "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
+   "unit": "ratio",
+   "value": -0.01169166263505883
+  },
+  "shares_change_window": {
+   "accn": [
+    "0001045810-23-000017",
+    "0001045810-26-000021"
+   ],
+   "note": "окно 5 последних ФГ",
+   "period": "ФГ 2021-01-31..2026-01-25 (5 лет)",
+   "source": "SEC (адаптер К2), разводнённые акции, пересчёт на сплиты",
+   "unit": "ratio",
+   "value": -0.004713548840719839
+  }
+ },
+ "intrinsic_value": 101.27,
+ "law": {
+  "file": "mailbox/DECISION_2026-12-07_VALUATION_RULES_v3.md",
+  "sha256": "f9f11c5f34fd77e5ce67c76add7b762f5b169e29795fde3267df44b32abfb9b6"
+ },
+ "levels": {
+  "expensive": 121.52,
+  "very_expensive": 141.78
+ },
+ "notes": [
+  "темп выручки 66,9 % ограничен потолком 20 %"
+ ],
+ "one_offs": {
+  "line": null,
+  "status": "ok"
+ },
+ "pe_points": {
+  "10y": [
+   38.3165,
+   48.5393,
+   51.1463,
+   116.8843,
+   59.3718,
+   75.2638,
+   55.3636,
+   24.1714,
+   50.4708,
+   43.5407
+  ],
+  "5y": [
+   38.3165,
+   48.5393,
+   51.1463,
+   116.8843,
+   59.3718
+  ],
+  "detail": [
+   {
+    "accn": [
+     "0001045810-26-000021"
+    ],
+    "eps_per_share": 4.897895080362242,
+    "fy_end": "2026-01-25",
+    "in_5y": true,
+    "pe": 38.3165,
+    "price_adjusted": 187.67,
+    "price_close": 187.67,
+    "price_date": "2026-01-23",
+    "split_factor_after": 1.0
+   },
+   {
+    "accn": [
+     "0001045810-26-000021"
+    ],
+    "eps_per_share": 2.938235768424448,
+    "fy_end": "2025-01-26",
+    "in_5y": true,
+    "pe": 48.5393,
+    "price_adjusted": 142.62,
+    "price_close": 142.62,
+    "price_date": "2025-01-24",
+    "split_factor_after": 1.0
+   },
+   {
+    "accn": [
+     "0001045810-26-000021"
+    ],
+    "eps_per_share": 1.1932638331996792,
+    "fy_end": "2024-01-28",
+    "in_5y": true,
+    "pe": 51.1463,
+    "price_adjusted": 61.03099999999999,
+    "price_close": 610.31,
+    "price_date": "2024-01-26",
+    "split_factor_after": 10.0
+   },
+   {
+    "accn": [
+     "0001045810-25-000023"
+    ],
+    "eps_per_share": 0.17423214998005584,
+    "fy_end": "2023-01-29",
+    "in_5y": true,
+    "pe": 116.8843,
+    "price_adjusted": 20.365000000000002,
+    "price_close": 203.65,
+    "price_date": "2023-01-27",
+    "split_factor_after": 10.0
+   },
+   {
+    "accn": [
+     "0001045810-24-000029"
+    ],
+    "eps_per_share": 0.38469428007889545,
+    "fy_end": "2022-01-30",
+    "in_5y": true,
+    "pe": 59.3718,
+    "price_adjusted": 22.84,
+    "price_close": 228.4,
+    "price_date": "2022-01-28",
+    "split_factor_after": 10.0
+   },
+   {
+    "accn": [
+     "0001045810-23-000017"
+    ],
+    "eps_per_share": 0.17258964143426295,
+    "fy_end": "2021-01-31",
+    "in_5y": false,
+    "pe": 75.2638,
+    "price_adjusted": 12.98975,
+    "price_close": 519.59,
+    "price_date": "2021-01-29",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-22-000036"
+    ],
+    "eps_per_share": 0.11310679611650486,
+    "fy_end": "2020-01-26",
+    "in_5y": false,
+    "pe": 55.3636,
+    "price_adjusted": 6.262,
+    "price_close": 250.48,
+    "price_date": "2020-01-24",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-21-000010"
+    ],
+    "eps_per_share": 0.16564,
+    "fy_end": "2019-01-27",
+    "in_5y": false,
+    "pe": 24.1714,
+    "price_adjusted": 4.00375,
+    "price_close": 160.15,
+    "price_date": "2019-01-25",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-20-000010"
+    ],
+    "eps_per_share": 0.12053006329113924,
+    "fy_end": "2018-01-28",
+    "in_5y": false,
+    "pe": 50.4708,
+    "price_adjusted": 6.0832500000000005,
+    "price_close": 243.33,
+    "price_date": "2018-01-26",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-19-000023"
+    ],
+    "eps_per_share": 0.06417565485362095,
+    "fy_end": "2017-01-29",
+    "in_5y": false,
+    "pe": 43.5407,
+    "price_adjusted": 2.79425,
+    "price_close": 111.77,
+    "price_date": "2017-01-27",
+    "split_factor_after": 40.0
+   }
+  ],
+  "price_freshness_days": 5
+ },
+ "pe_table": {
+  "cap": 15,
+  "medians": {
+   "10 лет": 50.80855,
+   "5 лет": 51.1463
+  },
+  "points": [
+   {
+    "accn": [
+     "0001045810-26-000021"
+    ],
+    "eps_per_share": 4.897895080362242,
+    "fy_end": "2026-01-25",
+    "in_5y": true,
+    "pe": 38.3165,
+    "price_adjusted": 187.67,
+    "price_close": 187.67,
+    "price_date": "2026-01-23",
+    "split_factor_after": 1.0
+   },
+   {
+    "accn": [
+     "0001045810-26-000021"
+    ],
+    "eps_per_share": 2.938235768424448,
+    "fy_end": "2025-01-26",
+    "in_5y": true,
+    "pe": 48.5393,
+    "price_adjusted": 142.62,
+    "price_close": 142.62,
+    "price_date": "2025-01-24",
+    "split_factor_after": 1.0
+   },
+   {
+    "accn": [
+     "0001045810-26-000021"
+    ],
+    "eps_per_share": 1.1932638331996792,
+    "fy_end": "2024-01-28",
+    "in_5y": true,
+    "pe": 51.1463,
+    "price_adjusted": 61.03099999999999,
+    "price_close": 610.31,
+    "price_date": "2024-01-26",
+    "split_factor_after": 10.0
+   },
+   {
+    "accn": [
+     "0001045810-25-000023"
+    ],
+    "eps_per_share": 0.17423214998005584,
+    "fy_end": "2023-01-29",
+    "in_5y": true,
+    "pe": 116.8843,
+    "price_adjusted": 20.365000000000002,
+    "price_close": 203.65,
+    "price_date": "2023-01-27",
+    "split_factor_after": 10.0
+   },
+   {
+    "accn": [
+     "0001045810-24-000029"
+    ],
+    "eps_per_share": 0.38469428007889545,
+    "fy_end": "2022-01-30",
+    "in_5y": true,
+    "pe": 59.3718,
+    "price_adjusted": 22.84,
+    "price_close": 228.4,
+    "price_date": "2022-01-28",
+    "split_factor_after": 10.0
+   },
+   {
+    "accn": [
+     "0001045810-23-000017"
+    ],
+    "eps_per_share": 0.17258964143426295,
+    "fy_end": "2021-01-31",
+    "in_5y": false,
+    "pe": 75.2638,
+    "price_adjusted": 12.98975,
+    "price_close": 519.59,
+    "price_date": "2021-01-29",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-22-000036"
+    ],
+    "eps_per_share": 0.11310679611650486,
+    "fy_end": "2020-01-26",
+    "in_5y": false,
+    "pe": 55.3636,
+    "price_adjusted": 6.262,
+    "price_close": 250.48,
+    "price_date": "2020-01-24",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-21-000010"
+    ],
+    "eps_per_share": 0.16564,
+    "fy_end": "2019-01-27",
+    "in_5y": false,
+    "pe": 24.1714,
+    "price_adjusted": 4.00375,
+    "price_close": 160.15,
+    "price_date": "2019-01-25",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-20-000010"
+    ],
+    "eps_per_share": 0.12053006329113924,
+    "fy_end": "2018-01-28",
+    "in_5y": false,
+    "pe": 50.4708,
+    "price_adjusted": 6.0832500000000005,
+    "price_close": 243.33,
+    "price_date": "2018-01-26",
+    "split_factor_after": 40.0
+   },
+   {
+    "accn": [
+     "0001045810-19-000023"
+    ],
+    "eps_per_share": 0.06417565485362095,
+    "fy_end": "2017-01-29",
+    "in_5y": false,
+    "pe": 43.5407,
+    "price_adjusted": 2.79425,
+    "price_close": 111.77,
+    "price_date": "2017-01-27",
+    "split_factor_after": 40.0
+   }
+  ]
+ },
+ "permanent_line": "Модель не проверена на истории. Ответ верен только при выполнении её допущений",
+ "portfolio_state": "EXPENSIVE",
+ "refusals": [],
+ "sensitivity": [
+  {
+   "answer": "DONT_BUY",
+   "buy_price": 62.4,
+   "exit_multiple": 12,
+   "growth_rate": 0.2,
+   "id": "multiple_minus_3",
+   "intrinsic_value": 81.12,
+   "shares_change": -0.004713548840719839,
+   "title": "выходной множитель на 3 меньше"
+  },
+  {
+   "answer": "DONT_BUY",
+   "buy_price": 42.12,
+   "exit_multiple": 15,
+   "growth_rate": 0.1,
+   "id": "growth_halved",
+   "intrinsic_value": 54.76,
+   "shares_change": -0.004713548840719839,
+   "title": "темп роста вдвое ниже"
+  },
+  {
+   "answer": "DONT_BUY",
+   "buy_price": 63.92,
+   "exit_multiple": 15,
+   "growth_rate": 0.2,
+   "id": "shares_plus_2pp",
+   "intrinsic_value": 83.09,
+   "shares_change": 0.015286451159280161,
+   "title": "число акций растёт на 2 п. п. в год быстрее (хуже для акционера)"
+  }
+ ],
+ "status": "OK",
+ "steps": {
+  "base_per_share": 4.897895080362242,
+  "cash_ratio": 0.8051837723937468,
+  "dividend_growth": 0.2,
+  "dividends_start": 0.04,
+  "eps_year10": 19.9037,
+  "eps_year10_share_adj": 20.8667,
+  "exit_multiple": 15,
+  "free_cash_flow": 96676000000,
+  "fv10_per_share": 313.0,
+  "growth_by_year": [
+   0.2,
+   0.2,
+   0.2,
+   0.2,
+   0.2,
+   0.168,
+   0.136,
+   0.10400000000000001,
+   0.07200000000000001,
+   0.04000000000000001
+  ],
+  "intrinsic_value": 101.27,
+  "intrinsic_value_unrounded": 101.27,
+  "net_income": 120067000000,
+  "pe_medians": {
+   "10 лет": 50.80855,
+   "5 лет": 51.1463
+  },
+  "pv_dividends": 0.4967867080183127,
+  "pv_exit": 100.77762305288782,
+  "shares_change_last_year": -0.01169166263505883,
+  "shares_change_per_year": -0.004713548840719839,
+  "shares_change_taken": "window",
+  "shares_change_window": -0.004713548840719839
+ },
+ "thresholds": {
+  "buy": 77.9,
+  "expensive": 121.52,
+  "valuation": 101.27,
+  "very_expensive": 141.78
+ },
+ "ticker": "NVDA"
+}
