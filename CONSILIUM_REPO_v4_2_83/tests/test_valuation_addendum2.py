@@ -726,6 +726,46 @@ class TestReport(unittest.TestCase):
         self.assertIn("TST: ФГ до %s — ноль (значение в данных: 0); ФГ до %s — ноль (значение в данных: 0)" % (T.end(2021), T.end(2020)),
                       SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", []))
 
+    def test_every_table_row_has_the_header_cell_count_including_a_company_without_inputs(self):
+        f = facts_a()
+        c, I = self.case(f)
+        nic = dict(c, ticker="NOIN", facts_read=False, applies=None, cover=None, printed_eps=None, proportion=None, has_10k=False)
+        text = SS.build_report([c, nic], {"TST": (I, f), "NOIN": (I, None)}, "cmd", "abc", [])
+        rows = [x for x in text.split("\n") if x.startswith("| TST |") or x.startswith("| NOIN |")]
+        head = [x for x in text.split("\n") if x.startswith("| Компания |")][0]
+        self.assertEqual(len(rows), 2)
+        for r in rows:
+            self.assertEqual(r.count("|"), head.count("|"), r)
+
+    def test_celh_gets_the_three_last_years_with_the_printed_times_shares_and_the_summary_has_ratios_and_not_executed_companies(self):
+        f = facts_a()
+        c, I = SS.compare_one("CELH", build(f, a2=OFF), f, None), build(f, a2=OFF)
+        g = facts_b(eps_years=())
+        c2, I2 = SS.compare_one("NOEPS", build(g, a2=OFF), g, None), build(g, a2=OFF)
+        h = facts_a(cover=(20 * M,))                                  # S0 / обложка = 0,5
+        c3, I3 = SS.compare_one("TWO", build(h, a2=OFF), h, None), build(h, a2=OFF)
+        text = SS.build_report([c, c2, c3], {"CELH": (I, f), "NOEPS": (I2, g), "TWO": (I3, h)}, "cmd", "abc", [])
+        sec = text.split("## 3а.")[1].split("## 4.")[0]
+        for y in (2025, 2024, 2023):
+            self.assertIn("### ФГ до %s" % T.end(y), sec)
+        self.assertIn("напечатанная разводнённая", sec)
+        self.assertIn("× разводнённое число акций", sec)
+        tail = text.split("## 6. Итог")[1]
+        self.assertIn("NOEPS — п. 1.3 не выполнена", tail)
+        self.assertIn("Отношения 1.2 среди прошедших: наименьшее 0,5000 (TWO), наибольшее 1,0000 (CELH)", tail)
+        self.assertIn("Отношения 1.3 среди прошедших (все проверенные годы): наименьшее 1,0000", tail)
+        self.assertIn("проверка 1.2 выполнена (пройдена или не пройдена): 3", tail.replace("Проверка", "проверка"))
+
+    def test_the_detail_block_shows_the_share_count_tag_of_the_calculation_next_to_the_cover_classes(self):
+        f = facts_a(cover=None)
+        inst = xml_instance([("us-gaap:CommonClassAMember", 4 * M), ("us-gaap:CommonClassBMember", 6 * M)])
+        c, I = self.case(f, inst)
+        c["before"] = "X"                                              # ответ «изменился» -- блок исходных значений нужен
+        text = SS.build_report([c], {"TST": (I, f)}, "cmd", "abc", [])
+        self.assertIn("`us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам", text)
+        self.assertIn("S0 ÷ число класса", text)
+        self.assertIn("CommonClassAMember", text)
+
 
 class TestPin(unittest.TestCase):
     def setUp(self):

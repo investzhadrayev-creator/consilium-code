@@ -378,7 +378,7 @@ def _state(st):
 def table_row(c):
     t = c["ticker"]
     if not c["facts_read"] and c["applies"] is not True:
-        return "| %s | — | не сверялась: нет входов (%s) | | | | | %s → %s |" % (
+        return "| %s | — | не сверялась: нет входов (%s) | — | — | — | %s → %s |" % (
             t, "нет годового 10-K в файле базы" if not c["has_10k"] else "companyfacts не получен", c["before"], c["after"])
     ck, ek, pf = c["cover"], c["printed_eps"], c["proportion"]
     if not c["applies"]:
@@ -415,6 +415,13 @@ def detail_lines(c, I, facts):
             L.append("- класс `%s`, на %s: %s (на базе S0: %s)" % (x.get("class") or "не назван", x.get("end"), _n(x.get("raw")), _n(x.get("adjusted"))))
         if not ck.get("classes") and ck.get("refusal"):
             L.append("- обложка не прочитана: %s" % ck["refusal"].get("reason"))
+        sd0 = ((I.get("series") or {}).get("shares_diluted") or [None])[0]
+        if isinstance(sd0, dict) and "value" in sd0:
+            L.append("- число акций расчёта взято из показателя `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (companyfacts, без разреза по классам: "
+                     "класс он не называет), ФГ до %s: %s, документ %s; на базе S0 (сплиты после подачи): %s" % (sd0.get("end"), _n(sd0.get("value")), sd0.get("accn"), _n(ck.get("s0"))))
+            if ck.get("classes"):
+                L.append("- числа классов на обложке (на базе S0) и S0 ÷ число класса: %s" % "; ".join(
+                    "`%s` %s → %s" % (x.get("class") or "класс не назван", _n(x.get("adjusted")), _r(ck["s0"] / x["adjusted"]) if x.get("adjusted") else "—") for x in ck["classes"]))
         L.append("- сумма на базе S0: %s; отношение S0 / сумма = %s; пределы [%s; %s]" % (_n(ck.get("sum")), _r(ck.get("ratio")), _r(ck["limits"][0]), _r(ck["limits"][1])))
         L += ["", "**П. 1.3, напечатанная прибыль на акцию (%s).** Пределы [%s; %s], год с |напечатанная| < %s не проверяется. "
               "Чистая прибыль `us-gaap:NetIncomeLoss` (USD), число акций `us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding` (shares), "
@@ -489,6 +496,19 @@ def build_report(cases, ctx, argv_line, commit, skipped_no_input):
         else:
             L += year_block(mp, facts, e24)
             L += ["", "Причина расхождения не домысливается: выше только то, что читается из данных."]
+    L += ["", "## 3а. CELH, три последних года", ""]
+    celh = next((c for c in cases if c["ticker"] == "CELH"), None)
+    if celh is None or "CELH" not in ctx:
+        L.append("CELH не вошла в прогон.")
+    else:
+        I, facts = ctx["CELH"]
+        ends3 = [e for e in (I.get("ends") or [])[:3] if e]
+        if not ends3 or not isinstance(facts, dict):
+            L.append("Данных (companyfacts или годов) нет.")
+        for e in ends3:
+            L += ["### ФГ до %s" % e, ""] + year_block(celh, facts, e) + [""]
+        if ends3:
+            L.append("Причина расхождения не домысливается: выше только то, что читается из данных.")
     L += ["", "## 4. SMR", ""]
     smr = next((c for c in cases if c["ticker"] == "SMR"), None)
     if smr is None:
@@ -518,6 +538,30 @@ def build_report(cases, ctx, argv_line, commit, skipped_no_input):
         L += ["", "Без входов (нет файла базы или нет годов): %s." % ", ".join(skipped_no_input)]
     ch = [c for c in cases if c["before"] != c["after"]]
     L += ["", "## 6. Итог", ""]
+    nr = []
+    for c in cases:
+        if not c["applies"]:
+            nr.append("%s — проверки не выполнялись: %s" % (c["ticker"], ("нет входов (%s)" % ("нет годового 10-K в файле базы" if not c["has_10k"] else "companyfacts не получен"))
+                      if not c["facts_read"] and c["applies"] is not True else (c["after_refusal"] or "причина не названа")))
+        else:
+            if c["cover"]["state"] == "not_run":
+                nr.append("%s — п. 1.2 не выполнена: %s" % (c["ticker"], (c["cover"].get("refusal") or {}).get("reason") or "причина не названа"))
+            if c["printed_eps"]["state"] == "not_run":
+                ys = "; ".join("ФГ до %s: %s" % (y.get("end"), y.get("why") or (y.get("printed_refusal") or {}).get("reason") or "причина не названа") for y in c["printed_eps"]["years"] if not y.get("checked"))
+                nr.append("%s — п. 1.3 не выполнена: %s" % (c["ticker"], ys))
+    L += ["Компании, где проверки не выполнялись (полностью или частично), с причиной:", ""] + (["- " + x for x in nr] or ["- таких нет"]) + [""]
+    ap = [c for c in cases if c["applies"]]
+    r12 = [(c["ticker"], c["cover"]["ratio"]) for c in ap if c["cover"]["state"] in ("passed", "failed") and c["cover"]["ratio"] is not None]
+    r12p = [(t, r) for t, r in r12 if next(c for c in ap if c["ticker"] == t)["cover"]["state"] == "passed"]
+    r13 = [(c["ticker"], y["ratio"]) for c in ap for y in c["printed_eps"]["years"] if y.get("checked") and y.get("ratio") is not None]
+    r13p = [(c["ticker"], y["ratio"]) for c in ap if c["printed_eps"]["state"] == "passed" for y in c["printed_eps"]["years"] if y.get("checked") and y.get("ratio") is not None]
+    def mm(xs):
+        return "нет значений" if not xs else "наименьшее %s (%s), наибольшее %s (%s)" % (_r(min(xs, key=lambda x: x[1])[1]), min(xs, key=lambda x: x[1])[0],
+                                                                                   _r(max(xs, key=lambda x: x[1])[1]), max(xs, key=lambda x: x[1])[0])
+    L += ["Всего компаний в прогоне: %d. Проверка 1.2 выполнена (пройдена или не пройдена): %d; проверка 1.3 выполнена хотя бы по одному году: %d." % (
+              len(cases), len(r12), len([c for c in ap if c["printed_eps"]["state"] in ("passed", "failed")])),
+          "Отношения 1.2 среди прошедших: %s." % mm(r12p),
+          "Отношения 1.3 среди прошедших (все проверенные годы): %s." % mm(r13p), ""]
     def point(c):
         st = (c["stop"] or {}).get("refused")
         return POINTS.get(st, "не по проверкам числа акций")
