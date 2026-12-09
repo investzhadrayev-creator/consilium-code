@@ -77,13 +77,15 @@ class TestPrintReportKey(unittest.TestCase):
 
 
 class TestFromRawKey(unittest.TestCase):
-    def two_runs(self, tamper=None, drop=None):
+    def two_runs(self, tamper=None, drop=None, nosum=None):
         a, b = tempfile.mkdtemp(), tempfile.mkdtemp()
         probe_main(["--out", a])
         mp = os.path.join(a, "fetch_manifest.json")
         man = json.load(open(mp, encoding="utf-8"))
         for f in man["fetched"]:
             f["fetched_at"] = "2020-01-01T00:00:00+00:00"          # метка прошлого запуска: воспроизведение обязано сохранить её, а не писать «сейчас»
+            if f["name"] == nosum:
+                f.pop("sha256", None)                                # описью без контрольной суммы файла
         json.dump(man, open(mp, "w", encoding="utf-8"))
         if tamper:
             with open(os.path.join(a, "raw", tamper + ".json"), "ab") as fh:
@@ -112,6 +114,24 @@ class TestFromRawKey(unittest.TestCase):
         _, b, _, _ = self.two_runs(drop="sec_facts_7001")
         res = json.load(open(os.path.join(b, "result.json"), encoding="utf-8"))
         self.assertTrue(any("sec_facts_7001" in d for d in res["deviations"]))
+
+    def test_a_saved_answer_without_a_checksum_is_a_named_error_for_that_file_not_a_silent_read(self):
+        _, b, rc, _ = self.two_runs(nosum="tiingo_prices_ZZZA")
+        res = json.load(open(os.path.join(b, "result.json"), encoding="utf-8"))
+        self.assertEqual(rc, 4)                                     # прогон завершён, отклонение названо
+        self.assertTrue(any("RAW_NO_CHECKSUM" in d and "tiingo_prices_ZZZA" in d for d in res["deviations"]))
+
+    def test_a_missing_checksum_of_the_benchmark_or_of_a_submissions_list_stops_the_run(self):
+        for name in ("tiingo_prices_VOO", "sec_subs_7001"):
+            _, _, rc, err = self.two_runs(nosum=name)
+            self.assertEqual(rc, 2, name)
+            self.assertIn("RAW_NO_CHECKSUM", err, name)
+
+    def test_a_tampered_benchmark_or_submissions_list_stops_the_run(self):
+        for name in ("tiingo_prices_VOO", "sec_subs_7001"):
+            _, _, rc, err = self.two_runs(tamper=name)
+            self.assertEqual(rc, 2, name)
+            self.assertIn("RAW_CHECKSUM_MISMATCH", err, name)
 
     def test_the_output_folder_cannot_be_the_source_folder(self):
         a = tempfile.mkdtemp()

@@ -994,8 +994,14 @@ class RawSource:
         else:
             with open(path, "rb") as fh:
                 raw = fh.read()
-            if rec.get("sha256") and _sha(raw) != rec["sha256"]:
-                f = Fetched(name, rec.get("url") or "raw://" + name, None, "контрольная сумма сохранённого ответа не совпадает с описью")
+            problem = (("RAW_NO_CHECKSUM: в описи нет контрольной суммы сохранённого ответа %s: подмену проверить нельзя, файл не используется" % name)
+                       if not rec.get("sha256") else
+                       ("RAW_CHECKSUM_MISMATCH: контрольная сумма сохранённого ответа %s не совпадает с описью: файл не используется" % name)
+                       if _sha(raw) != rec["sha256"] else None)
+            if problem and (name == "tiingo_prices_%s" % BENCH or name.startswith("sec_subs")):
+                raise NamedRefusal(problem.split(":")[0], "прогон остановлен (бенчмарк или список подач): " + problem.split(": ", 1)[1])
+            if problem:
+                f = Fetched(name, rec.get("url") or "raw://" + name, None, problem)
             else:
                 f = Fetched(name, rec.get("url") or "raw://" + name, raw, rec.get("error"))
         if rec and rec.get("fetched_at"):
