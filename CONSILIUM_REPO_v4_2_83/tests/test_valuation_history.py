@@ -779,7 +779,8 @@ class TestOutcomes(unittest.TestCase):
         o = H.outcome_for("T", hfacts(first=2020), Fraction(10, 100))
         self.assertEqual(o["periods"], 4)
         for k in ("profit", "no_op_loss", "margin_kept"):
-            self.assertEqual(o[k], "не определено: мало истории")
+            self.assertEqual(o[k], "не определено: мало истории (периодов 2019–2023 найдено: %d из 5 нужных)" % o["periods"])
+            self.assertLess(o["periods"], 5)
 
     def test_periods_outside_the_window_do_not_count(self):
         self.assertEqual(self.outc()["periods"], 5)

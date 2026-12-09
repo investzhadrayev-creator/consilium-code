@@ -230,12 +230,22 @@ class TestUnreadInputIsNotShortHistory(unittest.TestCase):
         H.relabel_unread_as_short(P, {"series": self.series(absent_from=5)})
         self.assertIn("вход не прочитан", P["K2"]["why"])
         self.assertIn("5 из 5", P["K2"]["why"])
-        self.assertEqual(P["K1"]["why"], H.SHORT_WHY)                 # входы К1 прочитаны: слова не трогаются
+        self.assertTrue(P["K1"]["why"].startswith(H.SHORT_WHY))       # входы К1 прочитаны: «не прочитан» не пишется
+        self.assertNotIn("вход не прочитан", P["K1"]["why"])
 
     def test_a_really_short_history_stays_short_history(self):
         P = self.panel()
         H.relabel_unread_as_short(P, {"series": self.series(absent_from=0)})      # отчётов нет вовсе: неизвестно ничего, кроме короткой истории
-        self.assertEqual(P["K2"]["why"], H.SHORT_WHY)
+        self.assertTrue(P["K2"]["why"].startswith(H.SHORT_WHY))
+        self.assertIn("лет с числом по входам: 0 из 3 нужных", P["K2"]["why"])
+
+    def test_short_history_names_the_count_of_years_and_of_reports(self):
+        P = self.panel()
+        H.relabel_unread_as_short(P, {"series": self.series(absent_from=2)}, reports=2)
+        self.assertEqual(P["K1"]["why"], "не определено: мало истории (лет с числом по входам: 2 из 3 нужных; годовых отчётов найдено: 2)")
+        P = self.panel()
+        H.relabel_unread_as_short(P, {"series": self.series(absent_from=5)}, reports=None)
+        self.assertEqual(P["K1"]["why"], "не определено: мало истории (лет с числом по входам: 5 из 3 нужных; лет с числом достаточно, а причину рабочий расчёт не назвал)")
 
     def test_only_years_with_a_report_are_counted(self):
         P = self.panel()

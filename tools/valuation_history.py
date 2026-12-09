@@ -383,6 +383,17 @@ def filter_submissions(subs, D):
     return out
 
 
+OTHER_ANNUAL_FORMS = ("20-F", "40-F")
+
+
+def other_annual_forms(subs):
+    """Годовые формы иностранных эмитентов (20-F, 40-F), видные в списке подач (уже отфильтрованном по D). Списка нет или форм нет -- пустой кортеж (слов не добавляется)."""
+    if not isinstance(subs, dict) or "filings" not in subs:
+        return ()
+    forms = (subs.get("filings") or {}).get("recent", {}).get("form") or []
+    return tuple(f for f in OTHER_ANNUAL_FORMS if f in forms)
+
+
 def count_10k_reports(facts):
     """Число разных годовых отчётов 10-K (по номеру документа) в данных."""
     accn = set()
@@ -545,7 +556,7 @@ def enrich_provenance(I, facts):
     return I
 
 
-def classify(I, R, price_ok, source_errors, split_unknown=0):
+def classify(I, R, price_ok, source_errors, split_unknown=0, other_forms=()):
     """п. 4.3: группа = первая подошедшая по порядку 1-5; все найденные причины сохраняются. -> {group, reasons:[{group, reason}], engine}."""
     reasons = []
 
@@ -562,7 +573,7 @@ def classify(I, R, price_ok, source_errors, split_unknown=0):
     if has_10k is None:                                   # неизвестное не выводится из другого поля: именованный отказ
         add(G_NODATA, NO_10K_UNKNOWN)
     elif not has_10k or not I.get("has_data"):
-        add(G_NODATA, "нет годового отчёта 10-K, поданного раньше D")
+        add(G_NODATA, "нет годового отчёта 10-K, поданного раньше D" + ("; у компании найдены годовые отчёты другой формы: %s" % ", ".join(other_forms) if other_forms else ""))
     sic = VAL.val(I.get("sic"))
     if V.num(sic) and sic in V.FIN_SIC:
         add(G_OUT, "финансовая компания (код SIC %s), п. 6 закона" % sic)
@@ -619,7 +630,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
             I["price"] = (G.refusal("SPLIT_UNKNOWN", SPLIT_UNKNOWN % su) if su else G.refusal("NO_PRICE_ON_D", "в Tiingo нет цены закрытия на день D"))
         enrich_provenance(I, f)
         R = VAL.compute(I)
-        cl = classify(I, R, price_ok, source_errors, su)
+        cl = classify(I, R, price_ok, source_errors, su, other_annual_forms(s))
         row["sic_basis"], row["has_10k_unknown"] = cl["sic_basis"], cl["has_10k_unknown"]
         if cl["sic_basis"]:
             row["notes"].append(cl["sic_basis"])
@@ -768,6 +779,7 @@ def median_exact(values):
 
 
 SHORT_WHY = "не определено: мало истории"
+MIN_YEARS_INDICATOR = 3      # К1-К3: нужны три года с числом (рабочий расчёт)
 K_INPUTS = {"K1": ("operating_income", "assets", "current_liabilities"), "K2": ("revenue", "cost_of_revenue", "assets"), "K3": ("operating_income", "revenue")}
 
 
@@ -776,7 +788,7 @@ def is_absent(S, i):
     return V.is_ref(x) and x.get("refused") == "ABSENT"
 
 
-def relabel_unread_as_short(panel, I):
+def relabel_unread_as_short(panel, I, reports=None):
     """Рабочий расчёт пишет «мало истории», когда у К1-К3 меньше трёх лет с числом -- в том числе если отчёты БЫЛИ, а вход не прочитан (в рабочем контексте оба случая -- None).
     Здесь причина уточняется по входам: год с отчётом (не ABSENT), у которого хотя бы один вход -- отказ, считается непрочитанным. Числа не меняются, только слова причины."""
     if not isinstance(panel, dict):
@@ -792,6 +804,11 @@ def relabel_unread_as_short(panel, I):
         unread = sum(1 for i in range(5) if not is_absent(S, i) and any(not_read(x, i) for x in keys))
         if unread:
             ind["why"] = "не определено: вход не прочитан (лет с отчётом и непрочитанным входом: %d из 5; это не короткая история)" % unread
+        else:
+            have = sum(1 for i in range(5) if not any(V.is_ref(VAL.at(S.get(x), i)) for x in keys))
+            ind["why"] = "%s (лет с числом по входам: %d из %d нужных%s%s)" % (
+                SHORT_WHY, have, MIN_YEARS_INDICATOR, "; годовых отчётов найдено: %d" % reports if reports is not None else "",
+                "; лет с числом достаточно, а причину рабочий расчёт не назвал" if have >= MIN_YEARS_INDICATOR else "")
 
 
 def panel_for(ticker, facts, subs, book, exchange, source_errors):
@@ -806,7 +823,7 @@ def panel_for(ticker, facts, subs, book, exchange, source_errors):
         I = G.build_inputs(ticker, PANEL_DATE, f, s, book_rows(book, PANEL_DATE) if book and not su else {}, exchange)
         R = VAL.compute(I)
         rec["panel"] = (R.get("reference") or {}).get("panel")
-        relabel_unread_as_short(rec["panel"], I)
+        relabel_unread_as_short(rec["panel"], I, rec["reports"])
         if rec["panel"] is None:
             rec["why"] = "нет годовых отчётов, поданных раньше %s%s" % (PANEL_DATE, "; сбой источника: " + "; ".join(source_errors) if source_errors else "")
         else:
@@ -865,6 +882,8 @@ def outcome_for(ticker, facts, median_2018):
     ends = outcome_ends(f)
     short["periods"] = len(ends)
     if len(ends) < OUTCOME_PERIODS:
+        w = "%s (периодов 2019–2023 найдено: %d из %d нужных)" % (SHORT_WHY, len(ends), OUTCOME_PERIODS)
+        short.update(profit=w, no_op_loss=w, margin_kept=w)
         return short
     ends = ends[:OUTCOME_PERIODS]                  # пять новейших периодов окна (если их больше пяти -- толкование, см. отчёт)
     ni = VAL.vals(G.series(f, "net_income", ends, END))
@@ -1234,9 +1253,7 @@ def render_report(res, meta, probe=False):
           "- Поля ответа Tiingo, которые читает инструмент: `adjClose` (доходность считается по нему), `close` (цена на дату D), `splitFactor` (проверка: неизвестный коэффициент "
           "сплита — отдельная причина, не единица). Поле `divCash` не читается.",
           "- Инструмент поправки НЕ пересчитывает: берёт `adjClose` и `splitFactor` как отданы источником.",
-          "- Страница документации Tiingo: %s" % TIINGO_DOC_URL,
-          "- Что из этого известно из первоисточника: сами поля и их значения — из ответов Tiingo (папка raw/, контрольные суммы в run_info.json). Определение полей и метод поправок "
-          "в отчёте не пересказываются: текст страницы документации инструмент не читает, и в этом отчёте он первоисточником не подтверждён.",
+          "- " + PRICE_METHOD_NOT_RECEIVED + " Сами поля и их значения — из ответов Tiingo (папка raw/, контрольные суммы в run_info.json).",
           "- Дата выгрузки цен: %s." % (meta.get("price_fetched") or "не записана"), "",
           "## Панель качества на %s и исходы 2019–2023 (раздел 7)" % PANEL_DATE, "",
           "| Компания | отчётов | К1 | К2 (последний / медиана) | К3 (мин / макс / лет с убытком) | К4 | К5 | К6 (за год / за 5 лет) | Предупреждения | Прибыльность | Без операционных убытков | Маржа сохранена |",
@@ -1283,7 +1300,7 @@ def render_report(res, meta, probe=False):
     return "\n".join(L) + "\n"
 
 
-TIINGO_DOC_URL = "https://www.tiingo.com/documentation/end-of-day"
+PRICE_METHOD_NOT_RECEIVED = "Описание метода поправок у источника не получено; используются поля adjClose, close, splitFactor как есть."
 WATCHLIST_FILE = "config/watchlist.csv"
 
 

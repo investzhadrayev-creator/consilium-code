@@ -53,13 +53,14 @@ class TestProbeHeader(unittest.TestCase):
 
 
 class TestPriceCorrectionsSection(unittest.TestCase):
-    def test_section_names_fields_url_and_date_and_does_not_describe_the_method(self):
+    def test_section_names_fields_and_date_says_the_method_description_was_not_received_and_does_not_describe_it(self):
         with tempfile.TemporaryDirectory() as d:
             probe_main(["--out", d])
             t = read(d)
         sec = t.split("## Поправки источника цен")[1].split("\n## ")[0]
-        for w in ("adjClose", "close", "splitFactor", "не пересчитывает", H.TIINGO_DOC_URL, "Дата выгрузки цен"):
+        for w in ("adjClose", "close", "splitFactor", "не пересчитывает", "Описание метода поправок у источника не получено; используются поля adjClose, close, splitFactor как есть", "Дата выгрузки цен"):
             self.assertIn(w, sec.lower() if w == "не пересчитывает" else sec, w)
+        self.assertNotIn("http", sec)                                   # ссылки на непрочитанную страницу нет
         self.assertNotIn("с поправкой на сплиты и дивиденды", t)       # метод своими словами не описывается
 
     def test_the_fetch_date_is_a_real_date_when_prices_were_fetched(self):
@@ -81,6 +82,27 @@ class TestExcludedFromListsMark(unittest.TestCase):
         self.assertIn("в списки п. 7.3 не входит (п. 7.5)", row)
         res["lists"]["excluded_7_5"] = []
         self.assertNotIn("в списки п. 7.3 не входит", H.render_report(res, {"commit": "x"}))
+
+
+class TestForeignAnnualFormIsNamed(unittest.TestCase):
+    NO10K = "нет годового отчёта 10-K, поданного раньше D"
+
+    def reasons(self, forms, dates):
+        subs = {"sic": "3571", "filings": {"recent": {"form": forms, "filingDate": dates, "accessionNumber": ["a%d" % i for i in range(len(forms))],
+                                                      "reportDate": dates}}}
+        row, _, att = H.compute_cell("X", "2021-12-31", {"facts": {}}, subs, {}, "NYSE", [])
+        self.assertTrue(att["ok"], att)
+        return [r["reason"] for r in row["reasons"] if r["reason"].startswith(self.NO10K)]
+
+    def test_a_20f_filed_before_D_is_named_in_the_reason(self):
+        self.assertEqual(self.reasons(["20-F"], ["2020-03-01"]), [self.NO10K + "; у компании найдены годовые отчёты другой формы: 20-F"])
+
+    def test_a_20f_filed_on_or_after_D_is_not_named(self):
+        self.assertEqual(self.reasons(["20-F", "20-F"], ["2021-12-31", "2022-03-01"]), [self.NO10K])
+
+    def test_without_a_foreign_annual_form_the_reason_is_the_old_one(self):
+        self.assertEqual(self.reasons(["10-Q"], ["2020-03-01"]), [self.NO10K])
+        self.assertEqual(self.reasons([], []), [self.NO10K])
 
 
 if __name__ == "__main__":
