@@ -140,7 +140,11 @@ class TestConstantsMatchThePreregText(unittest.TestCase):
         import csv
         with open(os.path.join(REPO, "config", "watchlist.csv"), encoding="utf-8") as fh:
             t = [r["ticker"] for r in csv.DictReader(fh)]
-        self.assertEqual(sorted(x for x in t if x != H.BENCH), sorted(H.TICKERS))
+        # EAT в списке наблюдения с 2026-12-10 (заявка #795), но в порядок проверки на истории (п. 2.1, 34 компании) не входит.
+        self.assertEqual(sorted(x for x in t if x != H.BENCH and x != "EAT"), sorted(H.TICKERS))
+        self.assertIn("EAT", t)
+        self.assertNotIn("EAT", H.TICKERS)
+        self.assertEqual(len(H.TICKERS), 34)
         self.assertIn(H.BENCH, t)
 
 
@@ -1155,6 +1159,20 @@ class TestProbeOutsideTheList(unittest.TestCase):
                 self.assertEqual(H.main(["selftest", "--tickers", t, "--out", d]), 2, t)
             self.assertIn("SELFTEST_IN_WATCHLIST", err.getvalue(), t)
             self.assertNotIn("NO_SEC_USER_AGENT", err.getvalue(), t)
+
+    def test_eat_is_in_the_watchlist_file_only_and_the_probe_refuses_it_as_a_list_company(self):
+        # EAT не в TICKERS порядка проверки: отказать ему может только чтение config/watchlist.csv (заявка #795).
+        self.assertNotIn("EAT", H.TICKERS)
+        self.assertIn("EAT", H.read_watchlist())
+        for t in ("EAT", "eat", "ZZZA,EAT"):
+            with self.assertRaises(H.NamedRefusal, msg=t) as cm:
+                H.check_probe_tickers(t.split(","))
+            self.assertEqual(cm.exception.code, "SELFTEST_IN_WATCHLIST", t)
+            self.assertIn("EAT", str(cm.exception))
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), \
+                redirect_stderr(io.StringIO()) as err, tempfile.TemporaryDirectory() as d:
+            self.assertEqual(H.main(["selftest", "--tickers", "EAT", "--out", d]), 2)
+        self.assertIn("SELFTEST_IN_WATCHLIST", err.getvalue())
 
     def test_with_an_empty_environment_a_ticker_outside_the_list_reaches_the_env_check(self):
         with mock.patch.dict(os.environ, {}, clear=True), mock.patch("urllib.request.urlopen", side_effect=AssertionError("сеть")), \
