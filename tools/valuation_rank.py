@@ -36,7 +36,7 @@ def valuation_files(path):
     return out
 
 
-def scan_dir(path, as_of):
+def scan_dir(path, as_of, root=None):
     """-> (записи для списка, [{ticker, reason}] -- файлы, из которых записи нет). Берётся новейший расчёт каждой компании."""
     best, bad = {}, {}
     for t, f in valuation_files(path):
@@ -45,6 +45,9 @@ def scan_dir(path, as_of):
                 R = json.load(fh)
         except (OSError, ValueError):
             bad.setdefault(t, "не вошла: файл расчёта не читается")
+            continue
+        if isinstance(R, dict) and V.is_old_form_output(R, root):      # файл дополнения 2 есть, а выход читал по-старому: в места не входит, причина названа
+            bad.setdefault(t, V.SHARES_OLD_FORM_REASON)
             continue
         rec = R.get("rank_record") if isinstance(R, dict) else None
         if not isinstance(rec, dict) or not rec.get("ticker"):
@@ -64,8 +67,8 @@ def scan_dir(path, as_of):
     return [best[t] for t in sorted(best)], missing
 
 
-def records_from_dir(path, as_of):
-    return scan_dir(path, as_of)[0]
+def records_from_dir(path, as_of, root=None):
+    return scan_dir(path, as_of, root)[0]
 
 
 def _pc(x):
@@ -103,7 +106,7 @@ def markdown_table(ranking, recs, missing, as_of):
     return "\n".join(L) + "\n"
 
 
-def main(argv=None):
+def main(argv=None, root=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--dir", required=True)
     ap.add_argument("--as-of", required=True)
@@ -113,7 +116,7 @@ def main(argv=None):
         a = ap.parse_args(argv)
     except SystemExit as e:
         return 2 if e.code not in (0, None) else 0
-    recs, missing = scan_dir(a.dir, a.as_of) if os.path.isdir(a.dir) else ([], [])
+    recs, missing = scan_dir(a.dir, a.as_of, root) if os.path.isdir(a.dir) else ([], [])
     r = V.rank_list(recs, a.as_of) if recs else {"ranked": [], "excluded": [], "M": 0}
     if a.markdown:
         with open(a.markdown, "w", encoding="utf-8") as fh:

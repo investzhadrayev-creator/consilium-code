@@ -7,7 +7,9 @@
 Случаи FOUR (обложка, 0,016) и CELH (напечатанная прибыль, 1,69) -- фикстуры из реальных чисел отчётов 10-K, как защита от повторения ошибки.
 К каждому пину есть мутация v4-3xx в tools/mutation_probe.py.
 """
+import contextlib
 import copy
+import io
 import json
 import os
 import shutil
@@ -560,7 +562,7 @@ class TestStop(unittest.TestCase):
                 X["rank_record"]["ticker"] = tk
                 with open(os.path.join(d, "%s_2026-12-08_valuation.json" % tk), "w", encoding="utf-8") as fh:
                     json.dump(X, fh, ensure_ascii=False)
-            recs, missing = RANK.scan_dir(d, T.AS_OF)
+            recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
             ranking = V.rank_list(recs, T.AS_OF)
         self.assertEqual([x["ticker"] for x in ranking["ranked"]], ["GOOD"])
         self.assertEqual(dict((x["ticker"], x["reason"]) for x in RANK.excluded_items(ranking, missing) and [{"ticker": a, "reason": b} for a, b in RANK.excluded_items(ranking, missing)])["STOP"],
@@ -977,14 +979,14 @@ class TestSecondNote(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "NOREC_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
                 json.dump(R, fh, ensure_ascii=False)
-            recs, missing = RANK.scan_dir(d, T.AS_OF)
+            recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
         self.assertEqual(recs, [])
         self.assertEqual(missing, [{"ticker": "NOREC", "reason": "не вошла: " + COVER_FAILED[len("не рассчитано: "):]}])
         R["shares_check"]["stop"] = None                              # причина остановки не записана -- прежнее честное «записи нет»
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "NOREC_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
                 json.dump(R, fh, ensure_ascii=False)
-            self.assertIn("нет записи для списка", RANK.scan_dir(d, T.AS_OF)[1][0]["reason"])
+            self.assertIn("нет записи для списка", RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1][0]["reason"])
 
     def test_sign_difference_is_kept_in_machine_output_and_fails_by_the_limits_alone(self):
         f = facts_a(eps_override={2025: -1.0})
@@ -1031,7 +1033,7 @@ class TestSecondNote(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:                       # единственный вызов rank_list -- через scan_dir
                 with open(os.path.join(d, "STP_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
                     json.dump(R, fh, ensure_ascii=False)
-                recs, missing = RANK.scan_dir(d, T.AS_OF)
+                recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
             self.assertEqual((recs, missing), ([], [{"ticker": "STP", "reason": "не вошла: тестовая причина %s" % code}]))
 
     def test_rank_list_is_called_only_through_scan_dir(self):
@@ -1045,7 +1047,7 @@ class TestSecondNote(unittest.TestCase):
                 self.fail("прямой вызов rank_list в %s: причина «не вошла» там не доедет" % f)
         with open(os.path.join(REPO, "..", "tools", "valuation_rank.py"), encoding="utf-8") as fh:
             src = fh.read()
-        self.assertIn("scan_dir(a.dir, a.as_of)", src)
+        self.assertIn("scan_dir(a.dir, a.as_of, root)", src)
 
     def test_p_1_1_is_skipped_for_each_of_the_three_earlier_refusals_and_the_earlier_refusal_is_kept(self):
         def zero_shares():
@@ -1176,6 +1178,97 @@ class TestThirdNote(unittest.TestCase):
                          "Дополнение 2 (проверка числа акций) внесено до закрепления кода и до первого расчёта на прошлых датах, по случаю FOUR "
                          "от 09.12.2026 и по сверке кода на текущих данных от 10.12.2026 (случаи CELH, MP, SMR; уточнены правила для непрочитанных "
                          "и неопределённых величин, пределы 1/3–3 и 0,90–1,10 не менялись). Все просмотренные случаи — разработочные, а не независимая проверка")
+
+
+# ----------------------------------------------------------------------------- пятая записка: наличие файла закона в настоящем дереве не меняет смысл тестов; выход старого вида
+
+class TestOldFormOutputWithTheFileInTheTree(unittest.TestCase):
+    """Свойство: когда файл дополнения 2 лежит в дереве, расчёт без входов проверок -- именованный отказ (не падение и не старый ответ);
+    выход старого вида («дополнение 2: не принято») не публикуется, в места не входит (причина названа) и после пересчёта на новую цену тоже не публикуется."""
+
+    def old_form(self):
+        R = calc(facts_a(), a2=OFF)
+        self.assertEqual(R["shares_check"]["line"], "дополнение 2: не принято")
+        self.assertNotEqual(R["answer"], "NOT_COMPUTED")              # расчёт старого вида действительно давал ответ
+        return R
+
+    def test_a_calculation_with_the_addendum_on_but_without_the_check_inputs_is_a_named_refusal_not_a_crash_and_not_the_old_answer(self):
+        for facts in (facts_a(), facts_b()):
+            I = build(facts, a2=ON)
+            I.pop("shares_check", None)                              # входов проверок нет вовсе
+            R = VAL.compute(I)
+            self.assertEqual(R["answer"], "NOT_COMPUTED")
+            self.assertEqual(R["refusal"]["refused"], "SHARES_COVER_NOT_RUN")
+            self.assertTrue(R["refusal"]["reason"].startswith("не рассчитано: "))
+            self.assertIsNone(R["steps"].get("V"))
+            self.assertIsNone(R["steps"].get("buy_price"))
+
+    def test_an_old_form_output_is_not_published_while_the_file_lies_in_the_tree_and_is_published_where_it_does_not(self):
+        R = self.old_form()
+        ok, why = VAL.can_publish(R, VAL.render_text(R), root=ROOT_ON)
+        self.assertFalse(ok)
+        self.assertIn(VAL.ADDENDUM2_FILE_IGNORED, why)
+        g = VAL.guarded(R, root=ROOT_ON)
+        self.assertEqual(g["answer"], "NOT_COMPUTED")
+        self.assertIsNone(g["steps"].get("V"))
+        self.assertEqual(VAL.can_publish(R, VAL.render_text(R), root=ROOT_OFF), (True, []))      # дерево без файла: выход «не принято» согласован
+
+    def test_the_places_page_marks_an_old_form_output_and_does_not_rank_it(self):
+        old, new = self.old_form(), calc(facts_a(), a2=ON)
+        pre = copy.deepcopy(new)
+        pre.pop("shares_check")                                      # сохранённый до дополнения 2 файл: блока проверок нет вовсе
+        wrong_sha = copy.deepcopy(new)
+        wrong_sha["shares_check"]["addendum2"]["sha256"] = "0" * 64   # «принято», но sha256 не файла дерева
+        cases = {"OLDF": old, "PRE": pre, "WRONG": wrong_sha, "GOOD": new}
+        with tempfile.TemporaryDirectory() as d:
+            for t, R in cases.items():
+                R["rank_record"]["ticker"] = t
+                with open(os.path.join(d, "%s_2026-12-08_valuation.json" % t), "w", encoding="utf-8") as fh:
+                    json.dump(R, fh, ensure_ascii=False)
+            recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
+            self.assertEqual({r["ticker"] for r in recs}, {"GOOD"})
+            self.assertEqual({x["ticker"]: x["reason"] for x in missing}, {t: V.SHARES_OLD_FORM_REASON for t in ("OLDF", "PRE", "WRONG")})
+            recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_OFF)  # дерево без файла дополнения: прежнее поведение, старый вид не помечается
+            self.assertIn("OLDF", {r["ticker"] for r in recs})
+            self.assertNotIn(V.SHARES_OLD_FORM_REASON, [x["reason"] for x in missing])
+
+    def test_the_old_form_reason_is_printed_in_the_markdown_table_and_the_console(self):
+        R = self.old_form()
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "OLDF_2026-12-08_valuation.json"), "w", encoding="utf-8") as fh:
+                json.dump(R, fh, ensure_ascii=False)
+            out = os.path.join(d, "t.md")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                code = RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out], root=ROOT_ON)
+            self.assertEqual(code, 4)
+            self.assertIn("— OLDF: " + V.SHARES_OLD_FORM_REASON, buf.getvalue())
+            with open(out, encoding="utf-8") as fh:
+                self.assertIn("- OLDF: " + V.SHARES_OLD_FORM_REASON, fh.read())
+
+    def test_a_recalculation_on_a_new_price_of_a_saved_old_form_output_is_not_published(self):
+        R = self.old_form()
+        px = G.price_fact({"2026-12-09": (6.0, 1.0)}, "2026-12-09", "TST")
+        R2, ref = VAL.recalc_on_price(R, px, "2026-12-09", T.make_subs(), [])
+        self.assertIsNone(ref)
+        self.assertEqual(R2["shares_check"]["line"], "дополнение 2: не принято")       # пересчёт наследует входы старого вида и сам себя не лечит
+        ok, why = VAL.can_publish(R2, VAL.render_text(R2), root=ROOT_ON)
+        self.assertFalse(ok)
+        self.assertIn(VAL.ADDENDUM2_FILE_IGNORED, why)
+        g = VAL.guarded(R2, root=ROOT_ON)
+        self.assertEqual(g["answer"], "NOT_COMPUTED")
+        self.assertIn(VAL.ADDENDUM2_FILE_IGNORED, g["answer_text"])
+
+    def test_the_tests_do_not_depend_on_the_real_tree_the_states_of_both_locks_are_explicit(self):
+        # в настоящем дереве файл закона лежит (после слияния #816); тесты, не про замок, обязаны задавать состояние явно -- и задают
+        for name in ("test_valuation_run", "test_valuation_history"):
+            with open(os.path.join(HERE, name + ".py"), encoding="utf-8") as fh:
+                src = fh.read()
+            self.assertIn("NO_AD2", src, name)
+        for name in ("test_valuation_addendum1", "test_valuation_followup"):
+            with open(os.path.join(HERE, name + ".py"), encoding="utf-8") as fh:
+                src = fh.read()
+            self.assertNotRegex(src, r"build_inputs\([^\n]*addendum=(?![^\n]*addendum2=)", name)
 
 
 if __name__ == "__main__":

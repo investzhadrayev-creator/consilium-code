@@ -127,7 +127,7 @@ class TestHumanBlockHasNoMachineWords(unittest.TestCase):
         S["B_above"] = T.A(20.0, facts=loss())
         S["B_not_above"] = T.A(2.0, facts=loss(ocf=0))
         S["B_no_comparison"] = T.A(20.0, facts=loss(drop=("CostOfRevenue",)))
-        S["refused_no_facts"] = T.run(G.build_inputs("TST", T.AS_OF, None, T.make_subs(), T.make_rows(), "NASDAQ", addendum=T.NO_AD))
+        S["refused_no_facts"] = T.run(G.build_inputs("TST", T.AS_OF, None, T.make_subs(), T.make_rows(), "NASDAQ", addendum=T.NO_AD, addendum2=T.NO_AD2))
         return S
 
     def test_all_answers_of_both_engines_and_refusals_are_reached(self):
@@ -329,7 +329,7 @@ class Snap:
     @classmethod
     def inputs(cls, t):
         sec, px = cls.load(t)
-        return G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], {d: (v[0], v[1]) for d, v in px["rows"].items()}, px["exch"], addendum=T.NO_AD)
+        return G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], {d: (v[0], v[1]) for d, v in px["rows"].items()}, px["exch"], addendum=T.NO_AD, addendum2=T.NO_AD2)
 
 
 # ----------------------------------------------------------------------------- Часть 3.3: снимки реальных компаний
@@ -426,7 +426,7 @@ class TestRankFollowup(unittest.TestCase):
         return d
 
     def test_nested_folders_and_both_name_kinds_are_read(self):
-        recs = RANK.records_from_dir(self.tree(), T.AS_OF)
+        recs = RANK.records_from_dir(self.tree(), T.AS_OF, root=T.NO_TREE)
         self.assertEqual({x["ticker"] for x in recs}, {"AAA", "BBB", "CCC"})
 
     def test_files_of_other_names_are_not_read(self):
@@ -435,13 +435,13 @@ class TestRankFollowup(unittest.TestCase):
             fh.write("{}")
         with open(os.path.join(d, "ZZZ_notes.json"), "w", encoding="utf-8") as fh:
             fh.write("{}")
-        self.assertEqual({x["ticker"] for x in RANK.records_from_dir(d, T.AS_OF)}, {"AAA", "BBB", "CCC"})
+        self.assertEqual({x["ticker"] for x in RANK.records_from_dir(d, T.AS_OF, root=T.NO_TREE)}, {"AAA", "BBB", "CCC"})
 
     def test_markdown_table_content(self):
         d = self.tree()
         out = os.path.join(tempfile.mkdtemp(), "list.md")
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out]), 0)
+            self.assertEqual(RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out], root=T.NO_TREE), 0)
         text = open(out, encoding="utf-8").read()
         lines = text.split("\n")
         self.assertEqual(lines[0], "Справка, не совет. Правила не проверены на истории")
@@ -461,7 +461,7 @@ class TestRankFollowup(unittest.TestCase):
             json.dump(nr, fh, ensure_ascii=False)
         out = os.path.join(tempfile.mkdtemp(), "list.md")
         with redirect_stdout(io.StringIO()):
-            RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out])
+            RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out], root=T.NO_TREE)
         text = open(out, encoding="utf-8").read()
         self.assertIn("- DDD: не вошла: файл расчёта не читается", text)
         self.assertIn("- EEE: не вошла: в файле расчёта нет записи для списка", text)
@@ -469,7 +469,7 @@ class TestRankFollowup(unittest.TestCase):
     def test_markdown_has_no_evaluative_words(self):
         out = os.path.join(tempfile.mkdtemp(), "list.md")
         with redirect_stdout(io.StringIO()):
-            RANK.main(["--dir", self.tree(), "--as-of", T.AS_OF, "--markdown", out])
+            RANK.main(["--dir", self.tree(), "--as-of", T.AS_OF, "--markdown", out], root=T.NO_TREE)
         text = open(out, encoding="utf-8").read().lower()
         for w in ("покупать", "лучш", "худш", "отличн", "хорош", "плох", "рекомен", "недооцен", "переоцен"):
             self.assertNotIn(w, text)
@@ -477,7 +477,7 @@ class TestRankFollowup(unittest.TestCase):
     def test_markdown_is_written_even_when_nothing_is_ranked(self):
         out = os.path.join(tempfile.mkdtemp(), "list.md")
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(RANK.main(["--dir", tempfile.mkdtemp(), "--as-of", T.AS_OF, "--markdown", out]), 4)
+            self.assertEqual(RANK.main(["--dir", tempfile.mkdtemp(), "--as-of", T.AS_OF, "--markdown", out], root=T.NO_TREE), 4)
         self.assertIn("место в списке: не посчитано", open(out, encoding="utf-8").read())
 
 
@@ -584,7 +584,7 @@ class TestRankExcludedFollowup(unittest.TestCase):
         R = VAL.compute(T.inputs(ticker="NEW"))
         R["rank_record"]["calc_date"] = "2026-12-20"                       # новее дня списка (T.AS_OF)
         self.put(d, "NEW_2026-12-20_valuation.json", R)
-        recs, missing = RANK.scan_dir(d, T.AS_OF)
+        recs, missing = RANK.scan_dir(d, T.AS_OF, root=T.NO_TREE)
         self.assertNotIn("NEW", {x["ticker"] for x in recs})
         self.assertIn({"ticker": "NEW", "reason": "не вошла: расчёт новее дня списка"}, missing)
 
@@ -593,7 +593,7 @@ class TestRankExcludedFollowup(unittest.TestCase):
         R = VAL.compute(T.inputs(ticker="AAA"))
         R["rank_record"]["calc_date"] = "2026-12-20"
         self.put(d, "AAA_2026-12-20_valuation.json", R)
-        recs, missing = RANK.scan_dir(d, T.AS_OF)
+        recs, missing = RANK.scan_dir(d, T.AS_OF, root=T.NO_TREE)
         self.assertIn("AAA", {x["ticker"] for x in recs})
         self.assertNotIn("AAA", {x["ticker"] for x in missing})
 
@@ -601,7 +601,7 @@ class TestRankExcludedFollowup(unittest.TestCase):
         out = os.path.join(tempfile.mkdtemp(), "l.md")
         buf = io.StringIO()
         with redirect_stdout(buf):
-            RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out])
+            RANK.main(["--dir", d, "--as-of", T.AS_OF, "--markdown", out], root=T.NO_TREE)
         with open(out, encoding="utf-8") as fh:
             return buf.getvalue(), fh.read()
 

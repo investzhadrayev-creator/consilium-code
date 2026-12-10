@@ -827,6 +827,19 @@ def addendum2_accepted(info, root=None):
     return isinstance(info.get("sha256"), str) and info["sha256"] == digest
 
 
+SHARES_OLD_FORM_REASON = "не вошла: расчёт старого вида (без проверок числа акций по дополнению 2, файл дополнения лежит в репозитории)"
+
+
+def is_old_form_output(R, root=None):
+    """Выход расчёта старого вида: файл дополнения 2 лежит в дереве, а выход не говорит «принято» с совпадающим sha256 (нет блока проверок, «не принято» или чужой sha256).
+    Такой выход не прошёл проверки числа акций: «не выполнена» не равно «пройдена»; в список мест он не входит."""
+    if not os.path.isfile(os.path.join(root or ROOT, ADDENDUM2_FILE)):
+        return False
+    sc = R.get("shares_check") if isinstance(R, dict) else None
+    info = sc.get("addendum2") if isinstance(sc, dict) else None
+    return not (isinstance(sc, dict) and sc.get("accepted") is True and addendum2_accepted(info, root))
+
+
 def _shares_positive(x):
     v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
     return bool(num(v) and v > 0 and v == v and v != float("inf"))
