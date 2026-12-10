@@ -20,7 +20,9 @@ import valuation_v4 as V  # noqa: E402
 
 
 VALUATION_NAME = re.compile(r"^(?P<t>[A-Za-z0-9.\-]+)_\d[0-9\-_:TZ]*?_(?:facts_)?valuation\.json$")   # дата или дата_время -- как есть
+STAMP = re.compile(r"^(?P<s>\d{4}-\d{2}-\d{2}(?:_\d{4})?)_(?:facts_)?valuation\.json$")   # отметка в имени после тикера: дата или дата_ЧЧММ -- порядок файлов считается только по ней
 LATER_REASON = "не вошла: расчёт новее дня списка"
+STAMP_REASON = "не вошла: в имени файла нет отметки даты (ГГГГ-ММ-ДД или ГГГГ-ММ-ДД_ЧЧММ), порядок файлов неизвестен: "
 MD_TOP = "Справка, не совет. Правила не проверены на истории"
 
 
@@ -37,33 +39,50 @@ def valuation_files(path):
 
 
 def scan_dir(path, as_of, root=None):
-    """-> (записи для списка, [{ticker, reason}] -- файлы, из которых записи нет). Берётся новейший расчёт каждой компании."""
+    """-> (записи для списка, [{ticker, reason}] -- файлы, из которых записи нет). Берётся новейший расчёт каждой компании.
+    Причина «не вошла» -- по новейшему файлу компании (по отметке даты в имени), а не по первому встреченному: старый файл (до дополнения 2)
+    не перекрывает настоящую причину остановки в новом. Файл новее дня списка причину не перекрывает, пока есть иная."""
     best, bad = {}, {}
+
+    def note(t, f, reason, later=False):
+        sm = STAMP.match(os.path.basename(f)[len(t) + 1:])      # имя после «<тикер>_»; регистр тикера в имени не важен
+        stamp = (0 if later else 1, sm.group("s") if sm else "")        # файл «новее дня списка» -- самая слабая причина; среди прочих побеждает новейшая отметка
+        if t not in bad or stamp > bad[t][0]:
+            bad[t] = (stamp, reason)
+
     for t, f in valuation_files(path):
+        if not STAMP.match(os.path.basename(f)[len(t) + 1:]):    # порядок «новейший файл» без отметки не определить: названный отказ, не молчаливый порядок; файл в места не входит
+            bad[t] = ((2, ""), STAMP_REASON + os.path.basename(f))
+            continue
         try:
             with open(f, encoding="utf-8") as fh:
                 R = json.load(fh)
         except (OSError, ValueError):
-            bad.setdefault(t, "не вошла: файл расчёта не читается")
+            note(t, f, "не вошла: файл расчёта не читается")
             continue
         if isinstance(R, dict) and V.is_old_form_output(R, root):      # файл дополнения 2 есть, а выход читал по-старому: в места не входит, причина названа
-            bad.setdefault(t, V.SHARES_OLD_FORM_REASON)
+            note(t, f, V.SHARES_OLD_FORM_REASON)
             continue
         rec = R.get("rank_record") if isinstance(R, dict) else None
         if not isinstance(rec, dict) or not rec.get("ticker"):
             stop = ((R.get("shares_check") or {}).get("stop") or {}).get("reason") if isinstance(R, dict) else None
             if isinstance(stop, str) and stop:         # п. 1.5: расчёт остановлен проверкой числа акций -- причина доезжает и без записи для списка
-                bad.setdefault(t, V.shares_stop_excluded_reason(stop))
+                note(t, f, V.shares_stop_excluded_reason(stop))
             else:
-                bad.setdefault(t, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)")
+                ref = R.get("refusal") if isinstance(R, dict) else None
+                why = ref.get("reason") if isinstance(ref, dict) and ref.get("refused") not in V.SHARES_REFUSALS else None     # остановка до проверок: настоящая причина выхода
+                if isinstance(why, str) and why:
+                    note(t, f, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен): " + (why[len("не рассчитано: "):] if why.startswith("не рассчитано: ") else why))
+                else:
+                    note(t, f, "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)")
             continue
         if str(rec.get("calc_date") or "") > as_of:           # не молча: файл назван в «не вошли», если у компании нет более раннего расчёта
-            bad.setdefault(t, LATER_REASON)
+            note(t, f, LATER_REASON, later=True)
             continue
         cur = best.get(rec["ticker"])
         if cur is None or rec["calc_date"] > cur["calc_date"]:
             best[rec["ticker"]] = rec
-    missing = [{"ticker": t, "reason": why} for t, why in sorted(bad.items()) if t not in best]
+    missing = [{"ticker": t, "reason": bad[t][1]} for t in sorted(bad) if t not in best]
     return [best[t] for t in sorted(best)], missing
 
 
