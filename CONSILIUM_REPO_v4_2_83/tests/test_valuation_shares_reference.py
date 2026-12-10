@@ -28,6 +28,7 @@ M = T.M
 # дословные тексты из задачи #824
 NO_SHARES = "не печатается: число акций расчёта не подтверждено проверкой"
 NO_EPS = "не печатается: прибыль на акцию по расчёту не совпадает с напечатанной в отчёте"
+NO_EPS_NOT_RUN = "не печатается: прибыль на акцию нечем проверить"
 PE_TITLE = "История «цена / прибыль» (справка): "
 NOW = "  сейчас: "
 K6 = "  К6 размывание доли: "
@@ -187,14 +188,81 @@ class TestEpsFailed(unittest.TestCase):
 
 
 class TestEpsNotRun(unittest.TestCase):
-    """Спецификация задачи говорит только «не пройдена»: «не выполнена» при пройденной обложке историю не гасит (оставлено как есть, см. описание PR)."""
+    """Проверка «напечатанная прибыль на акцию» не выполнена (обложка пройдена): «не выполнена» не равно «пройдена» -- история «цена / прибыль» и «сейчас»
+    чисел не печатают, для обоих движков. К6 и строки, которым нужна только численность акций, печатаются как есть."""
 
-    def test_eps_not_run_with_a_passed_cover_hides_nothing(self):
-        R = case("passed", "not_run")
+    def check(self, R):
+        self.assertEqual(R["shares_check"]["cover"]["state"], "passed")
         self.assertEqual(R["shares_check"]["printed_eps"]["state"], "not_run")
-        self.assertEqual(R["reference"]["shares_gate"], {"shares": None, "eps": None})
-        self.assertIsNotNone(R["reference"]["pe_history"]["current"])
+        pe = R["reference"]["pe_history"]
+        for p in pe["points"]:
+            self.assertEqual((p["pe"], p["eps"], p["why"]), (None, None, NO_EPS_NOT_RUN))
+        self.assertEqual((pe["current"], pe["current_why"]), (None, NO_EPS_NOT_RUN))
+        self.assertEqual(R["reference"]["shares_gate"], {"shares": None, "eps": NO_EPS_NOT_RUN})
+        self.assertEqual(line(R, PE_TITLE), PE_TITLE + NO_EPS_NOT_RUN)
+        self.assertEqual(line(R, NOW), NOW + NO_EPS_NOT_RUN)
+        self.assertNotEqual(NO_EPS_NOT_RUN, NO_EPS)                   # причина названа своя, не причина «не совпадает»
+
+    def test_engine_a_pe_history_and_now_carry_no_number(self):
+        R = case("passed", "not_run")
+        self.assertEqual(R["engine"], "A")
+        self.check(R)
+
+    def test_engine_b_pe_history_and_now_carry_no_number(self):
+        R = A.calc(A.facts_b(eps_years=()))
+        self.assertEqual((R["status"], R["engine"]), ("OK", "B"))      # движок Б при «не выполнена» и пройденной обложке идёт дальше
+        self.check(R)
+
+    def test_k6_and_the_capitalisation_are_printed_as_they_were(self):
+        R = case("passed", "not_run")
+        k6 = R["reference"]["panel"]["K6"]
+        self.assertTrue(k6["last_year"] is not None and k6["g5"] is not None)
+        self.assertNotIn("why", k6)
         self.assertTrue(has_digit(line(R, K6)))
+        self.assertIn(K6_WARN, R["reference"]["panel"]["warnings"])
+        self.assertIsNotNone(R["rank_record"]["market_cap"])
+
+
+class TestEngineBLines(unittest.TestCase):
+    """Инвариант движка Б (аудит #827, 2в): при не пройденной или не выполненной обложке строки движка Б чисел не печатают -- проверка на ВЫХОДЕ
+    (текст, машинный выход, запись списка), а не ссылкой на построение. Положительный контроль: при пройденной обложке те же строки с числами есть."""
+    B_PREFIXES = ("  Капитализация (приближённо): ", "  Чистая денежная позиция на акцию: ", "  Капитализация к выручке: ", "  Размывание: ")
+
+    def test_positive_control_a_passed_cover_prints_the_engine_b_lines_with_numbers(self):
+        R = A.calc(A.facts_b())
+        self.assertEqual((R["status"], R["engine"]), ("OK", "B"))
+        for pre in self.B_PREFIXES:
+            self.assertTrue(has_digit(line(R, pre)), pre)
+        self.assertIn("число акций: ", line(R, self.B_PREFIXES[0]))
+        self.assertIsNotNone(R["steps"]["market_cap"])
+
+    def test_no_engine_b_number_with_a_failed_or_not_executed_cover(self):
+        for name, kw in (("failed", dict(cover=(500 * M,))), ("not_run", dict(cover=None))):
+            for eps in ({}, dict(eps_years=()), dict(eps_override={2025: 9.0})):
+                R = A.calc(A.facts_b(**kw, **eps))
+                self.assertEqual(R["engine"], "B")
+                self.assertEqual(R["shares_check"]["cover"]["state"], name)
+                self.assertNotEqual(R["status"], "OK", (name, eps))
+                text = VAL.render_text(R)
+                for pre in self.B_PREFIXES + ("Расчёт по шагам (движок Б",):
+                    self.assertFalse([l for l in text.split("\n") if l.startswith(pre)], (name, eps, pre))
+                self.assertFalse([l for l in text.split("\n") if "число акций: " in l and l.startswith("  Капитализация")], (name, eps))
+                self.assertFalse(R.get("steps"), (name, eps))           # в машинном выходе нет расчётных величин движка Б
+                self.assertIsNone(R["rank_record"]["market_cap"], (name, eps))
+                self.assertFalse(R["answer"].startswith("SPEC_"), (name, eps))
+
+
+class TestGateContract(unittest.TestCase):
+    """Контракт замка _shares_gate на собранном выходе: признак «число акций не прочитано» (п. 1.1) гасит строки «на акцию», что бы ни говорила обложка.
+    В нынешней сборке при unread обложка не строится (cover = None), поэтому условие избыточно и пином на целом compute() не краснеет;
+    состояние «unread при пройденной обложке» собирается здесь вручную из выхода compute() -- защита от будущей сборки, где обложка есть."""
+
+    def test_an_unread_share_count_hides_per_share_lines_whatever_the_cover_says(self):
+        R = case("passed", "passed")
+        self.assertEqual(R["shares_check"]["cover"]["state"], "passed")
+        self.assertEqual(VAL._shares_gate(R), {"shares": None, "eps": None})            # контроль: без unread -- ничего не гасится
+        R["shares_check"]["unread"] = True
+        self.assertEqual(VAL._shares_gate(R), {"shares": NO_SHARES, "eps": None})
 
 
 class TestUntouched(unittest.TestCase):
@@ -237,7 +305,7 @@ class TestRank(unittest.TestCase):
         bad = case("failed", "passed")
         ok["rank_record"]["ticker"], bad["rank_record"]["ticker"] = "OKK", "BAD"
         res = RANK.V.rank_list([ok["rank_record"], bad["rank_record"]])
-        self.assertEqual([x["ticker"] for x in res["ranked"]], ["OKK"] if ok["rank_record"]["k1"] and ok["rank_record"]["op_income"] > 0 else [])
+        self.assertEqual([x["ticker"] for x in res["ranked"]], ["OKK"])        # безусловно: пригодная запись в списке есть, запись с погашенной капитализацией -- нет
         self.assertEqual([x["ticker"] for x in res["excluded"] if x["ticker"] == "BAD"], ["BAD"])
 
 
