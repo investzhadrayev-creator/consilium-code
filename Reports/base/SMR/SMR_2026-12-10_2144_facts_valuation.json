@@ -1,0 +1,1538 @@
+{
+ "answer": "SPEC_HIGH_RISK",
+ "answer_text": "Спекулятивная бумага, высокий риск: размывание больше 15 % в год",
+ "as_of": "2026-12-10",
+ "daily_check_thresholds": {
+  "reason": "редакция опытная, п. 7.1",
+  "value": null
+ },
+ "edition": 4,
+ "engine": "B",
+ "fy_end": "2025-12-31",
+ "inputs": {
+  "addendum1": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4_ADDENDUM_1.md",
+   "sha256": "425fcd567226c7e39e2cd70e2231cba563a2c7b0492315104f272169422540a1"
+  },
+  "addendum2": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md",
+   "sha256": "d7ecc5556949ca56a2eaf3ed06a036ec02da06bf3e616f0581a4ead73c3b7ae8"
+  },
+  "as_of": "2026-12-10",
+  "cash": {
+   "accn": [
+    "0001822966-26-000018"
+   ],
+   "components": [
+    {
+     "accn": "0001822966-26-000018",
+     "tag": "us-gaap:CashAndCashEquivalentsAtCarryingValue",
+     "value": 836417000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "tag": "us-gaap:ShortTermInvestments",
+     "value": 417800000
+    }
+   ],
+   "end": "2025-12-31",
+   "filed": "2026-02-26",
+   "input": "cash",
+   "note": "денежные средства и краткосрочные вложения: сумма двух строк",
+   "period": "ФГ, закончившийся 2025-12-31",
+   "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+   "tag": "us-gaap:CashAndCashEquivalentsAtCarryingValue + us-gaap:ShortTermInvestments",
+   "unit": "USD",
+   "value": 1254217000
+  },
+  "data_accn": "0001822966-26-000018",
+  "data_filed": "2026-02-26",
+  "debt": {
+   "accn": "0001822966-26-000018",
+   "components": [
+    {
+     "accn": "0001822966-26-000018",
+     "tag": "us-gaap:Liabilities",
+     "value": 298961000
+    }
+   ],
+   "end": "2025-12-31",
+   "filed": "2026-02-26",
+   "input": "debt",
+   "liabilities_instead": true,
+   "note": "строк долга нет: взяты все обязательства, с запасом",
+   "period": "ФГ, закончившийся 2025-12-31",
+   "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+   "tag": "us-gaap:Liabilities",
+   "unit": "USD",
+   "value": 298961000
+  },
+  "ends": [
+   "2025-12-31",
+   "2024-12-31",
+   "2023-12-31",
+   "2022-12-31",
+   "2021-12-31",
+   "2020-12-31"
+  ],
+  "filings": {
+   "as_of": "2026-12-10",
+   "has_10k": true,
+   "latest_10k": {
+    "accn": "0001822966-26-000018",
+    "filed": "2026-02-26",
+    "form": "10-K",
+    "report": "2025-12-31"
+   },
+   "newer_annual": null,
+   "quarterlies": {
+    "accn": [
+     "0001822966-26-000054",
+     "0001822966-26-000085",
+     "0001822966-26-000091"
+    ],
+    "after": "2026-02-26",
+    "count": 3
+   },
+   "source": "SEC EDGAR, список документов (submissions)"
+  },
+  "has_data": true,
+  "in_portfolio": false,
+  "law": {
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md",
+   "sha256": "be42ef621ac532d13ea0fa611cbf9df2cd34066dbe1bfa8790f1d51adb375a14"
+  },
+  "price": {
+   "date": "2026-12-09",
+   "input": "price",
+   "period": "закрытие 2026-12-09",
+   "source": "Tiingo",
+   "ticker": "SMR",
+   "unit": "USD",
+   "value": 3.07
+  },
+  "price_currency": "USD",
+  "price_history": [
+   {
+    "date": "2025-12-31",
+    "fy_end": "2025-12-31",
+    "period": "закрытие 2025-12-31",
+    "source": "Tiingo",
+    "unit": "USD",
+    "value": 14.17
+   },
+   {
+    "date": "2024-12-31",
+    "fy_end": "2024-12-31",
+    "period": "закрытие 2024-12-31",
+    "source": "Tiingo",
+    "unit": "USD",
+    "value": 17.93
+   },
+   {
+    "date": "2023-12-29",
+    "fy_end": "2023-12-31",
+    "period": "закрытие 2023-12-29",
+    "source": "Tiingo",
+    "unit": "USD",
+    "value": 3.29
+   },
+   {
+    "date": "2022-12-30",
+    "fy_end": "2022-12-31",
+    "period": "закрытие 2022-12-30",
+    "source": "Tiingo",
+    "unit": "USD",
+    "value": 10.26
+   },
+   {
+    "date": "2021-12-31",
+    "fy_end": "2021-12-31",
+    "period": "закрытие 2021-12-31",
+    "source": "Tiingo",
+    "unit": "USD",
+    "value": 10.03
+   },
+   {
+    "date": "2020-12-31",
+    "fy_end": "2020-12-31",
+    "period": "закрытие 2020-12-31",
+    "source": "Tiingo",
+    "unit": "USD",
+    "value": 10.12
+   }
+  ],
+  "report_currency": "USD",
+  "series": {
+   "assets": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "assets",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Assets",
+     "unit": "USD",
+     "value": 1412512000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "assets",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Assets",
+     "unit": "USD",
+     "value": 544673000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2023-12-31",
+     "filed": "2025-03-03",
+     "input": "assets",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Assets",
+     "unit": "USD",
+     "value": 224858000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2022-12-31",
+     "filed": "2024-03-15",
+     "input": "assets",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Assets",
+     "unit": "USD",
+     "value": 348635000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2021-12-31",
+     "filed": "2023-03-16",
+     "input": "assets",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Assets",
+     "unit": "USD",
+     "value": 121197000
+    },
+    {
+     "accn": "0001104659-22-032501",
+     "end": "2020-12-31",
+     "filed": "2022-03-10",
+     "input": "assets",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Assets",
+     "unit": "USD",
+     "value": 234445409
+    }
+   ],
+   "capex": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "capex",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+     "unit": "USD",
+     "value": 508000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "capex",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+     "unit": "USD",
+     "value": 44000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "capex",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+     "unit": "USD",
+     "value": 1725000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "capex",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+     "unit": "USD",
+     "value": 2332000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "capex",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+     "unit": "USD",
+     "value": 1952000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "capex",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:PaymentsToAcquirePropertyPlantAndEquipment",
+     "unit": "USD",
+     "value": 3526000
+    }
+   ],
+   "cost_of_revenue": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "cost_of_revenue",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:CostOfGoodsAndServicesSold",
+     "unit": "USD",
+     "value": 20048000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "cost_of_revenue",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:CostOfGoodsAndServicesSold",
+     "unit": "USD",
+     "value": 4937000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "cost_of_revenue",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:CostOfGoodsAndServicesSold",
+     "unit": "USD",
+     "value": 18961000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "cost_of_revenue",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:CostOfGoodsAndServicesSold",
+     "unit": "USD",
+     "value": 7317000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "cost_of_revenue",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:CostOfGoodsAndServicesSold",
+     "unit": "USD",
+     "value": 1770000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "cost_of_revenue",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:CostOfGoodsAndServicesSold",
+     "unit": "USD",
+     "value": 355000
+    }
+   ],
+   "current_liabilities": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "current_liabilities",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:LiabilitiesCurrent",
+     "unit": "USD",
+     "value": 296056000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "current_liabilities",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:LiabilitiesCurrent",
+     "unit": "USD",
+     "value": 89722000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2023-12-31",
+     "filed": "2025-03-03",
+     "input": "current_liabilities",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:LiabilitiesCurrent",
+     "unit": "USD",
+     "value": 87458000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2022-12-31",
+     "filed": "2024-03-15",
+     "input": "current_liabilities",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:LiabilitiesCurrent",
+     "unit": "USD",
+     "value": 38557000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2021-12-31",
+     "filed": "2023-03-16",
+     "input": "current_liabilities",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:LiabilitiesCurrent",
+     "unit": "USD",
+     "value": 48408000
+    },
+    {
+     "accn": "0001104659-22-032501",
+     "end": "2020-12-31",
+     "filed": "2022-03-10",
+     "input": "current_liabilities",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:LiabilitiesCurrent",
+     "unit": "USD",
+     "value": 49934
+    }
+   ],
+   "dividend_declared_ps": [
+    {
+     "reason": "нет показателя «dividend_declared_ps» ни под одним из допустимых названий (CommonStockDividendsPerShareDeclared) за финансовый год, закончившийся 2025-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividend_declared_ps» ни под одним из допустимых названий (CommonStockDividendsPerShareDeclared) за финансовый год, закончившийся 2024-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividend_declared_ps» ни под одним из допустимых названий (CommonStockDividendsPerShareDeclared) за финансовый год, закончившийся 2023-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividend_declared_ps» ни под одним из допустимых названий (CommonStockDividendsPerShareDeclared) за финансовый год, закончившийся 2022-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividend_declared_ps» ни под одним из допустимых названий (CommonStockDividendsPerShareDeclared) за финансовый год, закончившийся 2021-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividend_declared_ps» ни под одним из допустимых названий (CommonStockDividendsPerShareDeclared) за финансовый год, закончившийся 2020-12-31",
+     "refused": "NOT_READ"
+    }
+   ],
+   "dividends_paid": [
+    {
+     "reason": "нет показателя «dividends_paid» ни под одним из допустимых названий (PaymentsOfDividendsCommonStock) за финансовый год, закончившийся 2025-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividends_paid» ни под одним из допустимых названий (PaymentsOfDividendsCommonStock) за финансовый год, закончившийся 2024-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividends_paid» ни под одним из допустимых названий (PaymentsOfDividendsCommonStock) за финансовый год, закончившийся 2023-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividends_paid» ни под одним из допустимых названий (PaymentsOfDividendsCommonStock) за финансовый год, закончившийся 2022-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividends_paid» ни под одним из допустимых названий (PaymentsOfDividendsCommonStock) за финансовый год, закончившийся 2021-12-31",
+     "refused": "NOT_READ"
+    },
+    {
+     "reason": "нет показателя «dividends_paid» ни под одним из допустимых названий (PaymentsOfDividendsCommonStock) за финансовый год, закончившийся 2020-12-31",
+     "refused": "NOT_READ"
+    }
+   ],
+   "liabilities": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "liabilities",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Liabilities",
+     "unit": "USD",
+     "value": 298961000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "liabilities",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Liabilities",
+     "unit": "USD",
+     "value": 91553000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2023-12-31",
+     "filed": "2025-03-03",
+     "input": "liabilities",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Liabilities",
+     "unit": "USD",
+     "value": 95520000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2022-12-31",
+     "filed": "2024-03-15",
+     "input": "liabilities",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Liabilities",
+     "unit": "USD",
+     "value": 71548000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2021-12-31",
+     "filed": "2023-03-16",
+     "input": "liabilities",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Liabilities",
+     "unit": "USD",
+     "value": 52799000
+    },
+    {
+     "accn": "0001104659-22-032501",
+     "end": "2020-12-31",
+     "filed": "2022-03-10",
+     "input": "liabilities",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:Liabilities",
+     "unit": "USD",
+     "value": 41759934
+    }
+   ],
+   "net_income": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "net_income",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetIncomeLoss",
+     "unit": "USD",
+     "value": -355794000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "net_income",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetIncomeLoss",
+     "unit": "USD",
+     "value": -136623000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "net_income",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetIncomeLoss",
+     "unit": "USD",
+     "value": -58362000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "net_income",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetIncomeLoss",
+     "unit": "USD",
+     "value": -25914000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "net_income",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetIncomeLoss",
+     "unit": "USD",
+     "value": -102493000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "net_income",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetIncomeLoss",
+     "unit": "USD",
+     "value": -88387000
+    }
+   ],
+   "ocf": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "ocf",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+     "unit": "USD",
+     "value": -459610000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "ocf",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+     "unit": "USD",
+     "value": -108666000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "ocf",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+     "unit": "USD",
+     "value": -183254000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "ocf",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+     "unit": "USD",
+     "value": -148609000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "ocf",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+     "unit": "USD",
+     "value": -99162000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "ocf",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:NetCashProvidedByUsedInOperatingActivities",
+     "unit": "USD",
+     "value": -47235000
+    }
+   ],
+   "operating_income": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "operating_income",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:OperatingIncomeLoss",
+     "unit": "USD",
+     "value": -689571000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "operating_income",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:OperatingIncomeLoss",
+     "unit": "USD",
+     "value": -138725000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "operating_income",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:OperatingIncomeLoss",
+     "unit": "USD",
+     "value": -275565000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "operating_income",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:OperatingIncomeLoss",
+     "unit": "USD",
+     "value": -229995000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "operating_income",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:OperatingIncomeLoss",
+     "unit": "USD",
+     "value": -174300000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "operating_income",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:OperatingIncomeLoss",
+     "unit": "USD",
+     "value": -158843000
+    }
+   ],
+   "revenue": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "revenue",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "unit": "USD",
+     "value": 31479000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "revenue",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "unit": "USD",
+     "value": 37045000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "revenue",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "unit": "USD",
+     "value": 22810000
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "revenue",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "unit": "USD",
+     "value": 11804000
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "revenue",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "unit": "USD",
+     "value": 2862000
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "revenue",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax",
+     "unit": "USD",
+     "value": 600000
+    }
+   ],
+   "shares_basic": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "shares_basic",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+     "unit": "shares",
+     "value": 163731673
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "shares_basic",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+     "unit": "shares",
+     "value": 93249872
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "shares_basic",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+     "unit": "shares",
+     "value": 73386018
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "shares_basic",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+     "unit": "shares",
+     "value": 50763844
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "shares_basic",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+     "unit": "shares",
+     "value": 0
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "shares_basic",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfSharesOutstandingBasic",
+     "unit": "shares",
+     "value": 0
+    }
+   ],
+   "shares_diluted": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "filed": "2026-02-26",
+     "input": "shares_diluted",
+     "period": "ФГ, закончившийся 2025-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+     "unit": "shares",
+     "value": 163731673
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "filed": "2026-02-26",
+     "input": "shares_diluted",
+     "period": "ФГ, закончившийся 2024-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+     "unit": "shares",
+     "value": 93249872
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "filed": "2026-02-26",
+     "input": "shares_diluted",
+     "period": "ФГ, закончившийся 2023-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+     "unit": "shares",
+     "value": 73386018
+    },
+    {
+     "accn": "0001822966-25-000024",
+     "end": "2022-12-31",
+     "filed": "2025-03-03",
+     "input": "shares_diluted",
+     "period": "ФГ, закончившийся 2022-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+     "unit": "shares",
+     "value": 50763844
+    },
+    {
+     "accn": "0001822966-24-000039",
+     "end": "2021-12-31",
+     "filed": "2024-03-15",
+     "input": "shares_diluted",
+     "period": "ФГ, закончившийся 2021-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+     "unit": "shares",
+     "value": 0
+    },
+    {
+     "accn": "0001822966-23-000059",
+     "end": "2020-12-31",
+     "filed": "2023-03-16",
+     "input": "shares_diluted",
+     "period": "ФГ, закончившийся 2020-12-31",
+     "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+     "tag": "us-gaap:WeightedAverageNumberOfDilutedSharesOutstanding",
+     "unit": "shares",
+     "value": 0
+    }
+   ]
+  },
+  "shares_check": {
+   "cover": [
+    {
+     "class": "us-gaap:CommonClassAMember",
+     "end": "2026-02-20",
+     "val": 318603143.0
+    },
+    {
+     "class": "us-gaap:CommonClassBMember",
+     "end": "2026-02-20",
+     "val": 19413185.0
+    }
+   ],
+   "cover_accn": "0001822966-26-000018",
+   "cover_filed": "2026-02-26",
+   "cover_source": "экземпляр XBRL документа 0001822966-26-000018",
+   "cover_source_kind": "instance",
+   "printed_eps": [
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2025-12-31",
+     "values": [
+      {
+       "end": "2025-12-31",
+       "unit": "USD/shares",
+       "val": -2.17
+      }
+     ]
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2024-12-31",
+     "values": [
+      {
+       "end": "2024-12-31",
+       "unit": "USD/shares",
+       "val": -1.47
+      }
+     ]
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "end": "2023-12-31",
+     "values": [
+      {
+       "end": "2023-12-31",
+       "unit": "USD/shares",
+       "val": -0.8
+      }
+     ]
+    }
+   ]
+  },
+  "sic": {
+   "input": "sic",
+   "name": "Fabricated Plate Work (Boiler Shops)",
+   "period": "на день расчёта",
+   "source": "SEC EDGAR, сведения о компании",
+   "value": 3443
+  },
+  "splits": [],
+  "table": {
+   "sha256": "eb9d1e81c4d562045f8b325087a35887157938a718b278388045d435ae9a72d7",
+   "version": "2026-12-09/1"
+  },
+  "ticker": "SMR"
+ },
+ "law": {
+  "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md",
+  "sha256": "be42ef621ac532d13ea0fa611cbf9df2cd34066dbe1bfa8790f1d51adb375a14"
+ },
+ "lines": [
+  "Компания без устойчивой прибыли. Цену покупки для неё система не называет",
+  "Капитализация посчитана приближённо, по числу акций последнего годового отчёта: от неё зависят подтип, размывание и требуемая выручка",
+  "Вложение в такую бумагу может быть потеряно полностью. Размер позиции выбирайте так, чтобы полная потеря не меняла ваш портфель заметно",
+  "Правила не проверены на истории. Ответ верен только при выполнении записанных допущений"
+ ],
+ "portfolio": null,
+ "rank_record": {
+  "calc_date": "2026-12-10",
+  "cash": 1254217000,
+  "debt": 298961000,
+  "debt_basis": null,
+  "debt_basis_note": null,
+  "fy_end": "2025-12-31",
+  "k1": -0.6176427911176079,
+  "market_cap": 502656236.10999995,
+  "marks": [
+   {
+    "code": "debt_all_liabilities",
+    "kind": "debt",
+    "text": "строк долга нет: взяты все обязательства, с запасом"
+   }
+  ],
+  "op_income": -689571000,
+  "ticker": "SMR"
+ },
+ "reading": {
+  "accepted": true,
+  "addendum1": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4_ADDENDUM_1.md",
+   "sha256": "425fcd567226c7e39e2cd70e2231cba563a2c7b0492315104f272169422540a1"
+  },
+  "line": "дополнение 1 к правилам оценки принято: Деньги и Долг читаются по дополнению",
+  "marks": [
+   {
+    "code": "debt_all_liabilities",
+    "kind": "debt",
+    "text": "строк долга нет: взяты все обязательства, с запасом"
+   }
+  ]
+ },
+ "recalc": null,
+ "reference": {
+  "age": {
+   "days": 344,
+   "fy_end": "2025-12-31",
+   "line": "данным почти год: скоро выйдет новый годовой отчёт, оценка может устареть",
+   "quarterlies": 3,
+   "quarterlies_line": "после годового отчёта подано квартальных отчётов (10-Q): 3, в оценке они не учтены",
+   "stale": true
+  },
+  "cash": {
+   "accn": [
+    "0001822966-26-000018"
+   ],
+   "components": [
+    {
+     "accn": "0001822966-26-000018",
+     "tag": "us-gaap:CashAndCashEquivalentsAtCarryingValue",
+     "value": 836417000
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "tag": "us-gaap:ShortTermInvestments",
+     "value": 417800000
+    }
+   ],
+   "end": "2025-12-31",
+   "filed": "2026-02-26",
+   "input": "cash",
+   "note": "денежные средства и краткосрочные вложения: сумма двух строк",
+   "period": "ФГ, закончившийся 2025-12-31",
+   "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+   "tag": "us-gaap:CashAndCashEquivalentsAtCarryingValue + us-gaap:ShortTermInvestments",
+   "unit": "USD",
+   "value": 1254217000
+  },
+  "computed_on": "2026-12-10",
+  "debt": {
+   "accn": "0001822966-26-000018",
+   "components": [
+    {
+     "accn": "0001822966-26-000018",
+     "tag": "us-gaap:Liabilities",
+     "value": 298961000
+    }
+   ],
+   "end": "2025-12-31",
+   "filed": "2026-02-26",
+   "input": "debt",
+   "liabilities_instead": true,
+   "note": "строк долга нет: взяты все обязательства, с запасом",
+   "period": "ФГ, закончившийся 2025-12-31",
+   "source": "SEC EDGAR, годовой отчёт 10-K (companyfacts)",
+   "tag": "us-gaap:Liabilities",
+   "unit": "USD",
+   "value": 298961000
+  },
+  "debt_minus_cash": -955256000,
+  "panel": {
+   "K1": {
+    "median": -0.7417327253142758,
+    "rows": [
+     {
+      "value": -0.6176427911176079
+     },
+     {
+      "value": -0.304922947746021
+     },
+     {
+      "value": -2.0055676855895195
+     },
+     {
+      "value": -0.7417327253142758
+     },
+     {
+      "value": -2.394592589539628
+     }
+    ],
+    "years": 5
+   },
+   "K2": {
+    "last": {
+     "value": 0.00809267461090596
+    },
+    "median": 0.012870193755647023,
+    "rows": [
+     {
+      "value": 0.00809267461090596
+     },
+     {
+      "value": 0.05894913094645778
+     },
+     {
+      "value": 0.017117469691983384
+     },
+     {
+      "value": 0.012870193755647023
+     },
+     {
+      "value": 0.009010124012970619
+     }
+    ],
+    "years": 5
+   },
+   "K3": {
+    "loss_years": 5,
+    "max": -3.7447698744769875,
+    "min": -60.901467505241094,
+    "warn_loss": true,
+    "years": 5
+   },
+   "K4": {
+    "value": null,
+    "why": "не определено: сумма прибыли не положительна"
+   },
+   "K5": {
+    "marks": [
+     "строк долга нет: взяты все обязательства, с запасом"
+    ],
+    "text": "чистого долга нет",
+    "warn": false,
+    "years": null
+   },
+   "K6": {
+    "g5": null,
+    "last_year": 0.7558380455471296,
+    "warn": false
+   },
+   "verdict_word": null,
+   "warnings": [
+    "был операционный убыток хотя бы в одном из лет"
+   ]
+  },
+  "pe_history": {
+   "current": null,
+   "current_why": "не определено: цена или прибыль на акцию последнего года не положительны или не прочитаны",
+   "line": "справка о настроении рынка: в последний день года прибыль за этот год ещё не была опубликована",
+   "points": [
+    {
+     "close": null,
+     "eps": -2.1730309932153444,
+     "fy_end": "2025-12-31",
+     "pe": null,
+     "price_adjusted": null,
+     "price_date": null,
+     "why": "прибыль на акцию не положительна"
+    },
+    {
+     "close": null,
+     "eps": -1.4651280164759903,
+     "fy_end": "2024-12-31",
+     "pe": null,
+     "price_adjusted": null,
+     "price_date": null,
+     "why": "прибыль на акцию не положительна"
+    },
+    {
+     "close": null,
+     "eps": -0.7952741079370187,
+     "fy_end": "2023-12-31",
+     "pe": null,
+     "price_adjusted": null,
+     "price_date": null,
+     "why": "прибыль на акцию не положительна"
+    },
+    {
+     "close": null,
+     "eps": -0.5104814363545834,
+     "fy_end": "2022-12-31",
+     "pe": null,
+     "price_adjusted": null,
+     "price_date": null,
+     "why": "прибыль на акцию не положительна"
+    },
+    {
+     "close": null,
+     "eps": null,
+     "fy_end": "2021-12-31",
+     "pe": null,
+     "price_adjusted": null,
+     "price_date": null,
+     "why": "прибыль на акцию не прочитана"
+    },
+    {
+     "close": null,
+     "eps": null,
+     "fy_end": "2020-12-31",
+     "pe": null,
+     "price_adjusted": null,
+     "price_date": null,
+     "why": "прибыль на акцию не прочитана"
+    }
+   ]
+  },
+  "shares_gate": {
+   "eps": null,
+   "shares": null
+  }
+ },
+ "refusal": null,
+ "shares_check": {
+  "accepted": true,
+  "addendum2": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md",
+   "sha256": "d7ecc5556949ca56a2eaf3ed06a036ec02da06bf3e616f0581a4ead73c3b7ae8"
+  },
+  "applies": true,
+  "cover": {
+   "classes": [
+    {
+     "adjusted": 318603143.0,
+     "class": "us-gaap:CommonClassAMember",
+     "end": "2026-02-20",
+     "raw": 318603143.0
+    },
+    {
+     "adjusted": 19413185.0,
+     "class": "us-gaap:CommonClassBMember",
+     "end": "2026-02-20",
+     "raw": 19413185.0
+    }
+   ],
+   "classes_named": true,
+   "doc_accn": "0001822966-26-000018",
+   "doc_filed": "2026-02-26",
+   "limits": [
+    0.3333333333333333,
+    3.0
+   ],
+   "ratio": 0.48438983397275415,
+   "refusal": null,
+   "s0": 163731673.0,
+   "source": "экземпляр XBRL документа 0001822966-26-000018",
+   "source_kind": "instance",
+   "source_note": null,
+   "split_factor": 1.0,
+   "state": "passed",
+   "sum": 338016328.0,
+   "why": null,
+   "why_text": null
+  },
+  "early_unread": [
+   {
+    "fy_end": "2021-12-31",
+    "kind": "ноль",
+    "value": 0
+   },
+   {
+    "fy_end": "2020-12-31",
+    "kind": "ноль",
+    "value": 0
+   }
+  ],
+  "engine": "B",
+  "line": "дополнение 2: принято",
+  "printed_eps": {
+   "checked": 3,
+   "limits": [
+    0.9,
+    1.1
+   ],
+   "min_printed": 0.05,
+   "state": "passed",
+   "years": [
+    {
+     "accn": "0001822966-26-000018",
+     "ambiguous": false,
+     "checked": true,
+     "computed": -2.1730309932153444,
+     "diluted_shares_raw": 163731673,
+     "end": "2025-12-31",
+     "net_income": -355794000,
+     "ni_accn": "0001822966-26-000018",
+     "not_comparable": null,
+     "ok": true,
+     "printed": -2.17,
+     "printed_all": [
+      -2.17
+     ],
+     "printed_refusal": null,
+     "printed_unit": "USD/shares",
+     "printed_units": [
+      "USD/shares"
+     ],
+     "ratio": 1.0013967710669789,
+     "shares_accn": "0001822966-26-000018",
+     "sign_differs": false,
+     "why": null
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "ambiguous": false,
+     "checked": true,
+     "computed": -1.4651280164759903,
+     "diluted_shares_raw": 93249872,
+     "end": "2024-12-31",
+     "net_income": -136623000,
+     "ni_accn": "0001822966-26-000018",
+     "not_comparable": null,
+     "ok": true,
+     "printed": -1.47,
+     "printed_all": [
+      -1.47
+     ],
+     "printed_refusal": null,
+     "printed_unit": "USD/shares",
+     "printed_units": [
+      "USD/shares"
+     ],
+     "ratio": 0.9966857254938709,
+     "shares_accn": "0001822966-26-000018",
+     "sign_differs": false,
+     "why": null
+    },
+    {
+     "accn": "0001822966-26-000018",
+     "ambiguous": false,
+     "checked": true,
+     "computed": -0.7952741079370187,
+     "diluted_shares_raw": 73386018,
+     "end": "2023-12-31",
+     "net_income": -58362000,
+     "ni_accn": "0001822966-26-000018",
+     "not_comparable": null,
+     "ok": true,
+     "printed": -0.8,
+     "printed_all": [
+      -0.8
+     ],
+     "printed_refusal": null,
+     "printed_unit": "USD/shares",
+     "printed_units": [
+      "USD/shares"
+     ],
+     "ratio": 0.9940926349212734,
+     "shares_accn": "0001822966-26-000018",
+     "sign_differs": false,
+     "why": null
+    }
+   ]
+  },
+  "proportion": {
+   "conditions": {
+    "fcf": false,
+    "net_income": false,
+    "revenue": false
+   },
+   "fcf": -460118000,
+   "fired": false,
+   "line": null,
+   "market_cap": 502656236.10999995,
+   "net_income": -355794000,
+   "revenue": 31479000,
+   "undefined": []
+  },
+  "stop": null,
+  "unread": false
+ },
+ "status": "OK",
+ "steps": {
+  "answer": {
+   "answer": "SPEC_HIGH_RISK",
+   "text": "Спекулятивная бумага, высокий риск: размывание больше 15 % в год"
+  },
+  "burn": {
+   "burn": 460118000,
+   "by_year": [
+    460118000,
+    108710000,
+    184979000
+   ],
+   "fcf_by_year": [
+    -460118000,
+    -108710000,
+    -184979000
+   ],
+   "life_line": null,
+   "life_years": 2.725859453444551,
+   "note": null
+  },
+  "cmp": null,
+  "dilution": {
+   "a": 0.47749515767279926,
+   "b": 0.9153731058044786,
+   "d": 0.9153731058044786,
+   "line": "размывание от расхода денег посчитано при сегодняшней цене",
+   "note": null
+  },
+  "g3": 0.3867470230686205,
+  "gross_margin": 0.3631309762063598,
+  "margin": {
+   "M": 0.15,
+   "why": null
+  },
+  "market_cap": 502656236.10999995,
+  "marks": [
+   "строк долга нет: взяты все обязательства, с запасом"
+  ],
+  "n": 29202.090374235813,
+  "net_cash_ps": 5.834277403370819,
+  "permanent_lines": [
+   "Компания без устойчивой прибыли. Цену покупки для неё система не называет",
+   "Капитализация посчитана приближённо, по числу акций последнего годового отчёта: от неё зависят подтип, размывание и требуемая выручка",
+   "Вложение в такую бумагу может быть потеряно полностью. Размер позиции выбирайте так, чтобы полная потеря не меняла ваш портфель заметно",
+   "Правила не проверены на истории. Ответ верен только при выполнении записанных допущений"
+  ],
+  "r10": 919252602890.5692,
+  "rev": [
+   31479000,
+   37045000,
+   22810000,
+   11804000
+  ],
+  "risk": [
+   "размывание больше 15 % в год"
+  ],
+  "s0": 163731673.0,
+  "s10": 108809433800.94821,
+  "special": null,
+  "status": "OK",
+  "subtype": "WITH_REVENUE",
+  "table": [
+   {
+    "M": 0.1,
+    "N": 43803.13556135372,
+    "R10": 1378878904335.8538,
+    "X": 1.9117261039349787
+   },
+   {
+    "M": 0.15,
+    "N": 29202.090374235813,
+    "R10": 919252602890.5692,
+    "X": 1.7960272136387925
+   },
+   {
+    "M": 0.2,
+    "N": 21901.56778067686,
+    "R10": 689439452167.9269,
+    "X": 1.7167365172902662
+   },
+   {
+    "M": 0.3,
+    "N": 14601.045187117907,
+    "R10": 459626301445.2846,
+    "X": 1.6087856355597268
+   }
+  ],
+  "x": 1.7960272136387925
+ },
+ "table": {
+  "sha256": "eb9d1e81c4d562045f8b325087a35887157938a718b278388045d435ae9a72d7",
+  "version": "2026-12-09/1"
+ },
+ "ticker": "SMR"
+}
