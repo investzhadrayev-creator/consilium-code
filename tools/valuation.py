@@ -218,20 +218,22 @@ def compute(I):
 
 NOT_PRINTED_SHARES = "не печатается: число акций расчёта не подтверждено проверкой"
 NOT_PRINTED_EPS = "не печатается: прибыль на акцию по расчёту не совпадает с напечатанной в отчёте"
+NOT_PRINTED_EPS_NOT_RUN = "не печатается: прибыль на акцию нечем проверить"
 
 
 def _shares_gate(R):
     """Что справочные строки «на акцию» вправе печатать (задача #824). -> {"shares": причина | None, "eps": причина | None}.
     shares: проверка «обложка» не пройдена или не выполнена (в том числе расчёт остановлен до неё) либо отказ п. 1.1 -- строки с делением на число акций
-    расчёта или умножением на него числа не печатают. eps: проверка «напечатанная прибыль на акцию» не пройдена -- числа не печатают строки на расчётной
-    прибыли на акцию. Дополнение 2 не принято (замок по файлу) -- проверок нет, строки прежние: ничего не отгораживается."""
+    расчёта или умножением на него числа не печатают. eps: проверка «напечатанная прибыль на акцию» не пройдена или не выполнена («не выполнена» не равно «пройдена», оба движка) -- числа не печатают
+    строки на расчётной прибыли на акцию (история «цена / прибыль», «сейчас»); К6 и строки только на числе акций печатаются как есть. Дополнение 2 не принято (замок по файлу) -- проверок нет, строки прежние: ничего не отгораживается."""
     sc = R.get("shares_check") or {}
     if not sc.get("accepted"):
         return {"shares": None, "eps": None}
     ck, ek = sc.get("cover"), sc.get("printed_eps")
     if not sc.get("applies") or sc.get("unread") or not isinstance(ck, dict) or ck.get("state") != V.PASSED:
         return {"shares": NOT_PRINTED_SHARES, "eps": None}
-    return {"shares": None, "eps": NOT_PRINTED_EPS if isinstance(ek, dict) and ek.get("state") == V.FAILED else None}
+    st = ek.get("state") if isinstance(ek, dict) else None
+    return {"shares": None, "eps": NOT_PRINTED_EPS if st == V.FAILED else NOT_PRINTED_EPS_NOT_RUN if st == V.NOT_RUN else None}
 
 
 def _mask_unconfirmed_reference(R):
