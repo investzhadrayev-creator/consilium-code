@@ -222,6 +222,15 @@ class TestEpsNotRun(unittest.TestCase):
         self.assertIn(K6_WARN, R["reference"]["panel"]["warnings"])
         self.assertIsNotNone(R["rank_record"]["market_cap"])
 
+    def test_engine_b_k6_and_the_capitalisation_are_printed_while_the_eps_check_is_not_run(self):
+        R = A.calc(A.facts_b(eps_years=()))
+        self.assertEqual((R["status"], R["engine"]), ("OK", "B"))
+        self.assertIsNone(R["reference"]["shares_gate"]["shares"])
+        self.assertIsNotNone(R["rank_record"]["market_cap"])
+        self.assertNotIn("market_cap_why", R["rank_record"])
+        self.assertTrue(has_digit(line(R, "  Капитализация (приближённо): ")))
+        self.assertNotIn("why", R["reference"]["panel"]["K6"])
+
 
 class TestEngineBLines(unittest.TestCase):
     """Инвариант движка Б (аудит #827, 2в): при не пройденной или не выполненной обложке строки движка Б чисел не печатают -- проверка на ВЫХОДЕ

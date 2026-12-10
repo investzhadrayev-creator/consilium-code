@@ -1271,5 +1271,69 @@ class TestOldFormOutputWithTheFileInTheTree(unittest.TestCase):
             self.assertNotRegex(src, r"build_inputs\([^\n]*addendum=(?![^\n]*addendum2=)", name)
 
 
+class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
+    """Свойство: выход нового вида, остановленный ДО проверок числа акций (нет 10-K, финансовая отрасль, отрасль не определена), несёт замок «принято»,
+    не считается старым видом, а страница мест называет его настоящую причину -- по НОВЕЙШЕМУ файлу компании, а не по самому раннему."""
+
+    def stopped(self, name):
+        no10k = T.make_subs()
+        no10k["filings"]["recent"] = {k: [v for v, fm_ in zip(vs, no10k["filings"]["recent"]["form"]) if fm_ != "10-K"] for k, vs in no10k["filings"]["recent"].items()}
+        subs = {"NO_10K": no10k, "FINANCIAL": T.make_subs(sic="6021"), "SIC_UNKNOWN": T.make_subs(sic=None)}[name]
+        I = G.build_inputs("TST", T.AS_OF, facts_a(), subs, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+        R = VAL.compute(I)
+        self.assertEqual(R["refusal"]["refused"], name)
+        return R
+
+    def write(self, d, ticker, stamp, R):
+        with open(os.path.join(d, "%s_%s_facts_valuation.json" % (ticker, stamp)), "w", encoding="utf-8") as fh:
+            json.dump(R, fh, ensure_ascii=False)
+
+    def test_an_output_stopped_before_the_checks_carries_the_lock_and_is_not_old_form(self):
+        for name in ("NO_10K", "FINANCIAL", "SIC_UNKNOWN"):
+            R = self.stopped(name)
+            self.assertTrue(R["shares_check"]["accepted"], name)
+            self.assertFalse(R["shares_check"]["applies"], name)
+            self.assertTrue(V.addendum2_accepted(R["shares_check"]["addendum2"], ROOT_ON), name)
+            self.assertFalse(V.is_old_form_output(R, ROOT_ON), name)
+        nf = VAL.compute(G.build_inputs("TST", T.AS_OF, None, None, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON)))
+        self.assertFalse(V.is_old_form_output(nf, ROOT_ON))                      # и отчётности нет вовсе
+
+    def test_a_recalculation_of_an_output_stopped_before_the_checks_does_not_become_old_form(self):
+        R = self.stopped("NO_10K")
+        px = G.price_fact({"2026-12-09": (16.0, 1.0)}, "2026-12-09", "TST")
+        R2, ref = VAL.recalc_on_price(R, px, "2026-12-09", T.make_subs(), [])
+        if R2 is not None:
+            self.assertFalse(V.is_old_form_output(R2, ROOT_ON))
+        else:
+            self.assertIsNotNone(ref)                                           # пересчёта нет вовсе -- старого вида тоже нет
+
+    def test_the_places_page_names_the_real_stop_reason_of_the_newest_file(self):
+        old = copy.deepcopy(calc(facts_a(), a2=OFF))                             # настоящий старый вид, раньше
+        for name in ("NO_10K", "FINANCIAL", "SIC_UNKNOWN"):
+            new = self.stopped(name)
+            new["rank_record"] = None                                            # как у сохранённых CBRS/DLO/NBIS/NVO: записи для списка нет
+            with tempfile.TemporaryDirectory() as d:
+                self.write(d, "STP", "2026-12-08_0005", old)
+                self.write(d, "STP", "2026-12-10_1343", new)
+                recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
+            self.assertEqual(recs, [])
+            reason = missing[0]["reason"]
+            self.assertNotEqual(reason, V.SHARES_OLD_FORM_REASON, name)
+            self.assertIn(new["refusal"]["reason"][len("не рассчитано: "):], reason, name)
+
+    def test_a_genuine_old_form_output_stays_old_form_when_it_is_the_newest(self):
+        new = self.stopped("NO_10K")
+        new["rank_record"] = None
+        old = copy.deepcopy(calc(facts_a(), a2=OFF))
+        old["rank_record"] = None
+        with tempfile.TemporaryDirectory() as d:
+            self.write(d, "STP", "2026-12-08_0005", new)
+            self.write(d, "STP", "2026-12-10_1343", old)
+            self.assertEqual(RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1], [{"ticker": "STP", "reason": V.SHARES_OLD_FORM_REASON}])
+        with tempfile.TemporaryDirectory() as d:                                  # только старый файл
+            self.write(d, "STP", "2026-12-08_0005", old)
+            self.assertEqual(RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1], [{"ticker": "STP", "reason": V.SHARES_OLD_FORM_REASON}])
+
+
 if __name__ == "__main__":
     unittest.main()
