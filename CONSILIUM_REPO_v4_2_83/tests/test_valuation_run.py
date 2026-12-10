@@ -26,10 +26,12 @@ import valuation_rank as RANK    # noqa: E402
 import valuation_v4 as V    # noqa: E402
 NO_TREE = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # дерево без файла дополнения 1: тест не зависит от того, слит ли файл; передаётся явным параметром, глобалей нет
 NO_AD = G.addendum_info(root=NO_TREE)
+NO_AD2 = G.addendum2_info(root=NO_TREE)    # то же для дополнения 2: состояние замка задано явно, наличие файла закона в настоящем дереве на тесты не влияет
 
 
 def build_inputs(*a, **k):
     k.setdefault("addendum", NO_AD)
+    k.setdefault("addendum2", NO_AD2)
     return G.build_inputs(*a, **k)
 
 
@@ -760,7 +762,7 @@ class TestRankCommand(unittest.TestCase):
         return [("AAA", a), ("BBB", b), ("CCC", c)]
 
     def test_places_follow_law_on_machine_outputs(self):
-        recs = RANK.records_from_dir(self.folder(self.items()), AS_OF)
+        recs = RANK.records_from_dir(self.folder(self.items()), AS_OF, root=NO_TREE)
         r = V.rank_list(recs, AS_OF)
         self.assertEqual([x["ticker"] for x in r["ranked"]], ["AAA", "BBB"])      # дешевле при том же качестве -- выше
         self.assertEqual(r["ranked"][0]["place"], 1)
@@ -769,7 +771,7 @@ class TestRankCommand(unittest.TestCase):
         self.assertAlmostEqual(r["ranked"][0]["earn_yield"], 14 * M / (10.0 * 10 * M + 40 * M - 50 * M))
 
     def test_company_not_computed_by_engine_still_ranked_only_if_indicators_defined(self):
-        recs = RANK.records_from_dir(self.folder(self.items()), AS_OF)
+        recs = RANK.records_from_dir(self.folder(self.items()), AS_OF, root=NO_TREE)
         self.assertEqual({x["ticker"] for x in recs}, {"AAA", "BBB", "CCC"})
         r = V.rank_list(recs, AS_OF)
         self.assertEqual([x["ticker"] for x in r["excluded"]], ["CCC"])
@@ -777,7 +779,7 @@ class TestRankCommand(unittest.TestCase):
 
     def test_records_older_than_30_days_are_not_included(self):
         d = self.folder(self.items())
-        r = V.rank_list(RANK.records_from_dir(d, "2027-01-20"), "2027-01-20")
+        r = V.rank_list(RANK.records_from_dir(d, "2027-01-20", root=NO_TREE), "2027-01-20")
         self.assertEqual(r["ranked"], [])
         self.assertTrue(all("устарел" in x["reason"] for x in r["excluded"]))
 
@@ -785,13 +787,13 @@ class TestRankCommand(unittest.TestCase):
         d = self.folder(self.items())
         buf = io.StringIO()
         with redirect_stdout(buf):
-            self.assertEqual(RANK.main(["--dir", d, "--as-of", AS_OF, "--ticker", "AAA"]), 0)
+            self.assertEqual(RANK.main(["--dir", d, "--as-of", AS_OF, "--ticker", "AAA"], root=NO_TREE), 0)
         self.assertIn("место 1 из 2 в списке по сочетанию отдачи на капитал и цены", buf.getvalue())
         with redirect_stdout(io.StringIO()):
-            self.assertEqual(RANK.main(["--dir", d, "--as-of", AS_OF, "--ticker", "CCC"]), 4)
+            self.assertEqual(RANK.main(["--dir", d, "--as-of", AS_OF, "--ticker", "CCC"], root=NO_TREE), 4)
         buf = io.StringIO()
         with redirect_stdout(buf):
-            self.assertEqual(RANK.main(["--dir", tempfile.mkdtemp(), "--as-of", AS_OF, "--ticker", "AAA"]), 4)
+            self.assertEqual(RANK.main(["--dir", tempfile.mkdtemp(), "--as-of", AS_OF, "--ticker", "AAA"], root=NO_TREE), 4)
         self.assertIn("не посчитано", buf.getvalue())
 
     def test_latest_calculation_of_a_ticker_is_taken(self):
@@ -800,7 +802,7 @@ class TestRankCommand(unittest.TestCase):
         old["as_of"] = "2026-12-01"
         with open(os.path.join(d, "AAA_2026-12-01_valuation.json"), "w", encoding="utf-8") as fh:
             json.dump(VAL.compute(old), fh, ensure_ascii=False)
-        recs = {x["ticker"]: x for x in RANK.records_from_dir(d, AS_OF)}
+        recs = {x["ticker"]: x for x in RANK.records_from_dir(d, AS_OF, root=NO_TREE)}
         self.assertEqual(recs["AAA"]["calc_date"], AS_OF)
 
     def test_calculation_dated_after_the_as_of_day_is_not_ranked(self):
@@ -809,7 +811,7 @@ class TestRankCommand(unittest.TestCase):
         fut["as_of"] = "2026-12-20"
         with open(os.path.join(d, "AAA_2026-12-20_valuation.json"), "w", encoding="utf-8") as fh:
             json.dump(VAL.compute(fut), fh, ensure_ascii=False)
-        recs = {x["ticker"]: x for x in RANK.records_from_dir(d, AS_OF)}
+        recs = {x["ticker"]: x for x in RANK.records_from_dir(d, AS_OF, root=NO_TREE)}
         self.assertEqual(recs["AAA"]["calc_date"], AS_OF)
 
 

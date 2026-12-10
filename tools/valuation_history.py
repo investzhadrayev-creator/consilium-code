@@ -40,6 +40,9 @@ import valuation_gather as G  # noqa: E402
 import valuation_v4 as V  # noqa: E402
 
 TOOL_VERSION = "2026-12-08/1"
+PIN_ADDENDUM2_SENTENCE = ("Дополнение 2 (проверка числа акций) внесено до закрепления кода и до первого расчёта на прошлых датах, по случаю FOUR от 09.12.2026 "
+                          "и по сверке кода на текущих данных от 10.12.2026 (случаи CELH, MP, SMR; уточнены правила для непрочитанных и неопределённых величин, "
+                          "пределы 1/3–3 и 0,90–1,10 не менялись). Все просмотренные случаи — разработочные, а не независимая проверка")   # п. 3.3 дополнения 2, дословно
 PIN_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN.md"
 PREREG_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK.md"
 LAW_FILE = V.LAW_V4_FILE
@@ -193,15 +196,23 @@ def addendum_state(root=None):
     return {"accepted": V.addendum_on(info), "sha256": info.get("sha256") if V.addendum_on(info) else None}
 
 
+def addendum2_state(root=None):
+    """То же для дополнения 2 (проверка числа акций): ОДНО чтение файла -- «принято» и контрольная сумма из одного состояния."""
+    info = G.addendum2_info(root)
+    return {"accepted": V.addendum2_on(info), "sha256": info.get("sha256") if V.addendum2_on(info) else None}
+
+
 def pin_content_expected(git_fn, root=None):
     """Что должно лежать в файле закрепления для ТЕКУЩЕГО кода: -> dict (поля, которые считает инструмент)."""
     rc, head = git_fn(["rev-parse", "HEAD"])
     if rc != 0 or not head:
         raise NamedRefusal("GIT_UNAVAILABLE", "не удалось получить хеш текущего коммита (git rev-parse HEAD)")
+    ad2 = addendum2_state(root)
     ad = addendum_state(root)        # ОДНО чтение: «принято» и контрольная сумма из одного и того же состояния файла
     return {"commit": head, "table_sha256": G.table_info()["sha256"], "table_version": G.TABLE_VERSION, "params": run_params(),
             "prereg_sha256": _file_sha(os.path.join(ROOT, PREREG_FILE)), "law_sha256": _file_sha(os.path.join(ROOT, LAW_FILE)),
             "addendum1_accepted": ad["accepted"], "addendum1_sha256": ad["sha256"],
+            "addendum2_accepted": ad2["accepted"], "addendum2_sha256": ad2["sha256"],
             "boundary_tests": [{k: t[k] for k in ("id", "expected", "got")} for t in run_boundary_tests()]}
 
 
@@ -295,6 +306,11 @@ def check_lock(root=ROOT, git_fn=None, out_dir=None):
         raise NamedRefusal("PIN_ADDENDUM_MISMATCH", "состояние дополнения 1 в рабочем дереве (принято: %s, sha256 %s) отличается от закреплённого (принято: %s, sha256 %s): "
                            "слияние или правка файла дополнения после закрепления молча поменяла бы чтение Денег и Долга"
                            % (RU_YN[exp["addendum1_accepted"]], exp["addendum1_sha256"], (RU_YN[pin["addendum1_accepted"]] if isinstance(pin.get("addendum1_accepted"), bool) else "не записано"), pin.get("addendum1_sha256")))
+    if (pin.get("addendum2_accepted") is not exp["addendum2_accepted"] or "addendum2_sha256" not in pin
+            or pin["addendum2_sha256"] != exp["addendum2_sha256"]):
+        raise NamedRefusal("PIN_ADDENDUM2_MISMATCH", "состояние дополнения 2 в рабочем дереве (принято: %s, sha256 %s) отличается от закреплённого (принято: %s, sha256 %s): "
+                           "слияние или правка файла дополнения после закрепления молча поменяла бы проверки числа акций"
+                           % (RU_YN[exp["addendum2_accepted"]], exp["addendum2_sha256"], (RU_YN[pin["addendum2_accepted"]] if isinstance(pin.get("addendum2_accepted"), bool) else "не записано"), pin.get("addendum2_sha256")))
     if _canon_json(pin.get("boundary_tests")) != _canon_json(exp["boundary_tests"]) or not all(t["ok"] for t in run_boundary_tests()):
         raise NamedRefusal("PIN_BOUNDARY_MISMATCH", "результаты граничных тестов п. 4.6 не совпадают с записанными в закреплении")
     return pin, check_companies(pin)
@@ -315,6 +331,8 @@ def make_pin(git_fn=None, root=None):
             "Основание: `%s`. Файл сформирован командой `python3 tools/valuation_history.py --make-pin`; поля таблицы компаний "
             "(CIK, тикер Tiingo, класс акций) заполняет архитектор. Инструмент не считает, пока хоть одно поле пусто." % PREREG_FILE, "",
             "Дополнение 1 принято: %s%s." % (RU_YN[exp["addendum1_accepted"]], " (sha256 файла %s)" % exp["addendum1_sha256"] if exp["addendum1_accepted"] else ""), "",
+            "Дополнение 2 принято: %s%s." % (RU_YN[exp["addendum2_accepted"]], " (sha256 файла %s)" % exp["addendum2_sha256"] if exp["addendum2_accepted"] else ""), "",
+            PIN_ADDENDUM2_SENTENCE, "",
             "## Граничные тесты п. 4.6 (строгая оценка 130,00, строгая цена покупки 100,00)", "",
             "| тест | ожидалось | получено | почему |", "|---|---|---|---|"]
     head += ["| %s | %s | %s | %s |" % (t["id"], STRICT_RU[t["expected"]], STRICT_RU[t["got"]], t["why"]) for t in bt]
@@ -588,6 +606,8 @@ def classify(I, R, price_ok, source_errors, split_unknown=0, other_forms=()):
         engine = eng
         if eng == "B":
             add(G_B, "по п. 1.2 закона компания на эту дату относится к движку Б")
+            if (R.get("refusal") or {}).get("refused") in V.SHARES_REFUSALS:       # п. 1.5 дополнения 2: расчёт остановлен проверкой числа акций; причина сохраняется
+                add(G_NC, R["refusal"]["reason"])
         elif R.get("status") != "OK":
             add(G_NC, (R.get("refusal") or {}).get("reason") or "расчёт остановлен")
     if reasons:

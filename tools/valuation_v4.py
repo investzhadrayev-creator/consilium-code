@@ -434,6 +434,12 @@ def quality_panel(op, rev, cogs, assets, cur_liab, ni3, fcf3, debt, cash, shares
     return P
 
 
+def shares_stop_excluded_reason(stop):
+    """Причина «не вошла» для расчёта, остановленного проверкой числа акций (п. 1.5): текст отказа без «не рассчитано: »."""
+    p = "не рассчитано: "
+    return "не вошла: " + (stop[len(p):] if stop.startswith(p) else stop)
+
+
 def rank_list(records, as_of=None):
     """п. 3.7. records: dict(ticker, op_income, market_cap, debt, cash, k1[, calc_date ISO]). as_of -- ISO-дата для проверки возраста 30 дней.
     -> {"ranked": [{ticker, place, earn_yield, k1, places}], "excluded": [{ticker, reason}], "M"}.
@@ -453,6 +459,9 @@ def rank_list(records, as_of=None):
                 continue
         elif as_of:
             excl.append({"ticker": t, "reason": "не вошла: дата расчёта неизвестна"})
+            continue
+        if r.get("shares_check_stop"):                     # дополнение 2, п. 1.5: расчёт остановлен проверкой числа акций -- места нет, причина названа
+            excl.append({"ticker": t, "reason": shares_stop_excluded_reason(r["shares_check_stop"])})
             continue
         vals = [r.get(k) for k in ("op_income", "market_cap", "debt", "cash", "k1")]
         if not all(num(x) for x in vals):
@@ -761,3 +770,217 @@ def with_marks(text, marks):
 
 def debt_replaced_by_liabilities(marks):
     return any(m["code"] in ("debt_current_only", "debt_all_liabilities") for m in (marks or []))
+
+
+# ----------------------------------------------------------------------------- дополнение 2: проверки числа акций (замок и чистые правила)
+# Закон: mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md, разделы 1 и 3. Пределы и тексты -- дословно из закона; под компанию не подбираются.
+
+ADDENDUM2_FILE = "mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md"
+ADDENDUM2_OFF_LINE = "дополнение 2: не принято"
+ADDENDUM2_ON_LINE = "дополнение 2: принято"
+COVER_LO, COVER_HI = Fraction(1, 3), Fraction(3)                # п. 1.2: вне [1/3; 3] -- не пройдена
+EPS_LO, EPS_HI = Fraction(90, 100), Fraction(110, 100)          # п. 1.3: вне [0,90; 1,10] -- не пройдена
+EPS_MIN_PRINTED = Fraction(5, 100)                              # п. 1.3: |напечатанная| < 0,05 -- год не проверенный
+CAP_REVENUE_MULT = 20                                           # п. 1.4
+
+PASSED, FAILED, NOT_RUN = "passed", "failed", "not_run"         # п. 1.1: три состояния; «не выполнена» не равно «пройдена»
+STATE_RU = {PASSED: "пройдена", FAILED: "не пройдена", NOT_RUN: "не выполнена"}
+
+SH_UNREAD = "не рассчитано: число акций не прочитано"                                                                       # п. 1.1
+SH_COVER_FAILED = "не рассчитано: число акций в расчёте не согласуется с числом акций на обложке отчёта"                    # п. 1.2
+SH_COVER_NOT_RUN = "не рассчитано: число акций нечем проверить (обложка не прочитана)"                                      # п. 1.2
+SH_COVER_NOT_BASED = "не рассчитано: число акций нечем проверить (число акций на обложке не приведено к одной базе)"        # п. 1.2
+SH_EPS_FAILED = "не рассчитано: прибыль на акцию по расчёту не совпадает с напечатанной в отчёте"                           # п. 1.3
+SH_EPS_NOT_RUN_A = ("не рассчитано: прибыль на акцию нечем проверить "
+                    "(нет ни одного года с сопоставимой напечатанной прибылью на акцию)")                                  # п. 1.3, движок А
+SH_EPS_NOT_RUN_B_NOTE = ("проверка «напечатанная прибыль на акцию» не выполнена: нет ни одного года с сопоставимой напечатанной "
+                         "прибылью на акцию; расчёт продолжается")                                                    # п. 1.3, движок Б: «это печатается»
+SH_PROPORTION_WARNING = ("внимание: показатели отчёта несоразмерны капитализации по расчёту; число акций подтверждено обложкой и "
+                         "напечатанной прибылью на акцию — проверьте цену, новости и разовые статьи")                       # п. 1.4
+SH_EARLY_WARNING = ("внимание: история числа акций укорочена — за часть ранних лет число акций не прочитано; "
+                    "темпы посчитаны по оставшимся годам")                                                                 # п. 1.1
+SH_PROPORTION_B_REFUSED = "не рассчитано: показатели отчёта несоразмерны капитализации, а прибыль на акцию нечем проверить"   # п. 1.4, движок Б
+SH_PROPORTION_B_UNDEFINED = ("не рассчитано: соразмерность показателей отчёта и капитализации определить нельзя, "
+                             "а прибыль на акцию нечем проверить")                                                         # п. 1.4, движок Б, признак не определён
+EPS_USD_UNIT = "USD/shares"                                                                                                 # п. 1.3: валюта отчёта -- доллар (п. 0.6)
+SH_LINE_TITLE = "Проверка числа акций"                                                                                      # п. 1.6
+SHARES_REFUSALS = ("SHARES_UNREAD", "SHARES_COVER_FAILED", "SHARES_COVER_NOT_RUN", "SHARES_EPS_FAILED", "SHARES_EPS_NOT_RUN",
+                   "SHARES_PROPORTION_NOT_CHECKED", "SHARES_COVER_NOT_BASED", "SHARES_PROPORTION_UNDEFINED")
+
+
+def addendum2_on(info):
+    """Дополнение 2 включено: вход расчёта говорит «принято» И называет sha256 файла (как addendum_on)."""
+    if not isinstance(info, dict):
+        return False
+    return info.get("accepted") is True and isinstance(info.get("sha256"), str)
+
+
+def addendum2_accepted(info, root=None):
+    """Замок по файлу (как addendum_accepted): файл дополнения 2 лежит в репозитории, и sha256 в выходе совпадает с ним."""
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM2_FILE:
+        return False
+    try:
+        with open(os.path.join(root or ROOT, ADDENDUM2_FILE), "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+    except OSError:                       # файла нет -- замок закрыт
+        return False
+    return isinstance(info.get("sha256"), str) and info["sha256"] == digest
+
+
+SHARES_OLD_FORM_REASON = "не вошла: расчёт старого вида (без проверок числа акций по дополнению 2, файл дополнения лежит в репозитории)"
+
+
+def is_old_form_output(R, root=None):
+    """Выход расчёта старого вида: файл дополнения 2 лежит в дереве, а выход не говорит «принято» с совпадающим sha256 (нет блока проверок, «не принято» или чужой sha256).
+    Такой выход не прошёл проверки числа акций: «не выполнена» не равно «пройдена»; в список мест он не входит."""
+    if not os.path.isfile(os.path.join(root or ROOT, ADDENDUM2_FILE)):
+        return False
+    sc = R.get("shares_check") if isinstance(R, dict) else None
+    info = sc.get("addendum2") if isinstance(sc, dict) else None
+    return not (isinstance(sc, dict) and sc.get("accepted") is True and addendum2_accepted(info, root))
+
+
+def _shares_positive(x):
+    v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
+    return bool(num(v) and v > 0 and v == v and v != float("inf"))
+
+
+def shares_unread(series, ends):
+    """п. 1.1. series -- ряд разводнённого числа акций (факты | отказы), ends -- концы ФГ [T, T−1, …] (None -- отчёта нет).
+    Три последних года (T, T−1, T−2) с отчётом: число акций не число или не положительно -> отказ (на них стоит выбор движка и расчёт).
+    Годы T−3..T−5 отказа не дают: см. shares_early_unread. -> None | отказ."""
+    bad = []
+    for i, e in enumerate(ends or []):
+        if e is None or i > 2:
+            continue
+        if not _shares_positive(series[i] if i < len(series or []) else None):
+            bad.append(e)
+    if bad:
+        return refusal("SHARES_UNREAD", SH_UNREAD + " (годы: %s)" % ", ".join(bad))
+    return None
+
+
+def shares_early_unread(series, ends):
+    """п. 1.1, годы T−3..T−5 с отчётом: число акций не положительно или не число -> «число акций этого года не прочитано» (не отказ).
+    -> [{"index", "fy_end", "value", "kind"}] (value -- исходное значение из данных или None; kind: ноль | отрицательное | не число | не прочитано)."""
+    out = []
+    for i, e in enumerate(ends or []):
+        if e is None or i < 3:
+            continue
+        x = series[i] if i < len(series or []) else None
+        if _shares_positive(x):
+            continue
+        v = x.get("value") if isinstance(x, dict) and not is_ref(x) else None
+        kind = ("ноль" if num(v) and v == 0 else "отрицательное" if num(v) and v < 0 else "не число" if v is not None else "не прочитано")
+        out.append({"index": i, "fy_end": e, "value": v if num(v) and v == v and v not in (float("inf"), float("-inf")) else None, "kind": kind})
+    return out
+
+
+def shares_early_line(items):
+    """Строка блока для п. 1.1 (годы T−3..T−5). Пустой список -> None."""
+    if not items:
+        return None
+    yrs = ", ".join(x["fy_end"][:4] for x in items)
+    kinds = sorted({x["kind"] for x in items})
+    why = "в данных ноль" if kinds == ["ноль"] else "в данных: " + ", ".join(kinds)
+    return "число акций за %s %s не прочитано (%s): величины на акцию за эти годы не определены" % (yrs, "год" if len(items) == 1 else "годы", why)
+
+
+def shares_early_warning(items):
+    """п. 1.1: предупреждение рядом с ответом -- за любой из лет T−3…T−5 число акций не прочитано; с перечнем лет. Нет таких лет -> None."""
+    if not items:
+        return None
+    return "%s (годы: %s)" % (SH_EARLY_WARNING, ", ".join(x["fy_end"][:4] for x in items))
+
+
+def cover_check(s0, cover_adj, unbased=None):
+    """п. 1.2. s0 -- число акций расчёта (п. 0.5), cover_adj -- [число акций каждого класса на обложке, уже на базе S0 по сплитам] | отказ | None.
+    unbased -- причина (строка), если число на обложке прочитано, но к одной базе с S0 не приведено (сплиты после даты обложки неизвестны,
+    либо числа классов даны на разные даты). -> {"state", "ratio", "sum", "why"}; why: None | "NOT_READ" | "NOT_BASED".
+    Обложка не прочитана или не приведена к базе -> «не выполнена» (не «пройдена»; у двух причин свои слова); отношение вне [1/3; 3] -> «не пройдена»."""
+    if unbased:
+        return {"state": NOT_RUN, "ratio": None, "sum": None, "why": "NOT_BASED", "why_text": unbased}
+    if cover_adj is None or is_ref(cover_adj) or any(not num(x) or x < 0 for x in cover_adj) or not num(s0) or s0 <= 0:
+        return {"state": NOT_RUN, "ratio": None, "sum": None, "why": "NOT_READ", "why_text": None}
+    total = sum(_F(x) for x in cover_adj)        # класс с нулём акций на обложке (RDDT, класс C) -- прочитанное значение, а не «не прочитано»
+    if total <= 0:
+        return {"state": NOT_RUN, "ratio": None, "sum": float(total), "why": "NOT_READ", "why_text": "сумма классов на обложке не положительна"}
+    r = _F(s0) / total
+    return {"state": PASSED if COVER_LO <= r <= COVER_HI else FAILED, "ratio": float(r), "sum": float(total), "why": None, "why_text": None}
+
+
+def eps_year_check(computed, printed, unit=None, not_comparable=None):
+    """п. 1.3, один год. -> {"checked", "ok", "ratio", "why"}. Напечатанная по модулю < 0,05, нет входа, либо дана не в валюте отчёта
+    (unit -- единица показателя; None -- единица не передана) -- год не проверенный, причина названа.
+    Знаки разные, либо отношение вне [0,90; 1,10] -- год не пройден (разные знаки дают отрицательное отношение, оно вне пределов само;
+    признак sign_differs в выходе -- из тех же чисел)."""
+    if not_comparable:         # п. 1.3: чистая прибыль, число акций и напечатанная величина года -- не из одного документа (и не на одной базе)
+        return {"checked": False, "ok": None, "ratio": None, "why": not_comparable}
+    if unit is not None and unit != EPS_USD_UNIT:
+        return {"checked": False, "ok": None, "ratio": None, "why": "напечатанная прибыль на акцию дана в другой валюте (%s), валюта отчёта — USD: год не проверяется" % unit}
+    if not num(printed):
+        return {"checked": False, "ok": None, "ratio": None, "why": "напечатанная прибыль на акцию не прочитана"}
+    if abs(_F(printed)) < EPS_MIN_PRINTED:
+        return {"checked": False, "ok": None, "ratio": None, "why": "напечатанная прибыль на акцию по модулю меньше 0,05: год не проверяется"}
+    if not num(computed):
+        return {"checked": False, "ok": None, "ratio": None, "why": "прибыль на акцию по расчёту не определена"}
+    r = _F(computed) / _F(printed)
+    sign_diff = (computed < 0) != (printed < 0) and computed != 0
+    return {"checked": True, "ok": EPS_LO <= r <= EPS_HI, "ratio": float(r), "sign_differs": sign_diff, "why": None}
+
+
+def printed_eps_check(years):
+    """п. 1.3 по годам [{"computed", "printed", "ambiguous"}] (три последних года). -> {"state", "years", "checked"}.
+    Хотя бы один проверенный год не пройден -> «не пройдена»; проверенных лет нет -> «не выполнена»; иначе «пройдена».
+    Несколько расходящихся напечатанных значений за год без правила выбора -- величина не прочитана: год не проверен (не гадаем, какое верное),
+    остальные годы проверяются как обычно. «not_comparable» -- причина (строка), по которой год нельзя сравнивать (документы разные)."""
+    rows = []
+    for y in years:
+        if y.get("ambiguous"):      # несколько расходящихся значений и правила выбора нет -- величина не прочитана (п. 1.1); кандидаты -- в машинном выходе
+            rows.append({"checked": False, "ok": None, "ratio": None, "ambiguous": True,
+                         "why": "напечатанных значений за год несколько, правила выбора между ними нет: величина считается непрочитанной"})
+        else:
+            rows.append(eps_year_check(y.get("computed"), y.get("printed"), y.get("printed_unit"), y.get("not_comparable")))
+    checked = [r for r in rows if r["checked"]]
+    if any(r["ok"] is False for r in checked):
+        st = FAILED
+    elif not checked:
+        st = NOT_RUN
+    else:
+        st = PASSED
+    return {"state": st, "years": rows, "checked": len(checked)}
+
+
+def proportion_flag(net_income, fcf, revenue, market_cap):
+    """п. 1.4: три условия (строгие): прибыль > капитализации; поток > капитализации; выручка > 20 капитализаций.
+    Условие без входа -- None (не «ложь»). Признак: True -- выполнено хотя бы одно; False -- все три определены и не выполнены;
+    None («не определён») -- ни одно не выполнено, но хотя бы одно определить нельзя. -> {"fired", "conditions", "undefined"}."""
+    if not num(market_cap) or market_cap <= 0:
+        return {"fired": None, "conditions": {}, "undefined": ["капитализация"]}
+    cap = _F(market_cap)
+    cond = {"net_income": (_F(net_income) > cap) if num(net_income) else None,
+            "fcf": (_F(fcf) > cap) if num(fcf) else None,
+            "revenue": (_F(revenue) > CAP_REVENUE_MULT * cap) if num(revenue) else None}
+    und = sorted(k for k, v in cond.items() if v is None)
+    fired = True if any(v is True for v in cond.values()) else (None if und else False)       # ни одно не выполнено, но одно не определить -- «не определён»
+    return {"fired": fired, "conditions": cond, "undefined": und}
+
+
+def shares_verdict(engine, cover, eps, prop):
+    """п. 1.5 и п. 1.4 (отказ движка Б). cover/eps -- результаты проверок, prop -- proportion_flag. -> None | отказ.
+    Движок А: обе пройдены. Движок Б: 1.2 пройдена и 1.3 не «не пройдена»; плюс отказ п. 1.4 при несоразмерности и невыполненной 1.3."""
+    if cover["state"] == FAILED:
+        return refusal("SHARES_COVER_FAILED", SH_COVER_FAILED)
+    if cover["state"] == NOT_RUN and cover.get("why") == "NOT_BASED":
+        return refusal("SHARES_COVER_NOT_BASED", SH_COVER_NOT_BASED)
+    if cover["state"] == NOT_RUN:
+        return refusal("SHARES_COVER_NOT_RUN", SH_COVER_NOT_RUN)
+    if eps["state"] == FAILED:
+        return refusal("SHARES_EPS_FAILED", SH_EPS_FAILED)
+    if eps["state"] == NOT_RUN and engine == "A":
+        return refusal("SHARES_EPS_NOT_RUN", SH_EPS_NOT_RUN_A)
+    if eps["state"] == NOT_RUN and engine == "B" and prop.get("fired") is True:
+        return refusal("SHARES_PROPORTION_NOT_CHECKED", SH_PROPORTION_B_REFUSED)
+    if eps["state"] == NOT_RUN and engine == "B" and prop.get("fired") is None:
+        return refusal("SHARES_PROPORTION_UNDEFINED", SH_PROPORTION_B_UNDEFINED)
+    return None
