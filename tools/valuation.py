@@ -212,7 +212,47 @@ def compute(I):
     sc = R["shares_check"]
     if sc.get("stop") and R.get("rank_record"):
         R["rank_record"]["shares_check_stop"] = sc["stop"]["reason"]      # п. 1.5: места в списке нет, причина печатается (valuation_rank, V.rank_list)
+    _mask_unconfirmed_reference(R)
     return _canon(R)
+
+
+NOT_PRINTED_SHARES = "не печатается: число акций расчёта не подтверждено проверкой"
+NOT_PRINTED_EPS = "не печатается: прибыль на акцию по расчёту не совпадает с напечатанной в отчёте"
+
+
+def _shares_gate(R):
+    """Что справочные строки «на акцию» вправе печатать (задача #824). -> {"shares": причина | None, "eps": причина | None}.
+    shares: проверка «обложка» не пройдена или не выполнена (в том числе расчёт остановлен до неё) либо отказ п. 1.1 -- строки с делением на число акций
+    расчёта или умножением на него числа не печатают. eps: проверка «напечатанная прибыль на акцию» не пройдена -- числа не печатают строки на расчётной
+    прибыли на акцию. Дополнение 2 не принято (замок по файлу) -- проверок нет, строки прежние: ничего не отгораживается."""
+    sc = R.get("shares_check") or {}
+    if not sc.get("accepted"):
+        return {"shares": None, "eps": None}
+    ck, ek = sc.get("cover"), sc.get("printed_eps")
+    if not sc.get("applies") or sc.get("unread") or not isinstance(ck, dict) or ck.get("state") != V.PASSED:
+        return {"shares": NOT_PRINTED_SHARES, "eps": None}
+    return {"shares": None, "eps": NOT_PRINTED_EPS if isinstance(ek, dict) and ek.get("state") == V.FAILED else None}
+
+
+def _mask_unconfirmed_reference(R):
+    """Справочные величины, построенные на числе акций расчёта, не прошедшем проверку, -- без числа и с названной причиной (не ноль, не пустая строка).
+    Строки без деления на число акций (К1–К5, долг, деньги, возраст данных) не трогаются."""
+    g = _shares_gate(R)
+    ref = R.get("reference") or {}
+    ref["shares_gate"] = g
+    pe = ref.get("pe_history")
+    why = g["shares"] or g["eps"]
+    if pe and why:
+        for pt in pe["points"]:
+            pt.update(eps=None, pe=None, why=why)
+        pe.update(current=None, current_why=why)
+    if g["shares"]:
+        P = ref.get("panel")
+        if P:
+            P["K6"] = {"last_year": None, "g5": None, "warn": False, "why": g["shares"]}
+            P["warnings"] = [w for w in P["warnings"] if w != V.K6_WARNING]
+        if R.get("rank_record"):
+            R["rank_record"].update(market_cap=None, market_cap_why=g["shares"])
 
 
 def _decide(R, I, c, panel):
@@ -669,8 +709,11 @@ def _panel_lines(P, I):
     L.append("  К4 доля прибыли, пришедшая деньгами (3 года): %s" % _or_undefined(fm(k4.get("value"), "%.2f"), k4.get("value"), k4.get("why")))
     L.append("  К5 долг: " + V.with_notes(re.sub(r"^не определено: (.*)$", r"не определено (\1)", P["K5"]["text"]), P["K5"].get("marks")))
     k6 = P["K6"]
-    L.append("  К6 размывание доли: за последний год %s; за 5 лет %s" % (
-        pct(k6.get("last_year")), (pct(k6["g5"]) + " в год") if k6.get("g5") is not None else "не определено"))
+    if k6.get("why"):
+        L.append("  К6 размывание доли: " + k6["why"])
+    else:
+        L.append("  К6 размывание доли: за последний год %s; за 5 лет %s" % (
+            pct(k6.get("last_year")), (pct(k6["g5"]) + " в год") if k6.get("g5") is not None else "не определено"))
     for w in P.get("warnings") or []:
         L.append("  Предупреждение: " + w)
     return L
@@ -680,7 +723,8 @@ def _pe_lines(pe):
     if not pe:
         return []
     pts = [p for p in pe["points"] if p.get("pe") is not None]
-    L = ["История «цена / прибыль» (справка): " + (", ".join("%s — %s" % (p["fy_end"][:4], fm(p["pe"], "%.1f")) for p in pts) if pts else "не определено"),
+    hidden = next((p["why"] for p in pe["points"] if (p.get("why") or "").startswith("не печатается: ")), None)
+    L = ["История «цена / прибыль» (справка): " + (", ".join("%s — %s" % (p["fy_end"][:4], fm(p["pe"], "%.1f")) for p in pts) if pts else hidden or "не определено"),
          "  сейчас: " + (fm(pe["current"], "%.1f") if pe.get("current") is not None else pe["current_why"]), "  " + pe["line"]]
     return L
 
