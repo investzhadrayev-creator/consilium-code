@@ -58,10 +58,10 @@ jobs:
               python3 -u tools/valuation_history.py --make-pin || rc=$?
               ;;
             selftest)
-              python3 -u tools/valuation_history.py selftest --tickers "$TICKERS" --out "$OUT" || rc=$?
+              python3 -u tools/valuation_history.py selftest --tickers "$TICKERS" --out "$OUT" --print-report || rc=$?
               ;;
             run)
-              python3 -u tools/valuation_history.py run --out "$OUT" || rc=$?
+              python3 -u tools/valuation_history.py run --out "$OUT" --print-report || rc=$?
               ;;
             *)
               echo "неизвестный режим: $MODE"; exit 1
@@ -69,10 +69,6 @@ jobs:
           esac
           echo "valuation_history.py: код возврата $rc (0 — готово; 4 — готово, есть отклонения; 2 — именованный отказ)"
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
-          if [ -f "$OUT/REPORT.md" ]; then
-            echo "----- начало отчёта (первые 60 строк) -----"
-            head -60 "$OUT/REPORT.md"
-          fi
           if [ "$rc" != "0" ] && [ "$rc" != "4" ]; then exit 1; fi
 
       - name: Ключи не должны попасть в файлы запуска
