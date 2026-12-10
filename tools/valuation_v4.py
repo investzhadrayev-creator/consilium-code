@@ -410,6 +410,9 @@ def _k5_core(debt, cash, fcf3):
             "warn_text": "свободный денежный поток не положителен — долг им не покрывается"}
 
 
+K6_WARNING = "рост числа акций за 5 лет положителен"
+
+
 def k6_dilution(shares):
     """К6: S(T)/S(T−1) − 1 и рост за 5 лет по п. 0.10 (число акций на единой базе после сплитов, новейший первым)."""
     last = (shares[0] / shares[1] - 1) if len(shares) > 1 and num(shares[0]) and num(shares[1]) and shares[1] > 0 else None
@@ -426,7 +429,7 @@ def quality_panel(op, rev, cogs, assets, cur_liab, ni3, fcf3, debt, cash, shares
     if P["K3"].get("warn_loss"):
         w.append("был операционный убыток хотя бы в одном из лет")
     if P["K6"]["warn"]:
-        w.append("рост числа акций за 5 лет положителен")
+        w.append(K6_WARNING)
     if P["K5"]["warn"]:
         w.append(P["K5"]["warn_text"])
     P["warnings"] = w
