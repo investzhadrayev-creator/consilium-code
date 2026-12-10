@@ -20,7 +20,9 @@ import valuation_v4 as V  # noqa: E402
 
 
 VALUATION_NAME = re.compile(r"^(?P<t>[A-Za-z0-9.\-]+)_\d[0-9\-_:TZ]*?_(?:facts_)?valuation\.json$")   # дата или дата_время -- как есть
+STAMP = re.compile(r"^(?P<s>\d{4}-\d{2}-\d{2}(?:_\d{4})?)_(?:facts_)?valuation\.json$")   # отметка в имени после тикера: дата или дата_ЧЧММ -- порядок файлов считается только по ней
 LATER_REASON = "не вошла: расчёт новее дня списка"
+STAMP_REASON = "не вошла: в имени файла нет отметки даты (ГГГГ-ММ-ДД или ГГГГ-ММ-ДД_ЧЧММ), порядок файлов неизвестен: "
 MD_TOP = "Справка, не совет. Правила не проверены на истории"
 
 
@@ -43,11 +45,15 @@ def scan_dir(path, as_of, root=None):
     best, bad = {}, {}
 
     def note(t, f, reason, later=False):
-        stamp = (0 if later else 1, os.path.basename(f))        # файл «новее дня списка» -- самая слабая причина; среди прочих побеждает новейшая отметка
+        sm = STAMP.match(os.path.basename(f)[len(t) + 1:])      # имя после «<тикер>_»; регистр тикера в имени не важен
+        stamp = (0 if later else 1, sm.group("s") if sm else "")        # файл «новее дня списка» -- самая слабая причина; среди прочих побеждает новейшая отметка
         if t not in bad or stamp > bad[t][0]:
             bad[t] = (stamp, reason)
 
     for t, f in valuation_files(path):
+        if not STAMP.match(os.path.basename(f)[len(t) + 1:]):    # порядок «новейший файл» без отметки не определить: названный отказ, не молчаливый порядок; файл в места не входит
+            bad[t] = ((2, ""), STAMP_REASON + os.path.basename(f))
+            continue
         try:
             with open(f, encoding="utf-8") as fh:
                 R = json.load(fh)

@@ -1271,6 +1271,12 @@ class TestOldFormOutputWithTheFileInTheTree(unittest.TestCase):
             self.assertNotRegex(src, r"build_inputs\([^\n]*addendum=(?![^\n]*addendum2=)", name)
 
 
+def R_subs_no10k():
+    subs = T.make_subs()
+    subs["filings"]["recent"] = {k: [v for v, fm_ in zip(vs, subs["filings"]["recent"]["form"]) if fm_ != "10-K"] for k, vs in subs["filings"]["recent"].items()}
+    return subs
+
+
 class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
     """Свойство: выход нового вида, остановленный ДО проверок числа акций (нет 10-K, финансовая отрасль, отрасль не определена), несёт замок «принято»,
     не считается старым видом, а страница мест называет его настоящую причину -- по НОВЕЙШЕМУ файлу компании, а не по самому раннему."""
@@ -1302,10 +1308,19 @@ class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
         R = self.stopped("NO_10K")
         px = G.price_fact({"2026-12-09": (16.0, 1.0)}, "2026-12-09", "TST")
         R2, ref = VAL.recalc_on_price(R, px, "2026-12-09", T.make_subs(), [])
-        if R2 is not None:
-            self.assertFalse(V.is_old_form_output(R2, ROOT_ON))
-        else:
-            self.assertIsNotNone(ref)                                           # пересчёта нет вовсе -- старого вида тоже нет
+        self.assertIsNone(R2)                                                   # остановленный до проверок (движок не определён) пересчёту не подлежит: нового выхода, а значит и «старого вида», нет
+        self.assertEqual(ref["refused"], "NEED_NEW_CALC")
+        self.assertFalse(V.is_old_form_output(R, ROOT_ON))                       # и исходный выход старым не стал
+
+    def test_the_history_classification_takes_the_reason_of_the_output_it_is_given_not_of_a_file(self):
+        # tools/valuation_history.py::classify получает ОДИН выход точки истории (в памяти) и файлов не выбирает: «новейший файл» там не нужен.
+        # Свойство: остановка до проверок называет настоящую причину (нет 10-K), без причины проверок числа акций, движок не определён.
+        R = self.stopped("NO_10K")
+        I = G.build_inputs("TST", T.AS_OF, facts_a(), R_subs_no10k(), T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+        c = H.classify(I, R, True, [])
+        self.assertEqual(c["group"], H.G_NODATA)
+        self.assertTrue(any("нет годового отчёта 10-K" in x["reason"] for x in c["reasons"]), c["reasons"])
+        self.assertIsNone(c["engine"])
 
     def test_the_places_page_names_the_real_stop_reason_of_the_newest_file(self):
         old = copy.deepcopy(calc(facts_a(), a2=OFF))                             # настоящий старый вид, раньше
@@ -1320,6 +1335,55 @@ class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
             reason = missing[0]["reason"]
             self.assertNotEqual(reason, V.SHARES_OLD_FORM_REASON, name)
             self.assertIn(new["refusal"]["reason"][len("не рассчитано: "):], reason, name)
+
+    def test_the_order_of_files_is_the_stamp_in_the_name_and_a_name_without_a_stamp_is_a_named_refusal(self):
+        old = self.stopped("NO_10K")
+        old["rank_record"] = None
+        new = self.stopped("FINANCIAL")
+        new["rank_record"] = None
+        want = new["refusal"]["reason"][len("не рассчитано: "):]
+        with tempfile.TemporaryDirectory() as d:                                  # регистр тикера в имени порядок не меняет (раньше сравнивалось имя целиком: «s» > «S»)
+            self.write(d, "STP", "2026-12-10_1343", new)
+            self.write(d, "stp", "2026-12-08_0005", old)
+            reason = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1][0]["reason"]
+        self.assertIn(want, reason)
+        with tempfile.TemporaryDirectory() as d:                                  # дата без времени тоже отметка и старше «дата_время» того же дня
+            self.write(d, "STP", "2026-12-10", old)
+            self.write(d, "STP", "2026-12-10_0001", new)
+            reason = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1][0]["reason"]
+        self.assertIn(want, reason)
+        with tempfile.TemporaryDirectory() as d:                                  # имя без отметки: порядок неизвестен -- названный отказ, а не молчаливый порядок
+            self.write(d, "STP", "2026-12-10_1343", new)
+            self.write(d, "STP", "2026-12-10T13:43Z", old)       # имя подходит под поиск файлов, но не под отметку
+            recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
+        self.assertEqual(recs, [])
+        self.assertEqual(len(missing), 1)
+        self.assertTrue(missing[0]["reason"].startswith(RANK.STAMP_REASON), missing)
+
+    def test_a_file_newer_than_the_list_day_is_the_weakest_reason_and_the_only_one_when_alone(self):
+        stopped = self.stopped("NO_10K")
+        stopped["rank_record"] = None
+        later = copy.deepcopy(calc(facts_a()))
+        later["rank_record"]["calc_date"] = "2099-01-01"
+        with tempfile.TemporaryDirectory() as d:                                  # старый файл с настоящей причиной, новейший -- «новее дня списка»: причина настоящая
+            self.write(d, "STP", "2026-12-08_0005", stopped)
+            self.write(d, "STP", "2026-12-10_1343", later)
+            recs, missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)
+        self.assertEqual(recs, [])
+        self.assertIn(stopped["refusal"]["reason"][len("не рассчитано: "):], missing[0]["reason"])
+        self.assertNotEqual(missing[0]["reason"], RANK.LATER_REASON)
+        with tempfile.TemporaryDirectory() as d:                                  # один такой файл -- причина названа
+            self.write(d, "STP", "2026-12-10_1343", later)
+            self.assertEqual(RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1], [{"ticker": "STP", "reason": RANK.LATER_REASON}])
+
+    def test_a_shares_refusal_without_a_record_keeps_the_plain_reason_and_gets_no_calculation_refusal_appended(self):
+        R = self.stopped("NO_10K")
+        R["rank_record"] = None
+        R["refusal"] = dict(R["refusal"], refused="SHARES_UNREAD", reason="не рассчитано: число акций не прочитано")
+        with tempfile.TemporaryDirectory() as d:
+            self.write(d, "STP", "2026-12-10_1343", R)
+            missing = RANK.scan_dir(d, T.AS_OF, root=ROOT_ON)[1]
+        self.assertEqual(missing, [{"ticker": "STP", "reason": "не вошла: в файле расчёта нет записи для списка (расчёт не выполнен)"}])
 
     def test_a_genuine_old_form_output_stays_old_form_when_it_is_the_newest(self):
         new = self.stopped("NO_10K")
