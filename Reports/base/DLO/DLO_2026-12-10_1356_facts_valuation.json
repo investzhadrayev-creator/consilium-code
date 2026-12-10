@@ -1,0 +1,160 @@
+{
+ "answer": "NOT_COMPUTED",
+ "answer_text": "не рассчитано: нет годового отчёта по форме 10-K; отдельные правила не приняты (раздел 6)",
+ "as_of": "2026-12-10",
+ "daily_check_thresholds": {
+  "reason": "редакция опытная, п. 7.1",
+  "value": null
+ },
+ "edition": 4,
+ "engine": null,
+ "fy_end": null,
+ "inputs": {
+  "addendum1": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4_ADDENDUM_1.md",
+   "sha256": "425fcd567226c7e39e2cd70e2231cba563a2c7b0492315104f272169422540a1"
+  },
+  "addendum2": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md",
+   "sha256": "d7ecc5556949ca56a2eaf3ed06a036ec02da06bf3e616f0581a4ead73c3b7ae8"
+  },
+  "as_of": "2026-12-10",
+  "cash": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "data_accn": null,
+  "data_filed": null,
+  "debt": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "ends": [],
+  "filings": {
+   "as_of": "2026-12-10",
+   "has_10k": false,
+   "latest_10k": null,
+   "newer_annual": null,
+   "quarterlies": null,
+   "source": "SEC EDGAR, список документов (submissions)"
+  },
+  "has_data": false,
+  "in_portfolio": false,
+  "law": {
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md",
+   "sha256": "be42ef621ac532d13ea0fa611cbf9df2cd34066dbe1bfa8790f1d51adb375a14"
+  },
+  "price": {
+   "date": "2026-12-09",
+   "input": "price",
+   "period": "закрытие 2026-12-09",
+   "source": "Tiingo",
+   "ticker": "DLO",
+   "unit": "USD",
+   "value": 12.5
+  },
+  "price_currency": "USD",
+  "price_history": [],
+  "report_currency": {
+   "reason": "не рассчитано: отчётность SEC не получена или в ней нет годовых 10-K",
+   "refused": "NO_FACTS"
+  },
+  "series": {
+   "assets": [],
+   "capex": [],
+   "cost_of_revenue": [],
+   "current_liabilities": [],
+   "dividend_declared_ps": [],
+   "dividends_paid": [],
+   "liabilities": [],
+   "net_income": [],
+   "ocf": [],
+   "operating_income": [],
+   "revenue": [],
+   "shares_basic": [],
+   "shares_diluted": []
+  },
+  "sic": {
+   "input": "sic",
+   "name": "Services-Business Services, NEC",
+   "period": "на день расчёта",
+   "source": "SEC EDGAR, сведения о компании",
+   "value": 7389
+  },
+  "splits": [],
+  "table": {
+   "sha256": "eb9d1e81c4d562045f8b325087a35887157938a718b278388045d435ae9a72d7",
+   "version": "2026-12-09/1"
+  },
+  "ticker": "DLO"
+ },
+ "law": {
+  "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4.md",
+  "sha256": "be42ef621ac532d13ea0fa611cbf9df2cd34066dbe1bfa8790f1d51adb375a14"
+ },
+ "lines": [],
+ "portfolio": null,
+ "rank_record": null,
+ "reading": {
+  "accepted": true,
+  "addendum1": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-08_VALUATION_RULES_v4_ADDENDUM_1.md",
+   "sha256": "425fcd567226c7e39e2cd70e2231cba563a2c7b0492315104f272169422540a1"
+  },
+  "line": "дополнение 1 к правилам оценки принято: Деньги и Долг читаются по дополнению",
+  "marks": []
+ },
+ "recalc": null,
+ "reference": {
+  "age": {
+   "days": null,
+   "fy_end": null,
+   "line": "возраст данных определить не удалось",
+   "quarterlies": null,
+   "quarterlies_line": null,
+   "stale": null
+  },
+  "cash": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "computed_on": "2026-12-10",
+  "debt": {
+   "reason": "нет годов",
+   "refused": "NO_FACTS"
+  },
+  "debt_minus_cash": null,
+  "panel": null,
+  "pe_history": null
+ },
+ "refusal": {
+  "reason": "не рассчитано: нет годового отчёта по форме 10-K; отдельные правила не приняты (раздел 6)",
+  "refused": "NO_10K"
+ },
+ "shares_check": {
+  "accepted": true,
+  "addendum2": {
+   "accepted": true,
+   "file": "mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md",
+   "sha256": "d7ecc5556949ca56a2eaf3ed06a036ec02da06bf3e616f0581a4ead73c3b7ae8"
+  },
+  "applies": false,
+  "cover": null,
+  "early_unread": [],
+  "line": "дополнение 2: принято",
+  "printed_eps": null,
+  "proportion": null,
+  "stop": null,
+  "unread": false
+ },
+ "status": "NOT_COMPUTED",
+ "steps": {},
+ "table": {
+  "sha256": "eb9d1e81c4d562045f8b325087a35887157938a718b278388045d435ae9a72d7",
+  "version": "2026-12-09/1"
+ },
+ "ticker": "DLO"
+}
