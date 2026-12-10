@@ -640,13 +640,24 @@ def _mark_exchange_not_requested(I, exchange):
         I["price_currency"] = G.refusal("PRICE_CURRENCY_UNKNOWN", EXCHANGE_NOT_REQUESTED)
 
 
+def check_no_lookahead(sc, D):
+    """п. 3.3 порядка: обложка и напечатанная прибыль на акцию -- только из 10-K, поданного СТРОГО раньше D. Фильтр входных данных это обеспечивает;
+    здесь -- проверка результата: документ обложки, поданный в день D или позже, в блоке проверок быть не может (иначе -- ошибка кода этой клетки, не подстановка)."""
+    if not isinstance(sc, dict):
+        return
+    filed = (sc.get("cover") or {}).get("doc_filed")
+    if filed and not filed < D:
+        raise NamedRefusal("LOOKAHEAD_DOC", "документ обложки подан %s, не раньше дня расчёта %s: п. 3.3 порядка нарушен" % (filed, D))
+
+
 def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     """Одна бумага на одну дату D -> (row, inputs, attempt). Рабочий расчёт вызывается как есть; ошибка кода -- в attempt и в строке."""
     su = split_unknown_days(book, D)
     rows = book_rows(book, D) if book and not su else {}      # сплиты неизвестны -- цены в расчёт не идут
     price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
-    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": None, "notes": [], "sic_basis": None}   # undated None = не удалось сосчитать
+    row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": None, "notes": [], "sic_basis": None,
+           "shares_check": None, "shares_stop_before": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
     I = None
     try:
         und = count_undated(facts, subs)
@@ -660,6 +671,9 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
             I["price"] = (G.refusal("SPLIT_UNKNOWN", SPLIT_UNKNOWN % su) if su else G.refusal("NO_PRICE_ON_D", "в Tiingo нет цены закрытия на день D"))
         enrich_provenance(I, f)
         R = VAL.compute(I)
+        row["shares_check"] = copy.deepcopy(R.get("shares_check"))            # блок целиком, как отдаёт рабочий расчёт (п. А.3 заявки #877)
+        row["shares_stop_before"] = (R.get("refusal") or {}).get("reason")    # чем остановлен расчёт; смысл -- только если блок не дошёл до проверок (applies False)
+        check_no_lookahead(row["shares_check"], D)
         cl = classify(I, R, price_ok, source_errors, su, other_annual_forms(s))
         row["sic_basis"], row["has_10k_unknown"] = cl["sic_basis"], cl["has_10k_unknown"]
         if cl["sic_basis"]:
@@ -675,7 +689,8 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     except Exception as e:                      # ошибка КОДА: фиксируется, в тишине не теряется (п. 3.6)
         attempt.update(ok=False, error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-1500:])
         row.update(calc_error=True, group=G_NC, reasons=[{"group": G_NC, "reason": "%s: %s" % (CALC_ERROR_REASON, attempt["error"])}], engine=None, price=None, value=None,
-                   buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None, latest_report=None)
+                   buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None, latest_report=None,
+                   shares_check=None, shares_stop_before=None)
     return row, I, attempt
 
 
@@ -1193,7 +1208,8 @@ def assemble(data, books, bench_errors=(), tickers=TICKERS):
             deviations.append("%s: записей без даты подачи не использовано: показателей SEC %d, документов в списке подач %d" % (
                 r["ticker"], r["undated"]["facts"], r["undated"]["subs"]))
     calc_errors = sum(1 for a in attempts if not a["ok"])
-    return {"basis": {"sic": SIC_BASIS, "exchange": EXCHANGE_BASIS}, "calc_errors": calc_errors, "provisional": calc_errors > 0,
+    return {"basis": {"sic": SIC_BASIS, "exchange": EXCHANGE_BASIS}, "locks": {"addendum1": addendum_state(), "addendum2": addendum2_state()},
+            "calc_errors": calc_errors, "provisional": calc_errors > 0,
             "dates": dates, "overall": overall_conclusion(states), "states": states, "panel": panel, "outcomes": outcomes,
             "lists": build_lists(panel, outcomes), "attempts": attempts, "deviations": deviations, "_inputs": inputs}
 
@@ -1234,6 +1250,64 @@ def rulers_winner_text(rulers):
     if rulers["more_buy_wait"] == "equal" and not rulers["main"]["papers"] and not rulers["strict"]["papers"]:
         return "ни одна (в обеих линейках таких бумаг нет)"
     return {"main": "основная", "strict": "строгая", "equal": "поровну"}[rulers["more_buy_wait"]]
+
+
+NO_BLOCK = "блок проверок не получен"
+
+
+def _cell_sc(sc, row):
+    """Клетка -> словарь слов раздела «Проверки числа акций» из блока shares_check рабочего расчёта (своих проверок здесь нет, только чтение блока)."""
+    if row.get("calc_error") or not isinstance(sc, dict):
+        why = (row.get("reasons") or [{}])[0].get("reason") if row.get("calc_error") else NO_BLOCK
+        return {"c12": "не выполнялась: " + (why or NO_BLOCK), "c13": "не выполнялась", "c14": "не определён", "early": "—", "stop": why or NO_BLOCK}
+    if not sc.get("accepted"):
+        return {"c12": "не выполнялась: дополнение 2 не принято", "c13": "не выполнялась: дополнение 2 не принято", "c14": "не определён", "early": "—", "stop": "—"}
+    if not sc.get("applies"):
+        why = row.get("shares_stop_before") or "причина остановки в выходе не записана"
+        return {"c12": "не выполнялась", "c13": "не выполнялась", "c14": "не определён", "early": "—", "stop": "остановлена до проверок: %s" % why}
+    if sc.get("unread"):
+        why = (sc.get("stop") or {}).get("reason") or "причина не записана"
+        return {"c12": "не выполнена", "c13": "не выполнена", "c14": "не определён", "early": "—", "stop": "остановлена проверкой 1.1 (число акций не прочитано): %s" % why}
+    ck, ek, pf = sc.get("cover") or {}, sc.get("printed_eps") or {}, sc.get("proportion") or {}
+    src = "источник: %s" % ({"instance": "экземпляр отчёта", "companyfacts_fallback": "сводные данные SEC"}.get(ck.get("source_kind"), "не назван"))
+    doc = "документ %s, подан %s" % (ck.get("doc_accn") or "не назван", ck.get("doc_filed") or "дата не прочитана")
+    st = V.STATE_RU
+    if ck.get("ratio") is not None:
+        c12 = "%s: отношение %s; %s; %s" % (st.get(ck.get("state"), ck.get("state")), ru(ck["ratio"], 4), doc, src)
+    else:
+        c12 = "%s: %s; %s; %s" % (st.get(ck.get("state"), ck.get("state")), (ck.get("refusal") or {}).get("reason") or ck.get("why_text") or "обложка не прочитана", doc, src)
+    yrs = []
+    for y in ek.get("years") or []:
+        e = (y.get("end") or "?")[:4]
+        yrs.append("%s — %s" % (e, ("пройден" if y.get("ok") else "не пройден") + ", отношение %s" % ru(y.get("ratio"), 4) if y.get("checked") else
+                                "не проверен: %s" % (y.get("why") or "причина не записана")))
+    c13 = "%s (%s)" % (st.get(ek.get("state"), ek.get("state")), "; ".join(yrs) or "лет нет")
+    fired = pf.get("fired")
+    c14 = "сработал" if fired is True else "не сработал" if fired is False else "не определён%s" % (" (нет: %s)" % ", ".join(pf["undefined"]) if pf.get("undefined") else "")
+    ew = sorted({(x.get("fy_end") or "?")[:4] for x in sc.get("early_unread") or []})
+    stop = (sc.get("stop") or {}).get("reason")
+    return {"c12": c12, "c13": c13, "c14": c14, "early": ("годы: " + ", ".join(ew)) if ew else "—", "stop": ("остановлен после проверок: %s" % stop) if stop else "—"}
+
+
+def _lock_text(name, lk):
+    if not isinstance(lk, dict) or not isinstance(lk.get("accepted"), bool):
+        return "%s: не записано" % name
+    return "%s: %s" % (name, "принято (sha256 %s)" % lk.get("sha256") if lk["accepted"] else "не принято")
+
+
+def shares_section(res):
+    """Раздел отчёта «Проверки числа акций (дополнение 2) по клеткам» (заявка #877, А.1): по клетке компания × дата -- 1.2, 1.3, признак 1.4,
+    предупреждение об укороченной истории, остановка до проверок. Читает блок shares_check из строки; формат таблиц п. 5.1 и раздела 6 не меняет."""
+    lk = res.get("locks") or {}
+    L = ["## Проверки числа акций (дополнение 2) по клеткам", "",
+         "Замок: %s; %s." % (_lock_text("дополнение 1", lk.get("addendum1")), _lock_text("дополнение 2", lk.get("addendum2"))),
+         "Обложка и напечатанная прибыль на акцию -- только из 10-K, поданного строго раньше D (п. 3.3 порядка); нет подходящего документа -- «не выполнена».", "",
+         "| Компания | Дата | Проверка 1.2 (обложка) | Проверка 1.3 (напечатанная прибыль на акцию) | Признак 1.4 | Укороченная история | Остановка |", "|---|---|---|---|---|---|---|"]
+    for D in (D1, D2):
+        for r in res["dates"][D]["rows"]:
+            c = _cell_sc(r.get("shares_check"), r)
+            L.append("| %s | %s | %s |" % (r["ticker"], D, " | ".join(c[k].replace("|", "/").replace("\n", " ") for k in ("c12", "c13", "c14", "early", "stop"))))
+    return L + [""]
 
 
 def render_report(res, meta, probe=False):
@@ -1287,6 +1361,7 @@ def render_report(res, meta, probe=False):
                   rulers_winner_text(S["rulers"]),
                   S["rulers"]["main"]["papers"], S["rulers"]["main"]["lagged"], S["rulers"]["main"]["defined"],
                   S["rulers"]["strict"]["papers"], S["rulers"]["strict"]["lagged"], S["rulers"]["strict"]["defined"]), ""]
+    L += shares_section(res)
     L += ["## Поправки источника цен (п. 4.4)", "",
           "- Поля ответа Tiingo, которые читает инструмент: `adjClose` (доходность считается по нему), `close` (цена на дату D), `splitFactor` (проверка: неизвестный коэффициент "
           "сплита — отдельная причина, не единица). Поле `divCash` не читается.",
