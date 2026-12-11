@@ -54,9 +54,24 @@ def facts(cover=None, eps=True, eps_x=None, filed_fn=None, shares=None):
 GOOD = {y: 10 * M for y in range(2012, 2026)}
 
 
-def cell(f, D=H.D1, a2=ON, bk=None):
+def block(cover_filed="2021-02-20", years=()):
+    """Блок shares_check в минимальном виде (только поля, которые читает охрана и раздел)."""
+    return {"accepted": True, "applies": True, "unread": False, "cover": {"doc_accn": "COV", "doc_filed": cover_filed, "state": V.PASSED, "ratio": 1.0},
+            "printed_eps": {"state": V.PASSED, "years": [dict(y) for y in years]}, "proportion": {"fired": False}, "early_unread": [], "stop": None}
+
+
+def subs_for(filed_fn=None):
+    """Список подач SEC, согласованный с данными: дата подачи 10-K года y -- та же, что в facts(filed_fn=...)."""
+    sb = TH.hsubs()
+    if filed_fn:
+        rec = sb["filings"]["recent"]
+        rec["filingDate"] = [filed_fn(y) for y in range(2012, 2026)]
+    return sb
+
+
+def cell(f, D=H.D1, a2=ON, bk=None, subs=None):
     with mock.patch.object(G, "addendum2_info", return_value=a2):
-        return TH.cell(D, facts=f, bk=bk)
+        return TH.cell(D, facts=f, bk=bk, subs=subs)
 
 
 def assembled(f, a2=ON, a1=None, bk=None):
@@ -99,15 +114,16 @@ class TestSection(unittest.TestCase):
 
     def test_check_1_2_passed_with_ratio_document_filing_date_and_source(self):
         cols, res, _ = self.one(facts(cover=GOOD))
+        self.assertIsNone(res["dates"][H.D1]["rows"][0]["shares_not_run"])      # даты подачи всех документов прочитаны: проверка выполнена
         c12 = cols[2]
-        self.assertTrue(c12.startswith("пройдена: отношение 1,0000"), c12)
+        self.assertTrue(c12.startswith("пройдена: отношение (%s) 1,0000" % H.RATIO_12), c12)
         self.assertIn("документ %s, подан 2021-02-20" % TH.accn(2020), c12)
         self.assertIn("источник: сводные данные SEC", c12)         # экземпляр отчёта история не читает: число с обложки -- из сводных данных SEC
 
     def test_check_1_2_failed_and_the_cell_goes_to_not_computed_with_the_reason_in_the_reasons_column(self):
         bad = {**GOOD, **{2020: 900 * M}}
         cols, res, text = self.one(facts(cover=bad))
-        self.assertTrue(cols[2].startswith("не пройдена: отношение 0,0111"), cols[2])
+        self.assertTrue(cols[2].startswith("не пройдена: отношение (%s) 0,0111" % H.RATIO_12), cols[2])
         self.assertIn("остановлен после проверок: %s" % A2.COVER_FAILED, cols[6])
         r = res["dates"][H.D1]["rows"][0]
         self.assertEqual(r["group"], H.G_NC)
@@ -129,10 +145,10 @@ class TestSection(unittest.TestCase):
     def test_check_1_3_passed_failed_and_not_run_with_the_reason_by_year(self):
         cols, _, _ = self.one(facts(cover=GOOD))
         self.assertTrue(cols[3].startswith("пройдена ("), cols[3])
-        self.assertIn("2020 — пройден, отношение 1,0000", cols[3])
+        self.assertIn("2020 — пройден, отношение (%s) 1,0000" % H.RATIO_13, cols[3])
         cols, res, _ = self.one(facts(cover=GOOD, eps_x={2020: 2}))
         self.assertTrue(cols[3].startswith("не пройдена ("), cols[3])
-        self.assertIn("2020 — не пройден, отношение 0,5000", cols[3])
+        self.assertIn("2020 — не пройден, отношение (%s) 0,5000" % H.RATIO_13, cols[3])
         self.assertIn(A2.EPS_FAILED, cols[6])
         cols, res, _ = self.one(facts(cover=GOOD, eps=False))
         self.assertTrue(cols[3].startswith("не выполнена ("), cols[3])
@@ -199,7 +215,9 @@ class TestSection(unittest.TestCase):
 class TestLockHeader(unittest.TestCase):
     def head(self, a2, a1=None):
         text = report(assembled(facts(cover=GOOD), a2=a2, a1=a1))
-        return text.split(SECTION)[1].split("\n")[2]
+        lines = [ln for ln in text.split(SECTION)[1].split("\n## ")[0].splitlines() if ln.startswith("Замок:")]      # по содержанию (строка «Замок:»), не по номеру строки
+        self.assertEqual(len(lines), 1, lines)
+        return lines[0]
 
     def test_both_states_of_the_addendum_2_lock_with_the_sha256(self):
         on = self.head(ON)
@@ -209,12 +227,12 @@ class TestLockHeader(unittest.TestCase):
         self.assertNotIn("sha256 None", off)
 
     def test_the_addendum_1_lock_is_printed_next_to_it_in_both_states(self):
-        on1 = self.head(ON, a1=G.addendum_info(root=A2.ROOT_ON)) if False else None      # дополнение 1: файл в фикстурах -- своё дерево с файлом ниже
         root = A2.root_with_file()
-        os.makedirs(os.path.join(root, "mailbox"), exist_ok=True)
+        with open(os.path.join(root, V.ADDENDUM1_FILE), "w", encoding="utf-8") as fh:
+            fh.write("тестовый файл дополнения 1 (в репозиторий не входит)\n")
         info1 = G.addendum_info(root=root)
-        if V.addendum_on(info1):
-            self.assertIn("дополнение 1: принято (sha256 %s)" % info1["sha256"], self.head(ON, a1=info1))
+        self.assertTrue(V.addendum_on(info1), info1)                       # утверждение безусловное: фикстура обязана дать состояние «принято»
+        self.assertIn("дополнение 1: принято (sha256 %s)" % info1["sha256"], self.head(ON, a1=info1))
         self.assertIn("дополнение 1: не принято", self.head(ON, a1=A2.T.NO_AD))
 
     def test_without_the_off_state_the_lock_is_not_defaulted_to_not_accepted(self):
@@ -277,18 +295,23 @@ class TestNoLookAhead(unittest.TestCase):
     def test_a_cover_of_a_10k_filed_on_day_D_is_not_used_the_previous_report_is(self):
         # 10-K за ФГ 2021 подан ровно в день D1; его обложка (900 млн) провалила бы проверку, если бы была прочитана
         f = facts(cover={**GOOD, **{2021: 900 * M}}, filed_fn=self.ff(H.D1))
-        r, I, att = cell(f)
+        r, I, att = cell(f, subs=subs_for(self.ff(H.D1)))
         self.assertTrue(att["ok"], att)
         sc = r["shares_check"]
         self.assertEqual(sc["cover"]["doc_accn"], TH.accn(2020))
         self.assertLess(sc["cover"]["doc_filed"], H.D1)
         self.assertEqual(sc["cover"]["state"], V.PASSED)
-        for y in sc["printed_eps"]["years"]:
-            self.assertLess(y["end"], "2021-12-31")                       # прибыль на акцию -- только из документов, поданных раньше D
+        known = H.filed_dates(f, TH.hsubs())                             # дата ПОДАЧИ (не конец периода) каждого документа блока строго раньше D
+        docs = [sc["cover"]["doc_accn"]] + [y[k] for y in sc["printed_eps"]["years"] for k in ("accn", "ni_accn", "shares_accn") if y.get(k)]
+        self.assertTrue(len(docs) >= 4, docs)
+        for accn in docs:
+            self.assertTrue(known.get(accn), accn)
+            self.assertTrue(all(d < H.D1 for d in known[accn]), (accn, known[accn]))
 
     def test_a_cover_of_a_10k_filed_the_day_before_D_is_used(self):
         f = facts(cover={**GOOD, **{2021: 900 * M}}, filed_fn=self.ff("2021-12-30"))
-        r, I, att = cell(f)
+        r, I, att = cell(f, subs=subs_for(self.ff("2021-12-30")))
+        self.assertTrue(att["ok"], att)
         sc = r["shares_check"]
         self.assertEqual(sc["cover"]["doc_accn"], TH.accn(2021))
         self.assertEqual(sc["cover"]["state"], V.FAILED)
@@ -296,7 +319,7 @@ class TestNoLookAhead(unittest.TestCase):
     def test_no_suitable_report_is_not_run_and_never_a_later_one(self):
         # единственная обложка -- в документе, поданном в день D: документа для проверок нет; подстановки более позднего нет
         f = facts(cover={2021: 10 * M}, filed_fn=self.ff(H.D1))
-        r, I, att = cell(f)
+        r, I, att = cell(f, subs=subs_for(self.ff(H.D1)))
         sc = r["shares_check"]
         self.assertEqual(sc["cover"]["state"], V.NOT_RUN)
         self.assertNotEqual(sc["cover"]["doc_accn"], TH.accn(2021))
@@ -306,11 +329,78 @@ class TestNoLookAhead(unittest.TestCase):
     def test_the_guard_rejects_a_block_whose_cover_document_is_filed_on_D_or_later(self):
         for filed in (H.D1, "2022-01-03"):
             with self.assertRaises(H.NamedRefusal) as cm:
-                H.check_no_lookahead({"cover": {"doc_filed": filed}}, H.D1)
+                H.check_no_lookahead(block(cover_filed=filed), H.D1)
             self.assertEqual(cm.exception.code, "LOOKAHEAD_DOC")
-        H.check_no_lookahead({"cover": {"doc_filed": "2021-12-30"}}, H.D1)
-        H.check_no_lookahead({"cover": {"doc_filed": None}}, H.D1)       # дата не прочитана: проверок нет, подстановки нет
-        H.check_no_lookahead(None, H.D1)
+        self.assertIsNone(H.check_no_lookahead(block(cover_filed="2021-12-30"), H.D1))
+        self.assertIsNone(H.check_no_lookahead(None, H.D1))
+
+    def test_every_year_document_of_check_1_3_is_filed_strictly_before_D_day_D_and_the_next_day_are_refused_the_previous_day_is_used(self):
+        for key in ("accn", "ni_accn", "shares_accn"):
+            for filed, bad in (("2021-12-30", False), (H.D1, True), ("2022-01-01", True)):
+                sc = block(years=[{"end": "2020-12-31", "accn": "A1", "ni_accn": "A1", "shares_accn": "A1", **{key: "Y1"}}])
+                known = {"A1": {"2021-02-20"}, "Y1": {filed}, "COV": {"2021-02-20"}}
+                if bad:
+                    with self.assertRaises(H.NamedRefusal, msg=(key, filed)) as cm:
+                        H.check_no_lookahead(sc, H.D1, known)
+                    self.assertEqual(cm.exception.code, "LOOKAHEAD_DOC")
+                    self.assertIn("Y1", cm.exception.reason)
+                else:
+                    self.assertIsNone(H.check_no_lookahead(sc, H.D1, known), (key, filed))
+
+    def test_the_filing_date_is_compared_not_the_period_end(self):
+        # конец периода раньше D, а документ подан в день D: заглядывание вперёд; конец периода позже D, а подан раньше -- не нарушение
+        sc = block(years=[{"end": "2020-12-31", "accn": "Y1", "ni_accn": "Y1", "shares_accn": "Y1"}])
+        with self.assertRaises(H.NamedRefusal):
+            H.check_no_lookahead(sc, H.D1, {"Y1": {H.D1}, "COV": {"2021-02-20"}})
+        sc = block(years=[{"end": "2022-06-30", "accn": "Y1", "ni_accn": "Y1", "shares_accn": "Y1"}])
+        self.assertIsNone(H.check_no_lookahead(sc, H.D1, {"Y1": {"2021-02-20"}, "COV": {"2021-02-20"}}))
+
+    def test_a_document_whose_filing_date_is_not_read_is_not_run_with_the_named_reason_not_no_checks(self):
+        sc = block(years=[{"end": "2020-12-31", "accn": "A1", "ni_accn": "A1", "shares_accn": "A1"}])
+        why = H.check_no_lookahead(sc, H.D1, {"COV": {"2021-02-20"}})                    # A1 нет ни в списке подач, ни в данных SEC
+        self.assertIn(H.FILED_UNREAD, why)
+        self.assertIn("A1", why)
+        self.assertIsNone(H.check_no_lookahead(sc, H.D1, {"COV": {"2021-02-20"}, "A1": {"2021-02-20"}}))
+        why = H.check_no_lookahead(block(cover_filed=None), H.D1, {"A1": {"2021-02-20"}})
+        self.assertIn(H.FILED_UNREAD, why)
+        self.assertIn("обложка", why)
+
+    def test_an_unreadable_filing_date_format_is_a_named_reason_not_a_string_comparison(self):
+        for bad in ("2021-9-5", "2021/12/30", "30.12.2021", "2021-13-40", "", "99999999"):
+            why = H.check_no_lookahead(block(cover_filed=bad), H.D1)
+            self.assertIsNotNone(why, bad)
+            self.assertIn(H.FILED_UNREAD, why)
+            self.assertIn("формат", why)
+
+    def test_end_to_end_an_unread_filing_date_makes_the_section_say_not_run_with_the_reason(self):
+        real = VAL.compute
+
+        def forged(I):
+            R = real(I)
+            R["shares_check"]["printed_eps"]["years"][0]["ni_accn"] = "0000000000-00-000000"      # документ, которого нет ни в списке подач, ни в данных SEC
+            return R
+        with mock.patch.object(VAL, "compute", forged):
+            res = assembled(facts(cover=GOOD))
+        r = res["dates"][H.D1]["rows"][0]
+        self.assertFalse(r["calc_error"])
+        self.assertIn(H.FILED_UNREAD, r["shares_not_run"])
+        cols = section_rows(report(res), H.D1)[0].split(" | ")
+        self.assertTrue(cols[2].startswith("не выполнена: "), cols[2])
+        self.assertIn(H.FILED_UNREAD, cols[2])
+        self.assertIn(H.FILED_UNREAD, cols[3])
+        self.assertIn(H.FILED_UNREAD, cols[6])
+        self.assertEqual(cols[4], H.FLAG_NOT_DEFINED)
+
+    def test_a_10k_filed_the_next_day_after_D_is_not_used_and_the_day_before_the_second_date_is(self):
+        f = facts(cover={**GOOD, **{2021: 900 * M}}, filed_fn=self.ff("2022-01-01"))
+        r, I, att = cell(f, subs=subs_for(self.ff("2022-01-01")))
+        self.assertEqual(r["shares_check"]["cover"]["doc_accn"], TH.accn(2020))
+        self.assertEqual(r["shares_check"]["cover"]["state"], V.PASSED)
+        ff2 = lambda y: "2022-12-29" if y == 2021 else "%d-02-20" % (y + 1)           # 10-K за ФГ 2021 подан накануне D2
+        f = facts(cover={**GOOD, **{2021: 900 * M}}, filed_fn=ff2)
+        r, I, att = cell(f, D=H.D2, subs=subs_for(ff2))
+        self.assertEqual(r["shares_check"]["cover"]["doc_accn"], TH.accn(2021))
+        self.assertEqual(r["shares_check"]["cover"]["state"], V.FAILED)
 
     def test_a_block_with_a_forward_looking_cover_makes_the_cell_a_named_calculation_error(self):
         real = VAL.compute
@@ -326,6 +416,93 @@ class TestNoLookAhead(unittest.TestCase):
         self.assertTrue(r["calc_error"])
 
 
+class TestHonestAbsence(unittest.TestCase):
+    """Отсутствие не равно «нет»: «нет» -- прочерк, «не определено» / «не записано» / «не принято» -- слова."""
+
+    def row(self, **kw):
+        return {"calc_error": False, "ticker": "TST", "date": H.D1, **kw}
+
+    def test_the_cell_branch_addendum_2_not_accepted_says_so_and_the_unknown_flag_says_not_recorded(self):
+        c = H._cell_sc({"accepted": False}, self.row())
+        self.assertEqual(c["c12"], "не выполнялась: дополнение 2 не принято")
+        self.assertEqual(c["c13"], "не выполнялась: дополнение 2 не принято")
+        for key in ("accepted missing", "accepted None"):
+            sc = {} if key == "accepted missing" else {"accepted": None}
+            c = H._cell_sc(sc, self.row())
+            self.assertIn("не записано", c["c12"], key)
+            self.assertNotIn("не принято", c["c12"] + c["c13"] + c["stop"], key)
+
+    def test_no_and_not_defined_are_different_words_in_the_short_history_and_stop_columns(self):
+        # «нет»: дошла до проверок, предупреждения нет, остановки нет -- прочерк
+        c = H._cell_sc(block(), self.row())
+        self.assertEqual((c["early"], c["stop"]), ("—", "—"))
+        # «не определено»: до проверок не дошла (дополнение не принято / остановка до проверок / ошибка расчёта / нет блока) -- слово, не прочерк
+        cases = [H._cell_sc({"accepted": False}, self.row()), H._cell_sc({"accepted": True, "applies": False}, self.row(shares_stop_before="х")),
+                 H._cell_sc({"accepted": True, "applies": True, "unread": True, "stop": {"reason": "х"}}, self.row()),
+                 H._cell_sc(None, self.row()), H._cell_sc(None, self.row(calc_error=True, reasons=[{"reason": "сбой"}]))]
+        for c in cases:
+            self.assertEqual(c["early"], H.NOT_DEFINED, c)
+            self.assertNotEqual(c["stop"], "—", c)
+            self.assertNotEqual(c["c14"], "не сработал", c)
+
+    def test_a_missing_check_state_is_a_named_refusal_not_the_string_None(self):
+        sc = block()
+        sc["cover"]["state"] = None
+        sc["printed_eps"]["state"] = "что-то странное"
+        c = H._cell_sc(sc, self.row())
+        self.assertIn(H.STATE_NOT_RECORDED, c["c12"])
+        self.assertIn(H.STATE_NOT_RECORDED, c["c13"])
+        self.assertNotIn("None", "".join(c.values()))
+
+    def test_a_number_that_is_not_a_number_is_printed_as_not_defined_in_the_section_not_a_dash(self):
+        self.assertEqual(H.ru_n(None, 4), "не определено")
+        self.assertEqual(H.ru_n("x"), "не определено")
+        self.assertEqual(H.ru_n(1.5, 4), "1,5000")
+        sc = block(years=[{"end": "2020-12-31", "checked": True, "ok": True, "ratio": None, "printed": None, "printed_unit": None}])
+        c = H._cell_sc(sc, self.row())
+        self.assertIn("отношение (%s) не определено" % H.RATIO_13, c["c13"])
+        self.assertNotIn("—", c["c13"].replace("2020 — ", ""))
+
+    def test_a_cell_without_a_block_and_without_an_error_says_the_block_was_not_received(self):
+        c = H._cell_sc(None, self.row())
+        self.assertIn(H.NO_BLOCK, c["c12"])
+        self.assertEqual(c["stop"], H.NO_BLOCK)
+
+    def test_a_calculation_error_cell_names_the_error_in_every_column_it_touches(self):
+        c = H._cell_sc(None, self.row(calc_error=True, reasons=[{"reason": "ошибка расчёта: сбой"}]))
+        self.assertIn("ошибка расчёта: сбой", c["c12"])
+        self.assertEqual(c["stop"], "ошибка расчёта: сбой")
+
+    def test_the_pipe_and_the_newline_in_a_cell_text_do_not_break_the_table_row(self):
+        res = assembled(facts(cover=GOOD))
+        row = res["dates"][H.D1]["rows"][0]
+        row["shares_check"]["cover"].update(ratio=None, why_text=None, refusal={"reason": "причина а|б\nв"})
+        body = {k: v for k, v in res.items() if k != "_inputs"}
+        lines = [ln for ln in H.shares_section(body) if ln.startswith("| TST |")]
+        self.assertEqual(len(lines), 2)
+        for ln in lines:
+            self.assertNotIn("\n", ln)
+            self.assertEqual(ln.count(" | "), 6, ln)                        # 7 столбцов: лишний « | » из текста клетки столбцов не добавляет
+        self.assertIn("причина а/б в", lines[0])
+
+    def test_the_basis_of_each_ratio_and_the_unit_of_the_printed_value_stand_next_to_the_number(self):
+        cols = section_rows(report(assembled(facts(cover=GOOD))), H.D1)[0].split(" | ")
+        self.assertIn("отношение (%s) 1,0000" % H.RATIO_12, cols[2])
+        self.assertIn("отношение (%s) 1,0000" % H.RATIO_13, cols[3])
+        self.assertIn("в единице USD/shares", cols[3])
+        self.assertEqual(H.RATIO_12, "число акций расчёта / сумма по обложке")
+        self.assertEqual(H.RATIO_13, "расчётная прибыль на акцию / напечатанная")
+
+
+class TestProbeMode(unittest.TestCase):
+    def test_the_probe_report_has_the_section_and_no_operator_block_nor_check_banner(self):
+        res = assembled(facts(cover=GOOD))
+        text = H.render_report({k: v for k, v in res.items() if k != "_inputs"}, {"commit": "x"}, probe=True)
+        self.assertIn(SECTION, text)
+        self.assertNotIn("## ДЛЯ ОПЕРАТОРА", text)
+        self.assertEqual(len(section_rows(text)), 2)
+
+
 class TestSelftestPrintsTheSameSection(unittest.TestCase):
     def test_selftest_report_has_the_section_with_a_row_per_cell(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(G, "addendum2_info", return_value=ON):
@@ -338,6 +515,7 @@ class TestSelftestPrintsTheSameSection(unittest.TestCase):
         body = {k: v for k, v in res.items() if k != "_inputs"}
         self.assertEqual("\n".join(H.shares_section(body)).strip(), (SECTION + text.split(SECTION)[1].split("\n## ")[0]).strip())
         self.assertIn("дополнение 2: принято (sha256 %s)" % ON["sha256"], text)
+        self.assertNotIn("## ДЛЯ ОПЕРАТОРА", text)                     # selftest -- проба: отчёт без блока оператора (режим пробы включён именно в selftest)
 
 
 if __name__ == "__main__":

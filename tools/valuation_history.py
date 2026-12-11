@@ -640,14 +640,67 @@ def _mark_exchange_not_requested(I, exchange):
         I["price_currency"] = G.refusal("PRICE_CURRENCY_UNKNOWN", EXCHANGE_NOT_REQUESTED)
 
 
-def check_no_lookahead(sc, D):
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+FILED_UNREAD = "дата подачи документа не прочитана"
+
+
+def _valid_date(x):
+    if not isinstance(x, str) or not DATE_RE.match(x):
+        return False
+    try:
+        dt.date.fromisoformat(x)
+        return True
+    except ValueError:
+        return False
+
+
+def filed_dates(facts, subs):
+    """{номер документа: множество дат подачи} по НЕотфильтрованным данным (список подач SEC и записи companyfacts): по ним проверяется, что документ проверок подан раньше D."""
+    out = {}
+    if isinstance(facts, dict):
+        for tax in (facts.get("facts") or {}).values():
+            for node in tax.values():
+                for lst in (node.get("units") or {}).values():
+                    for f in lst:
+                        if f.get("accn") and f.get("filed"):
+                            out.setdefault(f["accn"], set()).add(f["filed"])
+    if isinstance(subs, dict):
+        rec = (subs.get("filings") or {}).get("recent") or {}
+        for a, d in zip(rec.get("accessionNumber") or [], rec.get("filingDate") or []):
+            if a and d:
+                out.setdefault(a, set()).add(d)
+    return out
+
+
+def check_no_lookahead(sc, D, known=None):
     """п. 3.3 порядка: обложка и напечатанная прибыль на акцию -- только из 10-K, поданного СТРОГО раньше D. Фильтр входных данных это обеспечивает;
-    здесь -- проверка результата: документ обложки, поданный в день D или позже, в блоке проверок быть не может (иначе -- ошибка кода этой клетки, не подстановка)."""
-    if not isinstance(sc, dict):
-        return
-    filed = (sc.get("cover") or {}).get("doc_filed")
-    if filed and not filed < D:
-        raise NamedRefusal("LOOKAHEAD_DOC", "документ обложки подан %s, не раньше дня расчёта %s: п. 3.3 порядка нарушен" % (filed, D))
+    здесь -- проверка результата по КАЖДОМУ документу блока: обложка; по каждому году 1.3 -- документ напечатанной величины, чистой прибыли и числа акций.
+    Документ, поданный в день D или позже, -- ошибка кода клетки (NamedRefusal LOOKAHEAD_DOC), не подстановка. known -- {номер: даты подачи} (filed_dates).
+    -> None, если все даты прочитаны и раньше D; иначе строка-причина «проверка числа акций не выполнена» (дата не прочитана или нечитаема): не «проверок нет»."""
+    if not isinstance(sc, dict) or not sc.get("applies") or sc.get("unread"):
+        return None                                  # проверки не дошли до документов: смотреть нечего (причина остановки печатается отдельно)
+    docs = []
+    ck = sc.get("cover") or {}
+    docs.append(("обложка", ck.get("doc_accn"), {ck.get("doc_filed")} if ck.get("doc_filed") is not None else set()))
+    for y in (sc.get("printed_eps") or {}).get("years") or []:
+        e = (y.get("end") or "?")[:4]
+        for what, key in (("напечатанная величина", "accn"), ("чистая прибыль", "ni_accn"), ("число акций", "shares_accn")):
+            if y.get(key):
+                docs.append(("%s года %s" % (what, e), y[key], set()))
+    unread = []
+    for what, accn, own in docs:
+        dates = set(own) | set((known or {}).get(accn) or ())
+        if not dates:
+            unread.append("%s (документ %s): %s" % (what, accn or "не назван", FILED_UNREAD))
+            continue
+        bad = sorted(d for d in dates if not _valid_date(d))
+        if bad:
+            unread.append("%s (документ %s): %s, формат даты не ГГГГ-ММ-ДД: %s" % (what, accn, FILED_UNREAD, ", ".join(repr(d) for d in bad)))
+            continue
+        late = sorted(d for d in dates if not d < D)
+        if late:
+            raise NamedRefusal("LOOKAHEAD_DOC", "%s: документ %s подан %s, не раньше дня расчёта %s: п. 3.3 порядка нарушен" % (what, accn, ", ".join(late), D))
+    return "; ".join(unread) if unread else None
 
 
 def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
@@ -657,7 +710,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
     row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": None, "notes": [], "sic_basis": None,
-           "shares_check": None, "shares_stop_before": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
+           "shares_check": None, "shares_stop_before": None, "shares_not_run": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
     I = None
     try:
         und = count_undated(facts, subs)
@@ -673,7 +726,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         R = VAL.compute(I)
         row["shares_check"] = copy.deepcopy(R.get("shares_check"))            # блок целиком, как отдаёт рабочий расчёт (п. А.3 заявки #877)
         row["shares_stop_before"] = (R.get("refusal") or {}).get("reason")    # чем остановлен расчёт; смысл -- только если блок не дошёл до проверок (applies False)
-        check_no_lookahead(row["shares_check"], D)
+        row["shares_not_run"] = check_no_lookahead(row["shares_check"], D, filed_dates(facts, subs))     # не None -- проверка числа акций для клетки «не выполнена» (дата подачи не прочитана)
         cl = classify(I, R, price_ok, source_errors, su, other_annual_forms(s))
         row["sic_basis"], row["has_10k_unknown"] = cl["sic_basis"], cl["has_10k_unknown"]
         if cl["sic_basis"]:
@@ -690,7 +743,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         attempt.update(ok=False, error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-1500:])
         row.update(calc_error=True, group=G_NC, reasons=[{"group": G_NC, "reason": "%s: %s" % (CALC_ERROR_REASON, attempt["error"])}], engine=None, price=None, value=None,
                    buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None, latest_report=None,
-                   shares_check=None, shares_stop_before=None)
+                   shares_check=None, shares_stop_before=None, shares_not_run=None)
     return row, I, attempt
 
 
@@ -1253,37 +1306,62 @@ def rulers_winner_text(rulers):
 
 
 NO_BLOCK = "блок проверок не получен"
+NOT_DEFINED = "не определено"         # слово для «не известно»; «нет» печатается прочерком, и только оно
+FLAG_NOT_DEFINED = "не определён"      # признак 1.4 в третьем состоянии
+NOT_RECORDED = "не записано"
+STATE_NOT_RECORDED = "состояние проверки не записано в выходе расчёта"
+RATIO_12 = "число акций расчёта / сумма по обложке"
+RATIO_13 = "расчётная прибыль на акцию / напечатанная"
+
+
+def ru_n(x, nd=2):
+    """Число раздела: нечисло -- слово «не определено», не прочерк (прочерк раздела значит только «нет»). Общий ru таблиц п. 5.1 и раздела 6 не меняется."""
+    return ru(x, nd) if V.num(x) else NOT_DEFINED
+
+
+def _state_ru(st):
+    return V.STATE_RU[st] if st in V.STATE_RU else STATE_NOT_RECORDED
 
 
 def _cell_sc(sc, row):
-    """Клетка -> словарь слов раздела «Проверки числа акций» из блока shares_check рабочего расчёта (своих проверок здесь нет, только чтение блока)."""
+    """Клетка -> словарь слов раздела «Проверки числа акций» из блока shares_check рабочего расчёта (своих проверок здесь нет, только чтение блока).
+    Отсутствие не равно «нет»: «нет» -- прочерк; «не определено», «не записано», «не принято» -- словами."""
     if row.get("calc_error") or not isinstance(sc, dict):
         why = (row.get("reasons") or [{}])[0].get("reason") if row.get("calc_error") else NO_BLOCK
-        return {"c12": "не выполнялась: " + (why or NO_BLOCK), "c13": "не выполнялась", "c14": "не определён", "early": "—", "stop": why or NO_BLOCK}
-    if not sc.get("accepted"):
-        return {"c12": "не выполнялась: дополнение 2 не принято", "c13": "не выполнялась: дополнение 2 не принято", "c14": "не определён", "early": "—", "stop": "—"}
+        return {"c12": "не выполнялась: " + (why or NO_BLOCK), "c13": "не выполнялась", "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED, "stop": why or NO_BLOCK}
+    if sc.get("accepted") is not True:
+        w = "дополнение 2 не принято" if sc.get("accepted") is False else "признак принятия дополнения 2 %s" % NOT_RECORDED
+        return {"c12": "не выполнялась: " + w, "c13": "не выполнялась: " + w, "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED,
+                "stop": "не определена: %s" % w}
     if not sc.get("applies"):
         why = row.get("shares_stop_before") or "причина остановки в выходе не записана"
-        return {"c12": "не выполнялась", "c13": "не выполнялась", "c14": "не определён", "early": "—", "stop": "остановлена до проверок: %s" % why}
+        return {"c12": "не выполнялась", "c13": "не выполнялась", "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED, "stop": "остановлена до проверок: %s" % why}
     if sc.get("unread"):
         why = (sc.get("stop") or {}).get("reason") or "причина не записана"
-        return {"c12": "не выполнена", "c13": "не выполнена", "c14": "не определён", "early": "—", "stop": "остановлена проверкой 1.1 (число акций не прочитано): %s" % why}
+        return {"c12": "не выполнена", "c13": "не выполнена", "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED,
+                "stop": "остановлена проверкой 1.1 (число акций не прочитано): %s" % why}
+    if row.get("shares_not_run"):          # п. 3.3: дата подачи документа не прочитана -- не «проверок нет», а «не выполнена» с причиной
+        w = "не выполнена: " + row["shares_not_run"]
+        return {"c12": w, "c13": w, "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED, "stop": "проверка числа акций не выполнена: %s" % FILED_UNREAD}
     ck, ek, pf = sc.get("cover") or {}, sc.get("printed_eps") or {}, sc.get("proportion") or {}
     src = "источник: %s" % ({"instance": "экземпляр отчёта", "companyfacts_fallback": "сводные данные SEC"}.get(ck.get("source_kind"), "не назван"))
-    doc = "документ %s, подан %s" % (ck.get("doc_accn") or "не назван", ck.get("doc_filed") or "дата не прочитана")
-    st = V.STATE_RU
+    doc = "документ %s, подан %s" % (ck.get("doc_accn") or "не назван", ck.get("doc_filed") or FILED_UNREAD)
     if ck.get("ratio") is not None:
-        c12 = "%s: отношение %s; %s; %s" % (st.get(ck.get("state"), ck.get("state")), ru(ck["ratio"], 4), doc, src)
+        c12 = "%s: отношение (%s) %s; %s; %s" % (_state_ru(ck.get("state")), RATIO_12, ru_n(ck["ratio"], 4), doc, src)
     else:
-        c12 = "%s: %s; %s; %s" % (st.get(ck.get("state"), ck.get("state")), (ck.get("refusal") or {}).get("reason") or ck.get("why_text") or "обложка не прочитана", doc, src)
+        c12 = "%s: %s; %s; %s" % (_state_ru(ck.get("state")), (ck.get("refusal") or {}).get("reason") or ck.get("why_text") or "обложка не прочитана", doc, src)
     yrs = []
     for y in ek.get("years") or []:
         e = (y.get("end") or "?")[:4]
-        yrs.append("%s — %s" % (e, ("пройден" if y.get("ok") else "не пройден") + ", отношение %s" % ru(y.get("ratio"), 4) if y.get("checked") else
-                                "не проверен: %s" % (y.get("why") or "причина не записана")))
-    c13 = "%s (%s)" % (st.get(ek.get("state"), ek.get("state")), "; ".join(yrs) or "лет нет")
+        if y.get("checked"):
+            t = "%s, отношение (%s) %s; напечатанная %s в единице %s" % ("пройден" if y.get("ok") else "не пройден", RATIO_13, ru_n(y.get("ratio"), 4),
+                                                                        ru_n(y.get("printed"), 4), y.get("printed_unit") or "не названа")
+        else:
+            t = "не проверен: %s" % (y.get("why") or "причина не записана")
+        yrs.append("%s — %s" % (e, t))
+    c13 = "%s (%s)" % (_state_ru(ek.get("state")), "; ".join(yrs) or "лет нет")
     fired = pf.get("fired")
-    c14 = "сработал" if fired is True else "не сработал" if fired is False else "не определён%s" % (" (нет: %s)" % ", ".join(pf["undefined"]) if pf.get("undefined") else "")
+    c14 = "сработал" if fired is True else "не сработал" if fired is False else "%s%s" % (FLAG_NOT_DEFINED, " (нет: %s)" % ", ".join(pf["undefined"]) if pf.get("undefined") else "")
     ew = sorted({(x.get("fy_end") or "?")[:4] for x in sc.get("early_unread") or []})
     stop = (sc.get("stop") or {}).get("reason")
     return {"c12": c12, "c13": c13, "c14": c14, "early": ("годы: " + ", ".join(ew)) if ew else "—", "stop": ("остановлен после проверок: %s" % stop) if stop else "—"}
@@ -1301,7 +1379,8 @@ def shares_section(res):
     lk = res.get("locks") or {}
     L = ["## Проверки числа акций (дополнение 2) по клеткам", "",
          "Замок: %s; %s." % (_lock_text("дополнение 1", lk.get("addendum1")), _lock_text("дополнение 2", lk.get("addendum2"))),
-         "Обложка и напечатанная прибыль на акцию -- только из 10-K, поданного строго раньше D (п. 3.3 порядка); нет подходящего документа -- «не выполнена».", "",
+         "Обложка и напечатанная прибыль на акцию -- только из 10-K, поданного строго раньше D (п. 3.3 порядка); нет подходящего документа -- «не выполнена».",
+         "В столбцах «Укороченная история» и «Остановка» прочерк означает только «нет»; «не определено» и «не определена» -- нет данных, чтобы сказать «нет».", "",
          "| Компания | Дата | Проверка 1.2 (обложка) | Проверка 1.3 (напечатанная прибыль на акцию) | Признак 1.4 | Укороченная история | Остановка |", "|---|---|---|---|---|---|---|"]
     for D in (D1, D2):
         for r in res["dates"][D]["rows"]:
