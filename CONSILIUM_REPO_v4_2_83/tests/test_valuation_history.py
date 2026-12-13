@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import sys
 import tempfile
 import unittest
@@ -48,6 +49,21 @@ def _no_real_source(*a, **k):
     raise AssertionError("тест вызвал живой/сохранённый источник данных: расчёт клетки по компании списка в тестах запрещён (п. 3.2 порядка)")
 
 
+def _no_real_socket(*a, **k):
+    raise AssertionError("тест открыл сетевое соединение (socket.connect): в наборе сеть закрыта")
+
+
+_REAL_ROOT = H.ROOT
+_REAL_MAKE_SOURCE = H.make_source
+
+
+def _make_source_not_on_the_real_tree(a):
+    """Сторож расчёта по тикерам списка: на настоящем дереве (H.ROOT не подменён фикстурой) источник данных для режима run не создаётся никогда."""
+    if getattr(a, "mode", None) == "run" and os.path.realpath(H.ROOT) == os.path.realpath(_REAL_ROOT):      # проба вне списка (selftest) разрешена
+        raise AssertionError("расчёт по тикерам списка на настоящем дереве запрещён: источник данных создан вне фикстуры")
+    return _REAL_MAKE_SOURCE(a)
+
+
 _patchers = []
 
 
@@ -55,7 +71,9 @@ def setUpModule():
     # Сторож: сеть (urllib.request.urlopen) в наборе недоступна, тест может подменить её на свою заглушку. Расчёт клетки по тикеру из TICKERS
     # возможен только на искусственном FakeSource, который тест подаёт явно (или подменой make_source внутри теста на фикстуре).
     for p in (mock.patch.object(G, "build_inputs", _build_inputs_addendum2_off),
-              mock.patch("urllib.request.urlopen", _no_real_source)):
+              mock.patch("urllib.request.urlopen", _no_real_source),
+              mock.patch("socket.socket.connect", _no_real_socket),
+              mock.patch.object(H, "make_source", _make_source_not_on_the_real_tree)):
         p.start()
         _patchers.append(p)
 
@@ -258,9 +276,9 @@ class FixtureTree:
         os.makedirs(os.path.join(self.root, "mailbox"))
         for rel in (H.PREREG_FILE, H.LAW_FILE):
             src = os.path.join(REPO, rel)
-            if os.path.isfile(src):
-                os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
-                shutil.copyfile(src, os.path.join(self.root, rel))
+            self.test.assertTrue(os.path.isfile(src), "нет файла, который фикстура обязана скопировать: " + rel)      # отсутствие -- отказ теста, не тихий пропуск
+            os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
+            shutil.copyfile(src, os.path.join(self.root, rel))
         self.git = fake_git()
         self.pin_path = os.path.join(self.root, H.PIN_FILE)
         os.makedirs(os.path.join(self.root, "config"))
@@ -276,6 +294,10 @@ class FixtureTree:
             exp["companies"] = copy.deepcopy(COMPANIES)
             with open(self.pin_path, "w", encoding="utf-8") as fh:
                 fh.write("## ДЛЯ ОПЕРАТОРА\n\n```json\n%s\n```\n" % json.dumps(exp, ensure_ascii=False))
+        # утверждение с обеих сторон: файл закрепления есть там, где должен, и его нет там, где не должен
+        self.test.assertEqual(os.path.isfile(self.pin_path), self.with_pin)
+        self.test.assertEqual(os.path.basename(H.PIN_FILE) in self.listing(), self.with_pin)
+        self.test.assertNotEqual(os.path.realpath(self.root), os.path.realpath(_REAL_ROOT), "фикстура совпала с настоящим деревом")
         return self
 
     def __exit__(self, *exc):
@@ -464,15 +486,23 @@ class TestLock(unittest.TestCase):
     def test_a_matching_pin_in_the_fixture_lets_the_lock_pass_and_only_a_synthetic_source_is_reachable(self):
         with FixtureTree(self, True) as fx:
             before = fx.listing()
-            self.assertIn(os.path.basename(H.PIN_FILE), before)
+            self.assertIn(os.path.basename(H.PIN_FILE), before)      # закрепление лежит в mailbox/ фикстуры
             pin, comp = H.check_lock(fx.root, fx.git)
-            self.assertEqual(sorted(comp), sorted(H.TICKERS))
-            with self.assertRaises(AssertionError):            # сторож: настоящая сеть в наборе недоступна
-                urllib.request.urlopen("https://example.invalid/")
-            with mock.patch.object(H, "make_source", lambda a: FakeSource()), tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()):
-                self.assertIn(H.main(["run", "--out", d]), (0, 4))
+            with open(fx.pin_path, encoding="utf-8") as fh:
+                written = H.parse_pin(fh.read())["companies"]            # то, что записано в файле, а не то, из чего он собран
+            self.assertEqual(comp, {c["ticker"]: c for c in written})
+            self.assertEqual(len(comp), len(written))
+            self.assertEqual(pin["commit"], "a" * 40)
+            src = FakeSource()
+            with mock.patch.object(H, "make_source", lambda a: src), tempfile.TemporaryDirectory() as d, redirect_stdout(io.StringIO()):
+                rc = H.main(["run", "--out", d])
+                self.assertEqual(rc, 0)                         # искусственные данные без отклонений: ровно 0 (4 -- «есть отклонения» -- здесь было бы ошибкой теста)
                 self.assertTrue(os.path.isfile(os.path.join(d, "REPORT.md")))
-            self.assertEqual(fx.listing(), before)
+                self.assertTrue(os.path.isfile(os.path.join(d, "result.json")))
+            self.assertFalse(os.path.isfile(os.path.join(fx.root, "REPORT.md")))
+            self.assertEqual(fx.listing(), before)                # результат ушёл в --out, mailbox/ фикстуры не изменён
+            self.assertTrue(src.calls)                            # расчёт шёл через искусственный источник
+            self.assertTrue({"sec_facts", "sec_subs", "tiingo_prices"} <= {k for k, _ in src.calls})
 
     def test_make_pin_prints_blank_fields_and_boundary_results_and_writes_nothing(self):
         with FixtureTree(self, False) as fx:
@@ -1232,10 +1262,36 @@ class TestAdditionalSubmissionPages(unittest.TestCase):
         self.assertEqual(r2["latest_report"]["accn"], "B-ON-D")                         # на следующий день -- используется
 
 
+class TestNetworkAndRealTreeGuards(unittest.TestCase):
+    """Сторожа модуля (setUpModule) -- это свойство «тесты не ходят в сеть и не считают по списку на настоящем дереве»; каждый проверяется отдельно."""
+
+    def test_urlopen_is_closed_for_the_whole_module(self):
+        with self.assertRaises(AssertionError) as cm:
+            urllib.request.urlopen("https://example.invalid/")
+        self.assertIn("живой/сохранённый источник", str(cm.exception))
+
+    def test_a_socket_connection_is_closed_for_the_whole_module(self):
+        s = socket.socket()
+        self.addCleanup(s.close)
+        with self.assertRaises(AssertionError) as cm:
+            s.connect(("127.0.0.1", 9))
+        self.assertIn("socket.connect", str(cm.exception))
+
+    def test_a_run_on_the_real_tree_cannot_create_a_source_even_if_the_lock_passed(self):
+        self.assertEqual(os.path.realpath(H.ROOT), os.path.realpath(_REAL_ROOT))           # здесь дерево настоящее, фикстуры нет
+        with mock.patch.object(H, "check_lock", lambda *a, **k: (None, {c["ticker"]: c for c in COMPANIES})), \
+                mock.patch.object(H, "git_runner", lambda root=None: fake_git()), tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(H, "LiveSource", side_effect=AssertionError("создан LiveSource")):      # если сторож снят -- быстрый отказ, а не повторы с паузами
+            with self.assertRaises(AssertionError) as cm:
+                H.main(["run", "--out", d])
+            self.assertEqual(os.listdir(d), [])                                    # до источника не дошло: ничего не записано
+        self.assertIn("на настоящем дереве запрещён", str(cm.exception))
+
+
 class TestLockCannotBeBypassedByThePrerun(unittest.TestCase):
     def test_run_refuses_the_tickers_option_and_still_needs_the_pin(self):
         for with_pin in (False, True):
-            with FixtureTree(self, with_pin):
+            with FixtureTree(self, with_pin), mock.patch.object(H, "make_source", lambda a: FakeSource()):
                 with tempfile.TemporaryDirectory() as d, redirect_stderr(io.StringIO()):
                     with self.assertRaises(SystemExit) as cm:
                         H.main(["run", "--out", d, "--tickers", "ZZZA"])
