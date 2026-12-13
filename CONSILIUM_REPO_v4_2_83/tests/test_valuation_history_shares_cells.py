@@ -408,6 +408,7 @@ class TestNoLookAhead(unittest.TestCase):
             self.assertIn("FILED_DATE_UNREAD", r["reasons"][0]["reason"], name)
             self.assertIn(H.FILED_UNREAD, r["reasons"][0]["reason"], name)
             self.assertIn(ghost, r["reasons"][0]["reason"], name)
+            self.assertIn("проверка числа акций не выполнена", r["reasons"][0]["reason"], name)      # «не выполнена» не равно «пройдена»
             att = [a for a in res["attempts"] if a["date"] == H.D1 and a["kind"] == "compute"]
             self.assertTrue(att, name)
             for a in att:
