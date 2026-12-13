@@ -114,7 +114,7 @@ class TestSection(unittest.TestCase):
 
     def test_check_1_2_passed_with_ratio_document_filing_date_and_source(self):
         cols, res, _ = self.one(facts(cover=GOOD))
-        self.assertIsNone(res["dates"][H.D1]["rows"][0]["shares_not_run"])      # даты подачи всех документов прочитаны: проверка выполнена
+        self.assertFalse(res["dates"][H.D1]["rows"][0]["calc_error"])      # даты подачи всех документов прочитаны: проверка выполнена
         c12 = cols[2]
         self.assertTrue(c12.startswith("пройдена: отношение (%s) 1,0000" % H.RATIO_12), c12)
         self.assertIn("документ %s, подан 2021-02-20" % TH.accn(2020), c12)
@@ -355,41 +355,72 @@ class TestNoLookAhead(unittest.TestCase):
         sc = block(years=[{"end": "2022-06-30", "accn": "Y1", "ni_accn": "Y1", "shares_accn": "Y1"}])
         self.assertIsNone(H.check_no_lookahead(sc, H.D1, {"Y1": {"2021-02-20"}, "COV": {"2021-02-20"}}))
 
-    def test_a_document_whose_filing_date_is_not_read_is_not_run_with_the_named_reason_not_no_checks(self):
-        sc = block(years=[{"end": "2020-12-31", "accn": "A1", "ni_accn": "A1", "shares_accn": "A1"}])
-        why = H.check_no_lookahead(sc, H.D1, {"COV": {"2021-02-20"}})                    # A1 нет ни в списке подач, ни в данных SEC
-        self.assertIn(H.FILED_UNREAD, why)
-        self.assertIn("A1", why)
-        self.assertIsNone(H.check_no_lookahead(sc, H.D1, {"COV": {"2021-02-20"}, "A1": {"2021-02-20"}}))
-        why = H.check_no_lookahead(block(cover_filed=None), H.D1, {"A1": {"2021-02-20"}})
-        self.assertIn(H.FILED_UNREAD, why)
+    def _unread(self, sc, known, D=None):
+        with self.assertRaises(H.NamedRefusal) as cm:
+            H.check_no_lookahead(sc, D or H.D1, known)
+        self.assertEqual(cm.exception.code, "FILED_DATE_UNREAD")
+        self.assertIn(H.FILED_UNREAD, cm.exception.reason)
+        return cm.exception.reason
+
+    def test_a_document_whose_filing_date_is_not_read_is_a_named_error_for_the_cover_and_for_each_of_the_three_year_documents(self):
+        ok = {"COV": {"2021-02-20"}, "A1": {"2021-02-20"}, "Y1": {"2021-02-20"}}
+        for key in ("accn", "ni_accn", "shares_accn"):
+            sc = block(years=[{"end": "2020-12-31", "accn": "A1", "ni_accn": "A1", "shares_accn": "A1", **{key: "Y1"}}])
+            self.assertIsNone(H.check_no_lookahead(sc, H.D1, ok), key)
+            why = self._unread(sc, {k: v for k, v in ok.items() if k != "Y1"})              # Y1 нет ни в списке подач, ни в данных SEC
+            self.assertIn("Y1", why, key)
+        why = self._unread(block(cover_filed=None), {"A1": {"2021-02-20"}})
         self.assertIn("обложка", why)
+        self.assertIn("COV", why)
 
-    def test_an_unreadable_filing_date_format_is_a_named_reason_not_a_string_comparison(self):
+    def test_an_unreadable_filing_date_format_is_a_named_error_for_the_cover_and_for_each_of_the_three_year_documents(self):
         for bad in ("2021-9-5", "2021/12/30", "30.12.2021", "2021-13-40", "", "99999999"):
-            why = H.check_no_lookahead(block(cover_filed=bad), H.D1)
-            self.assertIsNotNone(why, bad)
-            self.assertIn(H.FILED_UNREAD, why)
-            self.assertIn("формат", why)
+            reason = self._unread(block(cover_filed=bad), {})
+            self.assertIn("формат", reason, bad)
+            for key in ("accn", "ni_accn", "shares_accn"):
+                sc = block(years=[{"end": "2020-12-31", "accn": "A1", "ni_accn": "A1", "shares_accn": "A1", **{key: "Y1"}}])
+                reason = self._unread(sc, {"COV": {"2021-02-20"}, "A1": {"2021-02-20"}, "Y1": {bad}})
+                self.assertIn("Y1", reason, (key, bad))
+                self.assertIn("формат", reason, (key, bad))
 
-    def test_end_to_end_an_unread_filing_date_makes_the_section_say_not_run_with_the_reason(self):
+    def _forged_cell(self, mutate):
         real = VAL.compute
 
         def forged(I):
             R = real(I)
-            R["shares_check"]["printed_eps"]["years"][0]["ni_accn"] = "0000000000-00-000000"      # документ, которого нет ни в списке подач, ни в данных SEC
+            mutate(R["shares_check"])
             return R
         with mock.patch.object(VAL, "compute", forged):
-            res = assembled(facts(cover=GOOD))
-        r = res["dates"][H.D1]["rows"][0]
-        self.assertFalse(r["calc_error"])
-        self.assertIn(H.FILED_UNREAD, r["shares_not_run"])
-        cols = section_rows(report(res), H.D1)[0].split(" | ")
-        self.assertTrue(cols[2].startswith("не выполнена: "), cols[2])
-        self.assertIn(H.FILED_UNREAD, cols[2])
-        self.assertIn(H.FILED_UNREAD, cols[3])
-        self.assertIn(H.FILED_UNREAD, cols[6])
-        self.assertEqual(cols[4], H.FLAG_NOT_DEFINED)
+            return assembled(facts(cover=GOOD))
+
+    def test_end_to_end_an_unread_filing_date_is_a_calculation_error_cell_in_not_computed_without_value_or_price_and_the_section_names_it(self):
+        ghost = "0000000000-00-000000"                       # документ, которого нет ни в списке подач, ни в данных SEC
+        cases = [("cover", lambda sc: sc["cover"].update(doc_accn=ghost, doc_filed=None))]
+        for key in ("accn", "ni_accn", "shares_accn"):
+            cases.append((key, lambda sc, key=key: sc["printed_eps"]["years"][0].update({key: ghost})))
+        for name, mutate in cases:
+            res = self._forged_cell(mutate)
+            r = res["dates"][H.D1]["rows"][0]
+            self.assertTrue(r["calc_error"], name)
+            self.assertEqual(r["group"], H.G_NC, name)
+            for k in ("value", "buy_price", "strict_value", "strict_buy_price", "strict_answer", "price"):
+                self.assertIsNone(r[k], (name, k))
+            self.assertIn("FILED_DATE_UNREAD", r["reasons"][0]["reason"], name)
+            self.assertIn(H.FILED_UNREAD, r["reasons"][0]["reason"], name)
+            self.assertIn(ghost, r["reasons"][0]["reason"], name)
+            att = [a for a in res["attempts"] if a["date"] == H.D1 and a["kind"] == "compute"]
+            self.assertTrue(att, name)
+            for a in att:
+                self.assertFalse(a["ok"], name)
+                self.assertIn("FILED_DATE_UNREAD", a["error"], name)
+            cols = section_rows(report(res), H.D1)[0].split(" | ")
+            self.assertTrue(cols[2].startswith("не выполнялась: "), cols[2])
+            self.assertIn("FILED_DATE_UNREAD", cols[2], name)
+            self.assertIn(H.FILED_UNREAD, cols[2], name)
+            self.assertEqual(cols[4], H.FLAG_NOT_DEFINED)
+            js = json.dumps(res, ensure_ascii=False, default=str)
+            self.assertIn("FILED_DATE_UNREAD", js, name)
+            self.assertTrue(any("FILED_DATE_UNREAD" in d for d in res["deviations"]), name)      # прогон помечен так же, как при любой ошибке клетки
 
     def test_a_10k_filed_the_next_day_after_D_is_not_used_and_the_day_before_the_second_date_is(self):
         f = facts(cover={**GOOD, **{2021: 900 * M}}, filed_fn=self.ff("2022-01-01"))

@@ -676,7 +676,8 @@ def check_no_lookahead(sc, D, known=None):
     """п. 3.3 порядка: обложка и напечатанная прибыль на акцию -- только из 10-K, поданного СТРОГО раньше D. Фильтр входных данных это обеспечивает;
     здесь -- проверка результата по КАЖДОМУ документу блока: обложка; по каждому году 1.3 -- документ напечатанной величины, чистой прибыли и числа акций.
     Документ, поданный в день D или позже, -- ошибка кода клетки (NamedRefusal LOOKAHEAD_DOC), не подстановка. known -- {номер: даты подачи} (filed_dates).
-    -> None, если все даты прочитаны и раньше D; иначе строка-причина «проверка числа акций не выполнена» (дата не прочитана или нечитаема): не «проверок нет»."""
+    Дата подачи не прочитана или нечитаема -- тоже ошибка кода клетки (NamedRefusal FILED_DATE_UNREAD): по п. 1.5 дополнения 2 «не выполнена» не равно «пройдена»,
+    а п. 3.3 порядка для такой клетки не подтверждён; клетка идёт в «Не рассчитано», оценка и цена покупки не печатаются. -> None, если все даты прочитаны и раньше D."""
     if not isinstance(sc, dict) or not sc.get("applies") or sc.get("unread"):
         return None                                  # проверки не дошли до документов: смотреть нечего (причина остановки печатается отдельно)
     docs = []
@@ -700,7 +701,9 @@ def check_no_lookahead(sc, D, known=None):
         late = sorted(d for d in dates if not d < D)
         if late:
             raise NamedRefusal("LOOKAHEAD_DOC", "%s: документ %s подан %s, не раньше дня расчёта %s: п. 3.3 порядка нарушен" % (what, accn, ", ".join(late), D))
-    return "; ".join(unread) if unread else None
+    if unread:
+        raise NamedRefusal("FILED_DATE_UNREAD", "проверка числа акций не выполнена, п. 3.3 порядка не подтверждён: " + "; ".join(unread))
+    return None
 
 
 def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
@@ -710,7 +713,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
     row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": None, "notes": [], "sic_basis": None,
-           "shares_check": None, "shares_stop_before": None, "shares_not_run": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
+           "shares_check": None, "shares_stop_before": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
     I = None
     try:
         und = count_undated(facts, subs)
@@ -726,7 +729,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         R = VAL.compute(I)
         row["shares_check"] = copy.deepcopy(R.get("shares_check"))            # блок целиком, как отдаёт рабочий расчёт (п. А.3 заявки #877)
         row["shares_stop_before"] = (R.get("refusal") or {}).get("reason")    # чем остановлен расчёт; смысл -- только если блок не дошёл до проверок (applies False)
-        row["shares_not_run"] = check_no_lookahead(row["shares_check"], D, filed_dates(facts, subs))     # не None -- проверка числа акций для клетки «не выполнена» (дата подачи не прочитана)
+        check_no_lookahead(row["shares_check"], D, filed_dates(facts, subs))     # LOOKAHEAD_DOC / FILED_DATE_UNREAD -- ошибка клетки (в except ниже)
         cl = classify(I, R, price_ok, source_errors, su, other_annual_forms(s))
         row["sic_basis"], row["has_10k_unknown"] = cl["sic_basis"], cl["has_10k_unknown"]
         if cl["sic_basis"]:
@@ -743,7 +746,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         attempt.update(ok=False, error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-1500:])
         row.update(calc_error=True, group=G_NC, reasons=[{"group": G_NC, "reason": "%s: %s" % (CALC_ERROR_REASON, attempt["error"])}], engine=None, price=None, value=None,
                    buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None, latest_report=None,
-                   shares_check=None, shares_stop_before=None, shares_not_run=None)
+                   shares_check=None, shares_stop_before=None)
     return row, I, attempt
 
 
@@ -1340,9 +1343,6 @@ def _cell_sc(sc, row):
         why = (sc.get("stop") or {}).get("reason") or "причина не записана"
         return {"c12": "не выполнена", "c13": "не выполнена", "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED,
                 "stop": "остановлена проверкой 1.1 (число акций не прочитано): %s" % why}
-    if row.get("shares_not_run"):          # п. 3.3: дата подачи документа не прочитана -- не «проверок нет», а «не выполнена» с причиной
-        w = "не выполнена: " + row["shares_not_run"]
-        return {"c12": w, "c13": w, "c14": FLAG_NOT_DEFINED, "early": NOT_DEFINED, "stop": "проверка числа акций не выполнена: %s" % FILED_UNREAD}
     ck, ek, pf = sc.get("cover") or {}, sc.get("printed_eps") or {}, sc.get("proportion") or {}
     src = "источник: %s" % ({"instance": "экземпляр отчёта", "companyfacts_fallback": "сводные данные SEC"}.get(ck.get("source_kind"), "не назван"))
     doc = "документ %s, подан %s" % (ck.get("doc_accn") or "не назван", ck.get("doc_filed") or FILED_UNREAD)
