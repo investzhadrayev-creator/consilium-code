@@ -6,7 +6,7 @@
 сводки (раздел 5), состояния дат и общий вывод (раздел 6), панель качества и исходы (раздел 7), сохранение входов и воспроизводимость (пп. 3.4, 3.6).
 
 Замок закрепления (пп. 3.1-3.2). Инструмент отказывается считать (код возврата 2, именованный отказ), если нет файла закрепления
-mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN.md или хеш коммита, контрольная сумма таблицы показателей, параметры запуска, текст порядка и
+mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN_2.md или хеш коммита, контрольная сумма таблицы показателей, параметры запуска, текст порядка и
 закона, таблица компаний или результаты граничных тестов не совпадают с записанными. Список бумаг, даты, пороги -- константы ниже; тест сверяет их с
 текстом порядка. Команда --make-pin печатает будущий файл закрепления и сама ничего не пишет.
 
@@ -28,6 +28,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.request
 from decimal import Decimal, localcontext
 from fractions import Fraction
@@ -43,7 +44,12 @@ TOOL_VERSION = "2026-12-08/1"
 PIN_ADDENDUM2_SENTENCE = ("Дополнение 2 (проверка числа акций) внесено до закрепления кода и до первого расчёта на прошлых датах, по случаю FOUR от 09.12.2026 "
                           "и по сверке кода на текущих данных от 10.12.2026 (случаи CELH, MP, SMR; уточнены правила для непрочитанных и неопределённых величин, "
                           "пределы 1/3–3 и 0,90–1,10 не менялись). Все просмотренные случаи — разработочные, а не независимая проверка")   # п. 3.3 дополнения 2, дословно
-PIN_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN.md"
+PIN_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN_2.md"
+PIN_SUPERSEDED = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK_PIN.md"      # первое закрепление: не используется, в репозитории остаётся без изменений
+PIN_SUPERSEDES_PARAGRAPH = (
+    "Первое закрепление (коммит f53bcce207fd4cb68c87af78c172be3f72a6b054, слито 14.12.2026) не использовано: прогон по нему не запускался и расчётов на прошлых датах не было. "
+    "Перед запуском архитектор посчитал, что прогону нужно около 65 обращений к источнику цен при пределе 50 в час; инструмент научен ждать сброса предела, "
+    "код изменился, поэтому закрепление выпущено заново. Прежний файл остаётся в репозитории без изменений.")
 PREREG_FILE = "mailbox/PREREG_2026-12-08_VALUATION_HISTORY_CHECK.md"
 LAW_FILE = V.LAW_V4_FILE
 ALLOWED_AFTER_PIN = ("mailbox/", "journal/", "Reports/")         # сюда постоянно пишет автоматика; .github/, tools/, config/, код -- нет
@@ -327,6 +333,7 @@ def make_pin(git_fn=None, root=None):
             "- Что меняется: записывается версия кода и данные запуска исторической проверки правил оценки — ДО первого расчёта. Файл меняться не будет.",
             "- Тип: ЗАКОН (закрепление из п. 3.1 порядка проверки) — достаточно проверить, что таблица компаний заполнена архитектором.",
             "- Риск, если слить с ошибкой: проверка пойдёт по другому коду или другим данным, чем записано, и её придётся повторять (п. 3.7).", "",
+            "supersedes: " + PIN_SUPERSEDED, "", PIN_SUPERSEDES_PARAGRAPH, "",
             "# PIN 2026-12-08 — закрепление кода исторической проверки правил оценки (п. 3.1 порядка)", "",
             "Основание: `%s`. Файл сформирован командой `python3 tools/valuation_history.py --make-pin`; поля таблицы компаний "
             "(CIK, тикер Tiingo, класс акций) заполняет архитектор. Инструмент не считает, пока хоть одно поле пусто." % PREREG_FILE, "",
@@ -1112,10 +1119,14 @@ class RawSource:
         return f
 
 
+RATE_LIMIT_EXTRA_SECONDS = 90
+RATE_LIMIT_AGAIN = "лимит источника цен исчерпан повторно"
+
+
 class LiveSource:
     """Живые источники. User-Agent SEC -- только из env SEC_USER_AGENT; токен Tiingo -- из env TIINGO_TOKEN (в журнал не попадает)."""
 
-    def __init__(self, sec_ua=None, token=None, pause=0.25, tiingo_max=None):
+    def __init__(self, sec_ua=None, token=None, pause=0.25, tiingo_max=None, clock=None, sleep=None):
         self.sec_ua = sec_ua if sec_ua is not None else os.environ.get("SEC_USER_AGENT", "")
         self.token = token if token is not None else os.environ.get("TIINGO_TOKEN", "")
         if not self.sec_ua.strip():
@@ -1124,6 +1135,23 @@ class LiveSource:
             raise NamedRefusal("NO_TIINGO_TOKEN", "не задан env TIINGO_TOKEN")
         self.pause, self.log = pause, []
         self.tiingo_max, self.tiingo_calls = tiingo_max, 0       # лимит обращений к Tiingo: с лимитом -- одна попытка, без повторов при отказе
+        self.clock, self.sleep = clock, sleep                    # подменяемые часы (-> datetime UTC) и сон (секунды); None -- настоящие
+        self.rate_waits = []                                     # ожидания сброса часового предела источника цен: не больше одного за запуск
+
+    def _now(self):
+        return self.clock() if self.clock else dt.datetime.now(dt.timezone.utc)
+
+    def _sleep(self, sec):
+        (self.sleep or time.sleep)(sec)
+
+    def _wait_for_price_limit(self, name):
+        """Первый HTTP 429 Tiingo за запуск (обычный режим): ждать до начала следующего часа UTC плюс 90 секунд. Запись -- в self.rate_waits."""
+        now = self._now()
+        until = now.replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1, seconds=RATE_LIMIT_EXTRA_SECONDS)
+        print("лимит источника цен: жду до %s UTC" % until.strftime("%H:%M"), flush=True)
+        self._sleep((until - now).total_seconds())
+        self.rate_waits.append({"started": now.isoformat(timespec="seconds"), "ended": self._now().isoformat(timespec="seconds"),
+                                "until": until.isoformat(timespec="seconds"), "request": name, "tiingo_request_number": self.tiingo_calls})
 
     def _get(self, name, url, headers, secret=None):
         err, raw = None, None
@@ -1132,11 +1160,12 @@ class LiveSource:
             f = Fetched(name, url.replace(secret, "***") if secret else url, None, "лимит обращений к Tiingo (%d) исчерпан: запрос не отправлялся" % self.tiingo_max)
             self.log.append(f)
             return f
-        for i in range(1 if (tiingo and self.tiingo_max is not None) else 3):
+        attempts, i = (1 if (tiingo and self.tiingo_max is not None) else 3), 0
+        while i < attempts:
             if tiingo:
                 self.tiingo_calls += 1
             try:
-                time.sleep(self.pause)
+                self._sleep(self.pause)
                 req = urllib.request.Request(url, headers=headers)
                 with urllib.request.urlopen(req, timeout=60) as r:
                     raw = r.read()
@@ -1144,7 +1173,14 @@ class LiveSource:
                 break
             except Exception as e:
                 err = str(e)[:200].replace(secret or "\0", "***")
-                time.sleep(1 + i)
+                if tiingo and self.tiingo_max is None and isinstance(e, urllib.error.HTTPError) and e.code == 429:
+                    if self.rate_waits:                       # ожидание за запуск уже было: сбой запроса, второго ожидания нет, три попытки не тратятся
+                        err = RATE_LIMIT_AGAIN
+                        break
+                    self._wait_for_price_limit(name)
+                    continue                                  # тот же запрос; попытка не потрачена
+                self._sleep(1 + i)
+                i += 1
         shown = url.replace(secret, "***") if secret else url
         f = Fetched(name, shown, raw, err)
         self.log.append(f)
@@ -1481,7 +1517,11 @@ def render_report(res, meta, probe=False):
               meta.get("table_sha256"), meta.get("table_version")),
           "- Время запуска: %s; Python %s; зависимости: %s" % (meta.get("started"), meta.get("python"), (
               ", ".join(meta.get("dependencies") or []) or NOT_RECORDED_PROBE) if probe else (", ".join(meta.get("dependencies") or []) or "только стандартная библиотека")),
-          "- Выгрузок: %d (контрольные суммы -- в run_info.json, сами ответы -- в папке raw/)" % meta.get("fetch_count", 0), "",
+          "- Выгрузок: %d (контрольные суммы -- в run_info.json, сами ответы -- в папке raw/)" % meta.get("fetch_count", 0)]
+    for w in meta.get("price_limit_waits") or []:
+        L.append("- Ожидание сброса часового предела источника цен: с %s до %s (UTC), на запросе %s (обращение к Tiingo № %s за запуск); тот же запрос повторён после ожидания. "
+                 "Это не отклонение по п. 8.3: входы не меняются." % (w["started"], w["ended"], w["request"], w["tiingo_request_number"]))
+    L += ["",
           "### Все попытки расчёта (в т. ч. с ошибкой)", "", "| Бумага | Дата | Вид | Результат |", "|---|---|---|---|"]
     L += ["| %s | %s | %s | %s |" % (a["ticker"], a["date"], a["kind"], "ок" if a["ok"] else "ОШИБКА: %s" % a["error"]) for a in res["attempts"]]
     L += ["", "## Команды", "", "```", "python3 tools/valuation_history.py --make-pin      # печатает файл закрепления (ничего не пишет)",
@@ -1543,6 +1583,11 @@ def write_run(out, res, fetched, meta, probe=False):
         fh.write(render_report(body, meta, probe))
 
 
+def rate_wait_meta(src):
+    """Запись ожидания сброса предела источника цен для run_info.json: ключ есть только у живого источника (у сохранённых ответов сети не было)."""
+    return {"price_limit_waits": list(src.rate_waits)} if hasattr(src, "rate_waits") else {}
+
+
 def run_meta(git_fn, pin_path):
     from importlib import metadata
     deps = sorted("%s==%s" % (d.metadata["Name"], d.version) for d in metadata.distributions() if d.metadata["Name"])
@@ -1598,6 +1643,7 @@ def selftest(src, tickers, out, root=ROOT):
     meta = {"commit": None, "pin_sha256": None, "table_sha256": G.table_info()["sha256"], "table_version": G.TABLE_VERSION,
             "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "python": sys.version.split()[0], "dependencies": [],
             "probe": True, "tickers": ts}
+    meta.update(rate_wait_meta(src))
     write_run(out, res, fetched, meta, probe=True)
     return res
 
@@ -1652,7 +1698,7 @@ def main(argv=None):
         pin, companies = check_lock(ROOT, git_fn, a.out)
         src = make_source(a)
         res, fetched = run_check(src, companies, out=a.out)
-        write_run(a.out, res, fetched, run_meta(git_fn, os.path.join(ROOT, PIN_FILE)))
+        write_run(a.out, res, fetched, dict(run_meta(git_fn, os.path.join(ROOT, PIN_FILE)), **rate_wait_meta(src)))
         print("готово: %s (вывод: %s)" % (a.out, res["overall"]))
         report_tail(a, src)
         return 4 if res["deviations"] else 0
