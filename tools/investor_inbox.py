@@ -9,6 +9,16 @@
 репозитории нет. Обработанным считается сообщение, с которым всё решено (ответ ушёл или запуск
 сделан). Не обработанное остаётся в Telegram и будет прочитано снова (но не старше 6 часов).
 
+Код выхода и журнал (issue #926): ненулевой выход ВСЕГДА сопровождается строкой в журнале запуска
+(что делали, к какому адресу без секретов, код ответа или тип ошибки) и ALARM в технический канал.
+Сетевой сбой ЧТЕНИЯ запросов (таймаут, обрыв, 429/5xx, нечитаемый ответ) — не падение: названная строка
+и код 0, потому что ничего не подтверждено и Telegram хранит апдейты до 24 часов, следующий запуск
+дочитает. Сбой, который повтор не лечит (401/403/404/409, не наш формат ответа), — по-прежнему код 1.
+Смещение: апдейт подтверждается только вторым getUpdates(offset = последний обработанный id + 1),
+после обработки. Сбой до подтверждения -> повторное чтение (не потеря); подтверждено -> не вернётся
+(нет повторной обработки). Подтверждение повторяется до 3 раз; если не прошло — код 1 и строка
+про возможный повтор.
+
 Секреты: TELEGRAM_INVESTOR_BOT_TOKEN, TELEGRAM_INVESTOR_CHAT_ID (канал инвестора, см.
 investor_channel.py), TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID (технический канал, notify()).
 Для запуска analyst.yml нужен `gh` с правом actions:write (GH_TOKEN) — подключает заявка с расписанием.
@@ -19,10 +29,13 @@ investor_channel.py), TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID (технически�
 """
 import csv
 import datetime as dt
+import json
 import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import llm_clients as L        # noqa: E402
@@ -341,25 +354,102 @@ def process_update(upd, ctx, io, launches):
     return True
 
 
+ACK_TRIES = 3
+GETUPDATES_ADDR = "https://api.telegram.org/bot***/getUpdates"      # адрес БЕЗ токена — только для журнала
+
+
+class ReadError(Exception):
+    """Telegram ответил, но не тем, чего ждём. transient: повтор может помочь (429/5xx)."""
+    def __init__(self, text, transient):
+        super().__init__(text)
+        self.transient = transient
+
+
+def _read_failure(e):
+    """(текст без секретов, transient) для исключения при чтении запросов. Неизвестный тип — НЕ transient:
+    неназванную причину молча в «код 0» не превращаем."""
+    if isinstance(e, ReadError):
+        return str(e), e.transient
+    if isinstance(e, urllib.error.HTTPError):
+        return "HTTP %d" % e.code, e.code == 429 or e.code >= 500
+    if isinstance(e, json.JSONDecodeError):
+        return "ответ пустой или не JSON", True
+    if isinstance(e, OSError):                                         # URLError, таймаут, обрыв, DNS
+        return "сеть: %s %s" % (type(e).__name__, str(getattr(e, "reason", e))[:100]), True
+    return "ошибка %s: %s" % (type(e).__name__, str(e)[:100]), False
+
+
+def _bad_updates(updates):
+    """Причина, по которой список апдейтов нельзя разбирать, или None."""
+    if not isinstance(updates, list):
+        return "result не список (%s)" % type(updates).__name__
+    for u in updates:
+        if not isinstance(u, dict) or isinstance(u.get("update_id"), bool) or not isinstance(u.get("update_id"), int):
+            return "апдейт без целого update_id"
+    return None
+
+
+def _log(io, text):
+    print(io["scrub"](text), flush=True)
+
+
 def run_once(ctx, io, get_updates):
     """get_updates(offset|None) -> список апдейтов; бросает исключение при отказе Telegram.
-    Возвращает код выхода: 0 — всё разобрано, 1 — были отказы."""
+    Возвращает код выхода: 0 — всё разобрано (или чтение не удалось по сети: ничего не потеряно),
+    1 — были отказы. Каждый ненулевой выход печатает причину."""
     try:
         updates = get_updates(None)
     except Exception as e:
-        io["notify"]("не удалось прочитать запросы инвестора: %s" % io["scrub"](repr(e))[:200], L.ALARM)
+        why, transient = _read_failure(e)
+        if transient:
+            msg = ("чтение запросов инвестора не удалось (%s, %s): %s; запросы остались в Telegram, "
+                   "следующий запуск их дочитает" % ("getUpdates", GETUPDATES_ADDR, why))
+            io["notify"](msg, L.INFO)
+            return 0
+        msg = ("не удалось прочитать запросы инвестора (getUpdates, %s): %s; повтор не поможет, нужна "
+               "проверка секрета/бота" % (GETUPDATES_ADDR, why))
+        io["notify"](msg, L.ALARM)
+        return 1
+    bad = _bad_updates(updates)
+    if bad:
+        msg = "ответ Telegram на getUpdates не разобран: %s; ничего не обработано и не подтверждено" % bad
+        io["notify"](msg, L.ALARM)
         return 1
     launches, last, ok = [0], None, True
-    for upd in sorted(updates, key=lambda u: u.get("update_id", 0)):
-        if not process_update(upd, ctx, io, launches):
+    for upd in sorted(updates, key=lambda u: u["update_id"]):
+        try:
+            done = process_update(upd, ctx, io, launches)
+        except Exception as e:                        # не роняем запуск: уже обработанные надо подтвердить
+            msg = ("запрос инвестора (update_id %s) не обработан из-за внутренней ошибки %s: %s; "
+                   "не подтверждён, будет прочитан снова (через 6 часов получит ответ «устарел»)"
+                   % (upd["update_id"], type(e).__name__, str(e)[:150]))
+            io["notify"](msg, L.ALARM)
+            done = False
+        if not done:
+            if ok:
+                _log(io, "запросы инвестора: update_id %s не обработан (ответ инвестору не ушёл или "
+                         "внутренняя ошибка; причина — в тревоге технического канала); остаётся в Telegram "
+                         "и будет прочитан снова, остальные после него ждут" % upd["update_id"])
             ok = False
             break                                     # дальше только после этого — порядок важен
         last = upd["update_id"]
     if last is not None:
-        try:
-            get_updates(last + 1)                     # подтверждение; ответ не используем
-        except Exception as e:
-            io["notify"]("не удалось подтвердить обработку запросов инвестора: %s" % io["scrub"](repr(e))[:200], L.ALARM)
+        sleep = io.get("sleep", time.sleep)
+        why = None
+        for i in range(ACK_TRIES):
+            try:
+                get_updates(last + 1)                 # подтверждение; ответ не используем
+                why = None
+                break
+            except Exception as e:
+                why = _read_failure(e)[0]
+                if i + 1 < ACK_TRIES:
+                    sleep(2 * (i + 1))
+        if why:
+            msg = ("не удалось подтвердить обработку запросов инвестора до update_id %s (getUpdates, %s, "
+                   "%d попытки): %s; при следующем запуске они будут прочитаны снова — возможен повтор "
+                   "ответа или запуска отчёта" % (last, GETUPDATES_ADDR, ACK_TRIES, why))
+            io["notify"](msg, L.ALARM)
             return 1
     return 0 if ok else 1
 
@@ -370,9 +460,16 @@ def _telegram_get_updates(token):
         if offset is not None:
             body["offset"] = offset
         j = L._post("https://api.telegram.org/bot%s/getUpdates" % token, {}, body, timeout=30)
+        if not isinstance(j, dict):
+            raise ReadError("ответ не объект JSON", True)
         if not j.get("ok"):
-            raise RuntimeError("Telegram ответил ошибкой: %s" % str(j)[:150])
-        return j.get("result") or []
+            code = j.get("error_code")
+            transient = isinstance(code, int) and (code == 429 or code >= 500)
+            raise ReadError("Telegram ответил ok=false, код %s: %s" % (code, str(j.get("description"))[:100]),
+                            transient)
+        if "result" not in j:                         # пустой список — норма; отсутствие поля — нет
+            raise ReadError("в ответе нет поля result", True)
+        return j["result"]
     return get
 
 
@@ -383,6 +480,24 @@ def link_base_from_env(env=os.environ):
     return base.rstrip("/") or None
 
 
+def _make_scrub(env):
+    """Из текста журнала уходят токены и идентификатор чата (все секреты, что видит этот запуск)."""
+    secrets = set()
+    for name in (IC.TOKEN_ENV, IC.CHAT_ENV, "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GH_TOKEN"):
+        v = env.get(name) or ""
+        if v:
+            secrets.add(v)
+            if v.lstrip("-"):
+                secrets.add(v.lstrip("-"))
+
+    def scrub(text):
+        text = L._scrub(text, "")
+        for v in sorted(secrets, key=len, reverse=True):
+            text = text.replace(v, "***")
+        return text
+    return scrub
+
+
 def main(argv=None, now=None, get_updates=None, launch=None, send=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv != ["--once"]:
@@ -390,22 +505,38 @@ def main(argv=None, now=None, get_updates=None, launch=None, send=None):
         return 2
     token = os.environ.get(IC.TOKEN_ENV) or ""
     chat = os.environ.get(IC.CHAT_ENV) or ""
-    missing = [n for n, v in ((IC.TOKEN_ENV, token), (IC.CHAT_ENV, chat)) if not v]
-    if missing:
-        L.notify("запросы инвестора: не задан секрет " + ", ".join(missing) + "; запросы не читаются", L.ALARM)
-        return 1
+    scrub = _make_scrub(os.environ)
+
+    def notify(text, level=L.INFO):
+        text = scrub(text)                            # и в журнал, и в технический канал — без секретов
+        print("[%s] запросы инвестора: %s" % (level, text), flush=True)   # журнал не молчит
+        return L.notify(text, level)
+
+    step = "проверка секретов"
     try:
-        tickers = read_watchlist()
-    except Exception as e:
-        L.notify("запросы инвестора: не прочитан config/watchlist.csv: %s" % repr(e)[:150], L.ALARM)
+        missing = [n for n, v in ((IC.TOKEN_ENV, token), (IC.CHAT_ENV, chat)) if not v]
+        if missing:
+            notify("не задан секрет " + ", ".join(missing) + "; запросы не читаются", L.ALARM)
+            return 1
+        step = "чтение config/watchlist.csv"
+        try:
+            tickers = read_watchlist()
+        except Exception as e:
+            notify("не прочитан config/watchlist.csv: %s" % repr(e)[:150], L.ALARM)
+            return 1
+        step = "поиск глубоких отчётов в Reports/base"
+        reports = scan_reports()
+        ctx = {"tickers": tickers, "reports": reports, "names": names_from_reports(reports),
+               "today": (now or dt.datetime.now(dt.timezone.utc)).date(),
+               "now": now or dt.datetime.now(dt.timezone.utc),
+               "link_base": link_base_from_env(), "own_chat": chat}
+        io = {"send": send or IC.send_investor, "notify": notify, "launch": launch or gh_launch,
+              "scrub": scrub}
+        step = "чтение и обработка запросов"
+        return run_once(ctx, io, get_updates or _telegram_get_updates(token))
+    except Exception as e:                            # последний рубеж: причина названа, не голый traceback
+        notify("необработанная ошибка на шаге «%s»: %s: %s" % (step, type(e).__name__, str(e)[:150]), L.ALARM)
         return 1
-    reports = scan_reports()
-    ctx = {"tickers": tickers, "reports": reports, "names": names_from_reports(reports),
-           "today": (now or dt.datetime.now(dt.timezone.utc)).date(), "now": now or dt.datetime.now(dt.timezone.utc),
-           "link_base": link_base_from_env(), "own_chat": chat}
-    io = {"send": send or IC.send_investor, "notify": L.notify, "launch": launch or gh_launch,
-          "scrub": lambda s: L._scrub(s, token)}
-    return run_once(ctx, io, get_updates or _telegram_get_updates(token))
 
 
 if __name__ == "__main__":
