@@ -1,0 +1,1446 @@
+{
+ "meta": {
+  "commit": "9c631fa52d6ff7c037799a85b7ca7574be19b099",
+  "pin_sha256": "398dc520c725d764f5273c5d2d9ab95e19b31fb69d8241ac84d638447c4c3477",
+  "table_sha256": "eb9d1e81c4d562045f8b325087a35887157938a718b278388045d435ae9a72d7",
+  "table_version": "2026-12-09/1",
+  "params": {
+   "tool_version": "2026-12-08/1",
+   "tickers": [
+    "ADBE",
+    "AMZN",
+    "ASTS",
+    "AVGO",
+    "CBRS",
+    "CELH",
+    "DLO",
+    "FOUR",
+    "GOOG",
+    "IONQ",
+    "ISRG",
+    "LLY",
+    "MA",
+    "MELI",
+    "META",
+    "MP",
+    "MSFT",
+    "NBIS",
+    "NFLX",
+    "NVDA",
+    "NVO",
+    "OKLO",
+    "ORCL",
+    "OSCR",
+    "PLTR",
+    "RDDT",
+    "RKLB",
+    "SHOP",
+    "SMR",
+    "SNPS",
+    "SOFI",
+    "SPCX",
+    "SPGI",
+    "UBER"
+   ],
+   "benchmark": "VOO",
+   "dates": [
+    "2021-12-31",
+    "2022-12-30"
+   ],
+   "end": "2026-11-30",
+   "calendar_days": {
+    "2021-12-31": 1795,
+    "2022-12-30": 1431
+   },
+   "days_in_year": 365,
+   "panel_date": "2018-12-31",
+   "outcome_window": [
+    "2019-01-01",
+    "2023-12-31"
+   ],
+   "outcome_periods": 5,
+   "thresholds": {
+    "min_papers": 3,
+    "fail_diff_pp": "-5.00",
+    "fail_share": "k > n/2",
+    "margin_keep_pp": "-5.00",
+    "min_reports_panel": 3
+   },
+   "annual_form": "10-K",
+   "filing_rule": "filed < D (строго)",
+   "price_field": "close (нескорректированное закрытие дня D)",
+   "return_field": "adjClose",
+   "tiingo_start": "2009-01-01",
+   "table_version": "2026-12-09/1"
+  },
+  "started": "2026-12-14T12:01:50+00:00",
+  "python": "3.14.4",
+  "dependencies": [
+   "Automat==25.4.16",
+   "Jinja2==3.1.6",
+   "MarkupSafe==3.0.3",
+   "PyGObject==3.56.2",
+   "PyHamcrest==2.1.0",
+   "PyJWT==2.10.1",
+   "PyYAML==6.0.3",
+   "Pygments==2.19.2",
+   "Twisted==25.5.0",
+   "WALinuxAgent==2.15.0.1",
+   "argcomplete==3.8.0",
+   "attrs==25.4.0",
+   "autocommand==2.2.2",
+   "babel==2.17.0",
+   "bcc==0.35.0",
+   "bcrypt==5.0.0",
+   "blinker==1.9.0",
+   "boto3==1.40.72",
+   "botocore==1.40.72",
+   "certifi==2026.1.4",
+   "chardet==5.2.0",
+   "click==8.1.8",
+   "command-not-found==0.3",
+   "configobj==5.0.9",
+   "constantly==23.10.4",
+   "crit==4.2",
+   "cryptography==46.0.5",
+   "dbus-python==1.4.0",
+   "distro-info==1.15+ubuntu0.1",
+   "distro==1.9.0",
+   "filelock==4.3.2",
+   "httplib2==0.22.0",
+   "hyperlink==21.0.0",
+   "idna==3.11",
+   "incremental==24.7.2",
+   "inflect==7.5.0",
+   "jaraco.context==6.0.1",
+   "jaraco.functools==4.1.0",
+   "jaraco.text==4.0.0",
+   "jmespath==1.0.1",
+   "jsonpatch==1.32",
+   "jsonpointer==2.4",
+   "jsonschema-specifications==2023.12.1",
+   "jsonschema==4.19.2",
+   "launchpadlib==2.1.0",
+   "lazr.restfulclient==0.14.6",
+   "lazr.uri==1.0.6",
+   "libpass==1.9.3",
+   "linkify-it-py==2.0.3",
+   "markdown-it-py==3.0.0",
+   "mdurl==0.1.2",
+   "more-itertools==10.8.0",
+   "netaddr==1.3.0",
+   "netifaces==0.11.0",
+   "oauthlib==3.3.1",
+   "packaging==26.0",
+   "pexpect==4.9.0",
+   "pip==25.1.1",
+   "pipx==1.17.10",
+   "platformdirs==4.14.9",
+   "protobuf==4.21.12",
+   "ptyprocess==0.7.0",
+   "pyOpenSSL==25.3.0",
+   "pyasn1==0.6.3",
+   "pyasn1_modules==0.4.1",
+   "pycriu==4.2",
+   "pyparsing==3.3.2",
+   "pyserial==3.5",
+   "python-apt==3.1.0+ubuntu1.1",
+   "python-dateutil==2.9.0",
+   "python-debian==1.0.1+ubuntu2",
+   "python-magic==0.4.27",
+   "referencing==0.36.2",
+   "requests==2.32.5",
+   "rich==13.9.4",
+   "rpds-py==0.27.1",
+   "s3transfer==0.14.0",
+   "service-identity==24.2.0",
+   "setuptools==78.1.1",
+   "six==1.17.0",
+   "sos==4.11.2",
+   "ssh-import-id==5.11",
+   "systemd-python==235",
+   "typeguard==4.4.4",
+   "typing_extensions==4.15.0",
+   "ubuntu-pro-client==8001",
+   "uc-micro-py==1.0.3",
+   "ufw==0.36.2",
+   "urllib3==2.6.3",
+   "userpath==1.9.2",
+   "wadllib==2.0.0",
+   "wheel==0.46.3",
+   "zipp==3.23.0",
+   "zope.interface==8.2",
+   "zstandard==0.25.0"
+  ],
+  "tool_sha256": "eec1485ec707ca9ac6440117e6d491b31e0b8a9954ee0fe61274d9eb9b23804b",
+  "price_limit_waits": [
+   {
+    "started": "2026-12-14T11:25:54+00:00",
+    "ended": "2026-12-14T12:01:30+00:00",
+    "until": "2026-12-14T12:01:30+00:00",
+    "request": "tiingo_prices_RKLB",
+    "tiingo_request_number": 51
+   }
+  ],
+  "fetch_count": 157,
+  "price_fetched": "2026-12-14"
+ },
+ "fetched": [
+  {
+   "name": "sec_facts_796343",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000796343.json",
+   "fetched_at": "2026-12-14T11:25:06+00:00",
+   "sha256": "86a5689aa9aa7b0f9e95be21b48b0305376e014c8dbf3b8bb3b4b131f1b6a0c4",
+   "error": null,
+   "bytes": 4334956
+  },
+  {
+   "name": "sec_subs_796343",
+   "url": "https://data.sec.gov/submissions/CIK0000796343.json",
+   "fetched_at": "2026-12-14T11:25:07+00:00",
+   "sha256": "27765499df27a595be086682325c900cde543f367a17551569e9f28c47cfe667",
+   "error": null,
+   "bytes": 161902
+  },
+  {
+   "name": "sec_subs_page_CIK0000796343-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0000796343-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:07+00:00",
+   "sha256": "f0efabbbf911802139948eeb8e0824ad40d17a9273ddbb30b13c85ffed4d9e0e",
+   "error": null,
+   "bytes": 259313
+  },
+  {
+   "name": "tiingo_prices_ADBE",
+   "url": "https://api.tiingo.com/tiingo/daily/ADBE/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:08+00:00",
+   "sha256": "1a35aebd6e3d710903c0f002acc81b83cd124ff876d98ead1e8b7f81caafa2cd",
+   "error": null,
+   "bytes": 1015054
+  },
+  {
+   "name": "tiingo_meta_ADBE",
+   "url": "https://api.tiingo.com/tiingo/daily/ADBE?token=***",
+   "fetched_at": "2026-12-14T11:25:08+00:00",
+   "sha256": "b12ad86bc8684e7c093e766267d0ee3910363cb9993278c2d280804bdccacdb4",
+   "error": null,
+   "bytes": 1050
+  },
+  {
+   "name": "sec_facts_1018724",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001018724.json",
+   "fetched_at": "2026-12-14T11:25:08+00:00",
+   "sha256": "acddb7c0a6973a1fd08372de3b292298a34eae7f42a7eedc4bdebd3ac659c8fd",
+   "error": null,
+   "bytes": 4554378
+  },
+  {
+   "name": "sec_subs_1018724",
+   "url": "https://data.sec.gov/submissions/CIK0001018724.json",
+   "fetched_at": "2026-12-14T11:25:09+00:00",
+   "sha256": "718793cf61a484505c028d5d5fa3e0ae623a76f8e30f3b1a095fe36d00119d7b",
+   "error": null,
+   "bytes": 159820
+  },
+  {
+   "name": "sec_subs_page_CIK0001018724-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001018724-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:09+00:00",
+   "sha256": "6ffcb5898153ee0284bc4c375f40aa95e78724fb3c797e07320cd1813c36e168",
+   "error": null,
+   "bytes": 316232
+  },
+  {
+   "name": "sec_subs_page_CIK0001018724-submissions-002.json",
+   "url": "https://data.sec.gov/submissions/CIK0001018724-submissions-002.json",
+   "fetched_at": "2026-12-14T11:25:10+00:00",
+   "sha256": "414b4bac5786fdd2ea851dbbda1fff6b39d8281ca2133bc700661d58d44e0293",
+   "error": null,
+   "bytes": 26874
+  },
+  {
+   "name": "tiingo_prices_AMZN",
+   "url": "https://api.tiingo.com/tiingo/daily/AMZN/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:10+00:00",
+   "sha256": "3c9998a570bc377193667e153716c955803b716255713444d9fb08c723d7234a",
+   "error": null,
+   "bytes": 1043775
+  },
+  {
+   "name": "tiingo_meta_AMZN",
+   "url": "https://api.tiingo.com/tiingo/daily/AMZN?token=***",
+   "fetched_at": "2026-12-14T11:25:10+00:00",
+   "sha256": "8b3ed9eb1954e8cfd352bbd28cfebd358855884b76d5e251165713db1779c0d9",
+   "error": null,
+   "bytes": 1619
+  },
+  {
+   "name": "sec_facts_1780312",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001780312.json",
+   "fetched_at": "2026-12-14T11:25:11+00:00",
+   "sha256": "8831ec35705d0141bf7a8a401a0866f12ed1ea6b472a1ed11cc860c12578dba8",
+   "error": null,
+   "bytes": 1169803
+  },
+  {
+   "name": "sec_subs_1780312",
+   "url": "https://data.sec.gov/submissions/CIK0001780312.json",
+   "fetched_at": "2026-12-14T11:25:11+00:00",
+   "sha256": "fe97d7217627997a3b5576a2d3c38db423227e3f8a38a53808ee25f19bb46fca",
+   "error": null,
+   "bytes": 102405
+  },
+  {
+   "name": "tiingo_prices_ASTS",
+   "url": "https://api.tiingo.com/tiingo/daily/ASTS/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:11+00:00",
+   "sha256": "b5cc83e7447acf0f7a027330b1e35da20be2ea8d77cf1234506c5c00984054f6",
+   "error": null,
+   "bytes": 385923
+  },
+  {
+   "name": "tiingo_meta_ASTS",
+   "url": "https://api.tiingo.com/tiingo/daily/ASTS?token=***",
+   "fetched_at": "2026-12-14T11:25:12+00:00",
+   "sha256": "9b9e08af2025dde5e8b2ff78b394bfe4b9487e21a1ac1fb1426e3e04db0e80b7",
+   "error": null,
+   "bytes": 195
+  },
+  {
+   "name": "sec_facts_1730168",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001730168.json",
+   "fetched_at": "2026-12-14T11:25:12+00:00",
+   "sha256": "3bdb6644c12addf1e63c4dc861008d7804fbf3d3f5aa6eb9b97f72c0e89a7adf",
+   "error": null,
+   "bytes": 2351559
+  },
+  {
+   "name": "sec_subs_1730168",
+   "url": "https://data.sec.gov/submissions/CIK0001730168.json",
+   "fetched_at": "2026-12-14T11:25:12+00:00",
+   "sha256": "d5524aea93d0cfb2691ee8453eabcfeaba8f72cee4f0ef9628a9822b69d93ef5",
+   "error": null,
+   "bytes": 160409
+  },
+  {
+   "name": "tiingo_prices_AVGO",
+   "url": "https://api.tiingo.com/tiingo/daily/AVGO/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:13+00:00",
+   "sha256": "99101a34ae2a608b6decebf71ad1fc32f82531c23e6ed463ba010b315a74b026",
+   "error": null,
+   "bytes": 1110957
+  },
+  {
+   "name": "tiingo_meta_AVGO",
+   "url": "https://api.tiingo.com/tiingo/daily/AVGO?token=***",
+   "fetched_at": "2026-12-14T11:25:13+00:00",
+   "sha256": "bf2a3a95613ab00733c737ef45cbd0a93ed9769d3c79db2f25d3bebbef6b9fcf",
+   "error": null,
+   "bytes": 488
+  },
+  {
+   "name": "sec_facts_2021728",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0002021728.json",
+   "fetched_at": "2026-12-14T11:25:13+00:00",
+   "sha256": "399d71535b5ee9cf850a9022c4ff516e0be327faeb967a396de7b04741f7cf98",
+   "error": null,
+   "bytes": 203152
+  },
+  {
+   "name": "sec_subs_2021728",
+   "url": "https://data.sec.gov/submissions/CIK0002021728.json",
+   "fetched_at": "2026-12-14T11:25:14+00:00",
+   "sha256": "bafc0799d082066b8a316699ea5b73dd7faa372ac6a0e94e4974e6a04579f718",
+   "error": null,
+   "bytes": 24923
+  },
+  {
+   "name": "tiingo_prices_CBRS",
+   "url": "https://api.tiingo.com/tiingo/daily/CBRS/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:14+00:00",
+   "sha256": "f4af6efa5734a19a5f3cd96434ad5f8f94cf0c9b0b523a269dc69b04dedfceef",
+   "error": null,
+   "bytes": 31593
+  },
+  {
+   "name": "sec_facts_1341766",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001341766.json",
+   "fetched_at": "2026-12-14T11:25:15+00:00",
+   "sha256": "0476ab084005c26525408d0e23a1274b6858f9aed3abae19b320813e10a276fd",
+   "error": null,
+   "bytes": 1984490
+  },
+  {
+   "name": "sec_subs_1341766",
+   "url": "https://data.sec.gov/submissions/CIK0001341766.json",
+   "fetched_at": "2026-12-14T11:25:15+00:00",
+   "sha256": "7cf40bb210c88f36e0f26693c7239dac37a0f9629b4062816454e2e53f6096c7",
+   "error": null,
+   "bytes": 159436
+  },
+  {
+   "name": "sec_subs_page_CIK0001341766-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001341766-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:15+00:00",
+   "sha256": "085bb19f1cfa329cecf99765709e3960517385ffcdf77bac49abf3a0130db6fa",
+   "error": null,
+   "bytes": 39655
+  },
+  {
+   "name": "tiingo_prices_CELH",
+   "url": "https://api.tiingo.com/tiingo/daily/CELH/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:16+00:00",
+   "sha256": "4a721e93f99d9557060bd6163b45d0554f57d7fbb1a97c9f0dabc84c4dfc2b57",
+   "error": null,
+   "bytes": 627840
+  },
+  {
+   "name": "tiingo_meta_CELH",
+   "url": "https://api.tiingo.com/tiingo/daily/CELH?token=***",
+   "fetched_at": "2026-12-14T11:25:16+00:00",
+   "sha256": "d00b45e401c332800c2035396d9fc1c417ef76afdfba92e69c6abb8760938e5d",
+   "error": null,
+   "bytes": 506
+  },
+  {
+   "name": "sec_facts_1846832",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001846832.json",
+   "fetched_at": "2026-12-14T11:25:16+00:00",
+   "sha256": "864929382d53705a2902a3ff77892742de1189b4a9449b7d3f215d3a882df12d",
+   "error": null,
+   "bytes": 385611
+  },
+  {
+   "name": "sec_subs_1846832",
+   "url": "https://data.sec.gov/submissions/CIK0001846832.json",
+   "fetched_at": "2026-12-14T11:25:17+00:00",
+   "sha256": "1eaab3f473c16a624ba73503768ababfaf7743812e00e47394a211c25fce56a3",
+   "error": null,
+   "bytes": 26990
+  },
+  {
+   "name": "tiingo_prices_DLO",
+   "url": "https://api.tiingo.com/tiingo/daily/DLO/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:17+00:00",
+   "sha256": "29378c4f1d8fa13319d90d5e35fd1c81aa6676b8b639106f1955c21826575ab5",
+   "error": null,
+   "bytes": 342157
+  },
+  {
+   "name": "tiingo_meta_DLO",
+   "url": "https://api.tiingo.com/tiingo/daily/DLO?token=***",
+   "fetched_at": "2026-12-14T11:25:17+00:00",
+   "sha256": "a2e6fb1d4484a4f080d05bc0498a984f35b85ed365488ecc6360e4da97d3c007",
+   "error": null,
+   "bytes": 162
+  },
+  {
+   "name": "sec_facts_1794669",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001794669.json",
+   "fetched_at": "2026-12-14T11:25:18+00:00",
+   "sha256": "c0167ec236785acc097c791deab6747325ff813c91cb4d0de612dd4c4df95b2f",
+   "error": null,
+   "bytes": 1663452
+  },
+  {
+   "name": "sec_subs_1794669",
+   "url": "https://data.sec.gov/submissions/CIK0001794669.json",
+   "fetched_at": "2026-12-14T11:25:18+00:00",
+   "sha256": "eed95659e3fb1a51018fedbfec1fd6cb9e1707d1cf5f840819af1e79a1452092",
+   "error": null,
+   "bytes": 85691
+  },
+  {
+   "name": "tiingo_prices_FOUR",
+   "url": "https://api.tiingo.com/tiingo/daily/FOUR/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:19+00:00",
+   "sha256": "6f7124e538323fbb907cf5dd91a57a56818b795d198cab5e184067b5f50ba2a5",
+   "error": null,
+   "bytes": 359049
+  },
+  {
+   "name": "tiingo_meta_FOUR",
+   "url": "https://api.tiingo.com/tiingo/daily/FOUR?token=***",
+   "fetched_at": "2026-12-14T11:25:19+00:00",
+   "sha256": "68933bd461d3b2ae4cec90bef62f8db226dca9515971287cb5f9a27305414c43",
+   "error": null,
+   "bytes": 424
+  },
+  {
+   "name": "sec_facts_1652044",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001652044.json",
+   "fetched_at": "2026-12-14T11:25:19+00:00",
+   "sha256": "e4b7685f57b8d6fc9be74c23dc891dfd81de5716d0551338914385fa11bf43a6",
+   "error": null,
+   "bytes": 3251685
+  },
+  {
+   "name": "sec_subs_1652044",
+   "url": "https://data.sec.gov/submissions/CIK0001652044.json",
+   "fetched_at": "2026-12-14T11:25:20+00:00",
+   "sha256": "a94971a8d7ac78460f39a1cbd217408fbf7b07bd1ce2950796677f23ae592414",
+   "error": null,
+   "bytes": 152467
+  },
+  {
+   "name": "sec_subs_page_CIK0001652044-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001652044-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:20+00:00",
+   "sha256": "5b803cd9c6a96bbbea5719c9466f229996e181640477eb8c0085a33246ce4304",
+   "error": null,
+   "bytes": 273845
+  },
+  {
+   "name": "tiingo_prices_GOOG",
+   "url": "https://api.tiingo.com/tiingo/daily/GOOG/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:21+00:00",
+   "sha256": "1cb74e4c40a22feca716c5d71770edb643847f86e46af1d75c4c749b7cb7e8c1",
+   "error": null,
+   "bytes": 831392
+  },
+  {
+   "name": "tiingo_meta_GOOG",
+   "url": "https://api.tiingo.com/tiingo/daily/GOOG?token=***",
+   "fetched_at": "2026-12-14T11:25:21+00:00",
+   "sha256": "b33b6d8ccb7bead50882bde79f72a330716d7a997f427426c91618854fecc1ee",
+   "error": null,
+   "bytes": 971
+  },
+  {
+   "name": "sec_facts_1824920",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001824920.json",
+   "fetched_at": "2026-12-14T11:25:21+00:00",
+   "sha256": "249c17a2c1d9e36c3f7aae76afcb519e4464e0af71397be8e3ae4ff14be94aa1",
+   "error": null,
+   "bytes": 1208867
+  },
+  {
+   "name": "sec_subs_1824920",
+   "url": "https://data.sec.gov/submissions/CIK0001824920.json",
+   "fetched_at": "2026-12-14T11:25:22+00:00",
+   "sha256": "248f8e6bc8a922bafded8c3cb0f9130dab7ae163f1a1509d9a831dd0e04c17d6",
+   "error": null,
+   "bytes": 101598
+  },
+  {
+   "name": "tiingo_prices_IONQ",
+   "url": "https://api.tiingo.com/tiingo/daily/IONQ/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:22+00:00",
+   "sha256": "562bb6213fdba1b79c195f08649cabe6d8e5200a003dc2ba2690317f77ddd7fd",
+   "error": null,
+   "bytes": 325157
+  },
+  {
+   "name": "tiingo_meta_IONQ",
+   "url": "https://api.tiingo.com/tiingo/daily/IONQ?token=***",
+   "fetched_at": "2026-12-14T11:25:22+00:00",
+   "sha256": "d5969afa99548c1a1ba0064fb240787488e3560e451e308ac0b376d0b7e8ee5f",
+   "error": null,
+   "bytes": 133
+  },
+  {
+   "name": "sec_facts_1035267",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001035267.json",
+   "fetched_at": "2026-12-14T11:25:23+00:00",
+   "sha256": "d578eb4badb770a0bc4d6c3108818e197c42f62ac62728431139f877f9108f0d",
+   "error": null,
+   "bytes": 4206424
+  },
+  {
+   "name": "sec_subs_1035267",
+   "url": "https://data.sec.gov/submissions/CIK0001035267.json",
+   "fetched_at": "2026-12-14T11:25:23+00:00",
+   "sha256": "11d6df443ab641712cd8923e9d5cc8971e6eea9aa20879abf59ed61acd440ea0",
+   "error": null,
+   "bytes": 157648
+  },
+  {
+   "name": "sec_subs_page_CIK0001035267-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001035267-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:24+00:00",
+   "sha256": "cbdd36047faf9d9369a72d3f7c639b23b1520278f7e945b5cfdd0952e63131d6",
+   "error": null,
+   "bytes": 222373
+  },
+  {
+   "name": "tiingo_prices_ISRG",
+   "url": "https://api.tiingo.com/tiingo/daily/ISRG/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:24+00:00",
+   "sha256": "e9a31c539cc17a0fda926aef8fa9ed6ad0dcd270c93fdce578854f51fa6ee44e",
+   "error": null,
+   "bytes": 1091306
+  },
+  {
+   "name": "tiingo_meta_ISRG",
+   "url": "https://api.tiingo.com/tiingo/daily/ISRG?token=***",
+   "fetched_at": "2026-12-14T11:25:24+00:00",
+   "sha256": "4cf3611617c9b76ba4cada2ad80b04ca30b1f5eff24d769fbed756463858dcc9",
+   "error": null,
+   "bytes": 1813
+  },
+  {
+   "name": "sec_facts_59478",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000059478.json",
+   "fetched_at": "2026-12-14T11:25:25+00:00",
+   "sha256": "72ec001637e16887021c76251eaf05056bdaaf9a4e68ef62316b9be99861dbdc",
+   "error": null,
+   "bytes": 3550873
+  },
+  {
+   "name": "sec_subs_59478",
+   "url": "https://data.sec.gov/submissions/CIK0000059478.json",
+   "fetched_at": "2026-12-14T11:25:25+00:00",
+   "sha256": "aabeedd119ad0054255a384f7d7a0552dc74669773d061d5207175a5e95e352d",
+   "error": null,
+   "bytes": 159303
+  },
+  {
+   "name": "sec_subs_page_CIK0000059478-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0000059478-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:26+00:00",
+   "sha256": "37bd28dce13918a71ddb0a4866ba406e4bdf9d8054ea215369ce37a15ad4ebc3",
+   "error": null,
+   "bytes": 318779
+  },
+  {
+   "name": "sec_subs_page_CIK0000059478-submissions-002.json",
+   "url": "https://data.sec.gov/submissions/CIK0000059478-submissions-002.json",
+   "fetched_at": "2026-12-14T11:25:26+00:00",
+   "sha256": "c29aeb3995232445cec6e74940f35195412f5ea4a33e9e318f66805118cbece1",
+   "error": null,
+   "bytes": 149415
+  },
+  {
+   "name": "tiingo_prices_LLY",
+   "url": "https://api.tiingo.com/tiingo/daily/LLY/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:27+00:00",
+   "sha256": "57d7cc36cfaff2d0d54397efea7d319fec9f3a47f3bf3bc1d730263725c3735b",
+   "error": null,
+   "bytes": 1154715
+  },
+  {
+   "name": "tiingo_meta_LLY",
+   "url": "https://api.tiingo.com/tiingo/daily/LLY?token=***",
+   "fetched_at": "2026-12-14T11:25:27+00:00",
+   "sha256": "87b6e565c26abd4378833350c7996dad7d7ec8bfd875961c52ae683241afefe1",
+   "error": null,
+   "bytes": 1160
+  },
+  {
+   "name": "sec_facts_1141391",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001141391.json",
+   "fetched_at": "2026-12-14T11:25:27+00:00",
+   "sha256": "eec2f64179fe268380a6f9f4b5e3da53a9c1c5adb988aa31cc40c8372c0d8899",
+   "error": null,
+   "bytes": 4182087
+  },
+  {
+   "name": "sec_subs_1141391",
+   "url": "https://data.sec.gov/submissions/CIK0001141391.json",
+   "fetched_at": "2026-12-14T11:25:28+00:00",
+   "sha256": "cad482206120b42d871aa47755a87b3e25838722d3e445fe2569e80fdbb8718c",
+   "error": null,
+   "bytes": 159973
+  },
+  {
+   "name": "sec_subs_page_CIK0001141391-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001141391-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:28+00:00",
+   "sha256": "f5cf755b47e56eb95ad107d8cf85bb1919905375039eff75c5d800ca5cb0b34f",
+   "error": null,
+   "bytes": 225588
+  },
+  {
+   "name": "tiingo_prices_MA",
+   "url": "https://api.tiingo.com/tiingo/daily/MA/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:28+00:00",
+   "sha256": "cf0b8556276c67a9362d4cadce6b6bfa590c4f0e225230739a04db70a7cdea22",
+   "error": null,
+   "bytes": 1160223
+  },
+  {
+   "name": "tiingo_meta_MA",
+   "url": "https://api.tiingo.com/tiingo/daily/MA?token=***",
+   "fetched_at": "2026-12-14T11:25:29+00:00",
+   "sha256": "3ad5dad2df64206cccf912d9aca6c6546caa928c08e84d715295d29a8559c2fc",
+   "error": null,
+   "bytes": 1047
+  },
+  {
+   "name": "sec_facts_1099590",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001099590.json",
+   "fetched_at": "2026-12-14T11:25:30+00:00",
+   "sha256": "e7b725c9e3a1ca27d9c8707a14942593e169a58357164b0aa00f7fd49b26e80f",
+   "error": null,
+   "bytes": 3956078
+  },
+  {
+   "name": "sec_subs_1099590",
+   "url": "https://data.sec.gov/submissions/CIK0001099590.json",
+   "fetched_at": "2026-12-14T11:25:30+00:00",
+   "sha256": "1ac852d2cc5de79b459b94a78858cd35231b8b77446fd7a5c6e2427b668181dd",
+   "error": null,
+   "bytes": 134784
+  },
+  {
+   "name": "tiingo_prices_MELI",
+   "url": "https://api.tiingo.com/tiingo/daily/MELI/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:30+00:00",
+   "sha256": "0907f96d8a1dea17e6c7a28c1a7ecf88abad23be8d67bce7649ce18a504b76c2",
+   "error": null,
+   "bytes": 1094555
+  },
+  {
+   "name": "tiingo_meta_MELI",
+   "url": "https://api.tiingo.com/tiingo/daily/MELI?token=***",
+   "fetched_at": "2026-12-14T11:25:31+00:00",
+   "sha256": "c1dde91700978a83b143702f1152a87a525588ff241d6fae3eba42833bc0ef6b",
+   "error": null,
+   "bytes": 871
+  },
+  {
+   "name": "sec_facts_1326801",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001326801.json",
+   "fetched_at": "2026-12-14T11:25:31+00:00",
+   "sha256": "f8e539cea9d363752df2f9bb33078c19ae897ff7f34d49fe4d9a732d032b94f7",
+   "error": null,
+   "bytes": 2810958
+  },
+  {
+   "name": "sec_subs_1326801",
+   "url": "https://data.sec.gov/submissions/CIK0001326801.json",
+   "fetched_at": "2026-12-14T11:25:31+00:00",
+   "sha256": "d029f43fd648202cc0289ee8e9ac57d2e3c265e08c2e1c91a38a2085dcbe1ac7",
+   "error": null,
+   "bytes": 157200
+  },
+  {
+   "name": "sec_subs_page_CIK0001326801-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001326801-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:32+00:00",
+   "sha256": "d99910a7fca617b1a5a7262aef89b44df4011bea1c13f1a8244a360c35b4fe42",
+   "error": null,
+   "bytes": 315453
+  },
+  {
+   "name": "sec_subs_page_CIK0001326801-submissions-002.json",
+   "url": "https://data.sec.gov/submissions/CIK0001326801-submissions-002.json",
+   "fetched_at": "2026-12-14T11:25:32+00:00",
+   "sha256": "d44bd42355c1f5975ee0edcbdcf8cf0e003f4da8d7d37f30cac878264f619730",
+   "error": null,
+   "bytes": 195039
+  },
+  {
+   "name": "tiingo_prices_META",
+   "url": "https://api.tiingo.com/tiingo/daily/META/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:33+00:00",
+   "sha256": "16301361365d765cc57c5caee63250a85aed5820f25c90596981ae0f9c68904e",
+   "error": null,
+   "bytes": 949718
+  },
+  {
+   "name": "tiingo_meta_META",
+   "url": "https://api.tiingo.com/tiingo/daily/META?token=***",
+   "fetched_at": "2026-12-14T11:25:33+00:00",
+   "sha256": "3378c7a2d465a4dbae9713ffecdb3d094408e06f63573a6909506fbe755b408c",
+   "error": null,
+   "bytes": 1133
+  },
+  {
+   "name": "sec_facts_1801368",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001801368.json",
+   "fetched_at": "2026-12-14T11:25:34+00:00",
+   "sha256": "491200bc0dba49dcd9914e3bef5e9990d0878d2fba03b15287a32bea10670baf",
+   "error": null,
+   "bytes": 1489538
+  },
+  {
+   "name": "sec_subs_1801368",
+   "url": "https://data.sec.gov/submissions/CIK0001801368.json",
+   "fetched_at": "2026-12-14T11:25:34+00:00",
+   "sha256": "932c51ee0d19a498e3d354bc4fe3f51f8c130d4f2acfb1d20ce2ba17f6dc10d3",
+   "error": null,
+   "bytes": 87735
+  },
+  {
+   "name": "tiingo_prices_MP",
+   "url": "https://api.tiingo.com/tiingo/daily/MP/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:34+00:00",
+   "sha256": "3c75cf1fd87af3a1da07cebaf8135a685b022bee3d96db06ce7416ad6afce025",
+   "error": null,
+   "bytes": 357618
+  },
+  {
+   "name": "tiingo_meta_MP",
+   "url": "https://api.tiingo.com/tiingo/daily/MP?token=***",
+   "fetched_at": "2026-12-14T11:25:35+00:00",
+   "sha256": "76e39b39693ba29f79976fe07a00659f0f5a2ca042f8feca021842bf6bebb39f",
+   "error": null,
+   "bytes": 157
+  },
+  {
+   "name": "sec_facts_789019",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000789019.json",
+   "fetched_at": "2026-12-14T11:25:35+00:00",
+   "sha256": "8c1903c041f5c27e86ed15f37debb1f41882b7904bba129ef9edc76478b1e8ea",
+   "error": null,
+   "bytes": 4938072
+  },
+  {
+   "name": "sec_subs_789019",
+   "url": "https://data.sec.gov/submissions/CIK0000789019.json",
+   "fetched_at": "2026-12-14T11:25:36+00:00",
+   "sha256": "d703510240333bf6f8f1e268dc95041631096750453829139c3a2a15067fd453",
+   "error": null,
+   "bytes": 186426
+  },
+  {
+   "name": "sec_subs_page_CIK0000789019-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0000789019-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:36+00:00",
+   "sha256": "cf19bd1241f45ed6bc84799470f2226c1a8d04433f3a0b2f0aa89dcd84fa0ab7",
+   "error": null,
+   "bytes": 307457
+  },
+  {
+   "name": "sec_subs_page_CIK0000789019-submissions-002.json",
+   "url": "https://data.sec.gov/submissions/CIK0000789019-submissions-002.json",
+   "fetched_at": "2026-12-14T11:25:36+00:00",
+   "sha256": "e45b119c36c80fb4642af782aac9bebdda5aa8edfcb8752168f3d2505134f081",
+   "error": null,
+   "bytes": 245874
+  },
+  {
+   "name": "tiingo_prices_MSFT",
+   "url": "https://api.tiingo.com/tiingo/daily/MSFT/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:37+00:00",
+   "sha256": "13087177644be9e3c189e695624dfcb605f0807a3bfc692a330818022f7f5648",
+   "error": null,
+   "bytes": 1162347
+  },
+  {
+   "name": "tiingo_meta_MSFT",
+   "url": "https://api.tiingo.com/tiingo/daily/MSFT?token=***",
+   "fetched_at": "2026-12-14T11:25:37+00:00",
+   "sha256": "fc6c1e654f78376f5cb1d4015a37bfd538c7303375c47443a8cbb888bcd8b419",
+   "error": null,
+   "bytes": 516
+  },
+  {
+   "name": "sec_facts_1513845",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001513845.json",
+   "fetched_at": "2026-12-14T11:25:37+00:00",
+   "sha256": "7e21951ecf0fed0fb2a26b5e2464c7b15d69bcdd1928d8cda52a875a29ca04f7",
+   "error": null,
+   "bytes": 1568737
+  },
+  {
+   "name": "sec_subs_1513845",
+   "url": "https://data.sec.gov/submissions/CIK0001513845.json",
+   "fetched_at": "2026-12-14T11:25:38+00:00",
+   "sha256": "40c90a801c904e50bd1082e53332ff784f6cf988285c2d02b3f1455a7bf215d9",
+   "error": null,
+   "bytes": 85802
+  },
+  {
+   "name": "tiingo_prices_NBIS",
+   "url": "https://api.tiingo.com/tiingo/daily/NBIS/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:38+00:00",
+   "sha256": "319af2e19d047a44f50f850da44fbb4705e394a4096667f303625ea3688c7508",
+   "error": null,
+   "bytes": 832087
+  },
+  {
+   "name": "tiingo_meta_NBIS",
+   "url": "https://api.tiingo.com/tiingo/daily/NBIS?token=***",
+   "fetched_at": "2026-12-14T11:25:38+00:00",
+   "sha256": "1c895e117037a6ea23ad1562e1ad1bbf22cedb8ca7b8ebbc0e1d603d9ae2e2a9",
+   "error": null,
+   "bytes": 724
+  },
+  {
+   "name": "sec_facts_1065280",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001065280.json",
+   "fetched_at": "2026-12-14T11:25:39+00:00",
+   "sha256": "fd31bc147b36495f6912e063188aea71434077236f4e995268620b47fda99e61",
+   "error": null,
+   "bytes": 3648572
+  },
+  {
+   "name": "sec_subs_1065280",
+   "url": "https://data.sec.gov/submissions/CIK0001065280.json",
+   "fetched_at": "2026-12-14T11:25:39+00:00",
+   "sha256": "c300d8a9a7e587c099c20227c25fcad65b189f8b816f8a1f6f9dcd3b106a560b",
+   "error": null,
+   "bytes": 161386
+  },
+  {
+   "name": "sec_subs_page_CIK0001065280-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001065280-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:40+00:00",
+   "sha256": "b1777bf30dd36ad6bc73763738c62fcc761c39ecc9081de9b008e77d1cb86916",
+   "error": null,
+   "bytes": 315923
+  },
+  {
+   "name": "sec_subs_page_CIK0001065280-submissions-002.json",
+   "url": "https://data.sec.gov/submissions/CIK0001065280-submissions-002.json",
+   "fetched_at": "2026-12-14T11:25:40+00:00",
+   "sha256": "eafa718be1aacbf2c62acbafb027051c2d308166147e366fcdcad0ddaa6a94e2",
+   "error": null,
+   "bytes": 312688
+  },
+  {
+   "name": "sec_subs_page_CIK0001065280-submissions-003.json",
+   "url": "https://data.sec.gov/submissions/CIK0001065280-submissions-003.json",
+   "fetched_at": "2026-12-14T11:25:41+00:00",
+   "sha256": "d830eb9c7f876c8b8a1438b77c62458301ad3ec3dd2cb47da7ede1f8bce413da",
+   "error": null,
+   "bytes": 189519
+  },
+  {
+   "name": "tiingo_prices_NFLX",
+   "url": "https://api.tiingo.com/tiingo/daily/NFLX/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:41+00:00",
+   "sha256": "f59b95cb78b3f3d9cd62fb30f39aeb6c1656149d891d40a17378f5419d9b4ff4",
+   "error": null,
+   "bytes": 1063492
+  },
+  {
+   "name": "tiingo_meta_NFLX",
+   "url": "https://api.tiingo.com/tiingo/daily/NFLX?token=***",
+   "fetched_at": "2026-12-14T11:25:41+00:00",
+   "sha256": "1abf89f2200962acd351f17ba3c7a3b393594b11f9e8a0bd4db35ae6478cfdfa",
+   "error": null,
+   "bytes": 445
+  },
+  {
+   "name": "sec_facts_1045810",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json",
+   "fetched_at": "2026-12-14T11:25:42+00:00",
+   "sha256": "7988499a02062e73c52c5e49154dcd9c69f82a1d0809af3b5432f087e701de66",
+   "error": null,
+   "bytes": 4146627
+  },
+  {
+   "name": "sec_subs_1045810",
+   "url": "https://data.sec.gov/submissions/CIK0001045810.json",
+   "fetched_at": "2026-12-14T11:25:42+00:00",
+   "sha256": "08999b65bb2ed5f666b24f8467293648f296cd27cc75130714311d9bc30ad614",
+   "error": null,
+   "bytes": 160003
+  },
+  {
+   "name": "sec_subs_page_CIK0001045810-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001045810-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:43+00:00",
+   "sha256": "aab8ae613ab31aac84faf422444852cdc2a36add9bca5cd0ff4cd4ecb9bb41bc",
+   "error": null,
+   "bytes": 242974
+  },
+  {
+   "name": "tiingo_prices_NVDA",
+   "url": "https://api.tiingo.com/tiingo/daily/NVDA/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:43+00:00",
+   "sha256": "e9eb7bb2c8e57183c1398fdb205c011fe8ca9824dc35bef196e5e9abdf534618",
+   "error": null,
+   "bytes": 1150130
+  },
+  {
+   "name": "tiingo_meta_NVDA",
+   "url": "https://api.tiingo.com/tiingo/daily/NVDA?token=***",
+   "fetched_at": "2026-12-14T11:25:43+00:00",
+   "sha256": "a010dae29166973781a2943c21bd2fe1aed0420c0652a093d5d05d3879046cb0",
+   "error": null,
+   "bytes": 190
+  },
+  {
+   "name": "sec_facts_353278",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000353278.json",
+   "fetched_at": "2026-12-14T11:25:44+00:00",
+   "sha256": "8f0c1f318ccb9d225ba52d29297717f70e56f39658411d711fe34f9209d5f23b",
+   "error": null,
+   "bytes": 635572
+  },
+  {
+   "name": "sec_subs_353278",
+   "url": "https://data.sec.gov/submissions/CIK0000353278.json",
+   "fetched_at": "2026-12-14T11:25:44+00:00",
+   "sha256": "d63b6b80344f44bd39c0847dbc6ffedd36d2959ae5d18572093c8c796d581cf6",
+   "error": null,
+   "bytes": 163805
+  },
+  {
+   "name": "sec_subs_page_CIK0000353278-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0000353278-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:44+00:00",
+   "sha256": "7f798b217aec31e5f48141e50732d28ecc299b58995887256d9ab5280f880968",
+   "error": null,
+   "bytes": 164784
+  },
+  {
+   "name": "tiingo_prices_NVO",
+   "url": "https://api.tiingo.com/tiingo/daily/NVO/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:45+00:00",
+   "sha256": "9bdc0b79ae58b55c41f632be95ae215c18b426e871d37a7bb0881953f396dc50",
+   "error": null,
+   "bytes": 1137865
+  },
+  {
+   "name": "tiingo_meta_NVO",
+   "url": "https://api.tiingo.com/tiingo/daily/NVO?token=***",
+   "fetched_at": "2026-12-14T11:25:45+00:00",
+   "sha256": "a74000cf9e5fc5f3917b34c51bf5a3b8319634b1bafab123a60eae4381e75fc0",
+   "error": null,
+   "bytes": 702
+  },
+  {
+   "name": "sec_facts_1849056",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001849056.json",
+   "fetched_at": "2026-12-14T11:25:45+00:00",
+   "sha256": "270e634dd48a046c74a89303eaef251bbd5874e413135841ec3de6d7298ff598",
+   "error": null,
+   "bytes": 680666
+  },
+  {
+   "name": "sec_subs_1849056",
+   "url": "https://data.sec.gov/submissions/CIK0001849056.json",
+   "fetched_at": "2026-12-14T11:25:46+00:00",
+   "sha256": "97d34e384d935360026463822753d1c7fac98884288e304dc657d53f86df68f8",
+   "error": null,
+   "bytes": 86990
+  },
+  {
+   "name": "tiingo_prices_OKLO",
+   "url": "https://api.tiingo.com/tiingo/daily/OKLO/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:46+00:00",
+   "sha256": "a7fb8574065302e34864688edb3c0a0878b4fb48be3c0d319e1724f1fe60f2f4",
+   "error": null,
+   "bytes": 294331
+  },
+  {
+   "name": "tiingo_meta_OKLO",
+   "url": "https://api.tiingo.com/tiingo/daily/OKLO?token=***",
+   "fetched_at": "2026-12-14T11:25:46+00:00",
+   "sha256": "856c288e8a524b17a6ddf03e5faa97427634bd487747486f56ac7140e797f029",
+   "error": null,
+   "bytes": 164
+  },
+  {
+   "name": "sec_facts_1341439",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001341439.json",
+   "fetched_at": "2026-12-14T11:25:47+00:00",
+   "sha256": "fe93b258bc0ba8f3076ddebb5d8bb91c46deaa1f7b06d2ff2e3eaed85fee8a63",
+   "error": null,
+   "bytes": 3964639
+  },
+  {
+   "name": "sec_subs_1341439",
+   "url": "https://data.sec.gov/submissions/CIK0001341439.json",
+   "fetched_at": "2026-12-14T11:25:47+00:00",
+   "sha256": "d066aa93079370f9fe6c582d556018d2812dc5fc66a8787d2dc0a10d285b534a",
+   "error": null,
+   "bytes": 158633
+  },
+  {
+   "name": "sec_subs_page_CIK0001341439-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001341439-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:48+00:00",
+   "sha256": "e3276e7e2ad428bd3cd4ee24240d06f09e391508d2846abc600eff5ca211c775",
+   "error": null,
+   "bytes": 212624
+  },
+  {
+   "name": "tiingo_prices_ORCL",
+   "url": "https://api.tiingo.com/tiingo/daily/ORCL/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:48+00:00",
+   "sha256": "42bfcf6a49ac26a561483c07eb5922ccd16fa8496f441682db7a36dfe1429857",
+   "error": null,
+   "bytes": 1149233
+  },
+  {
+   "name": "tiingo_meta_ORCL",
+   "url": "https://api.tiingo.com/tiingo/daily/ORCL?token=***",
+   "fetched_at": "2026-12-14T11:25:48+00:00",
+   "sha256": "a1a25ef921afbf00b60468eb9344d418cf4886071c37329d07dbe9c534cd19a2",
+   "error": null,
+   "bytes": 1311
+  },
+  {
+   "name": "sec_facts_1568651",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001568651.json",
+   "fetched_at": "2026-12-14T11:25:49+00:00",
+   "sha256": "c50dc494dacb2300df09f94b322734bdfb7bff18b96b4ece75f599be9e01a4cd",
+   "error": null,
+   "bytes": 1282461
+  },
+  {
+   "name": "sec_subs_1568651",
+   "url": "https://data.sec.gov/submissions/CIK0001568651.json",
+   "fetched_at": "2026-12-14T11:25:49+00:00",
+   "sha256": "e4e827b7954e518beda6228f724c79541a975a2fcb110d4ae1d32387cc01d88a",
+   "error": null,
+   "bytes": 98092
+  },
+  {
+   "name": "tiingo_prices_OSCR",
+   "url": "https://api.tiingo.com/tiingo/daily/OSCR/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:50+00:00",
+   "sha256": "fbb938a356b942180568a8a7026b1893262a53ca123efc5fd3e5b9fc2ddfa9b2",
+   "error": null,
+   "bytes": 314939
+  },
+  {
+   "name": "tiingo_meta_OSCR",
+   "url": "https://api.tiingo.com/tiingo/daily/OSCR?token=***",
+   "fetched_at": "2026-12-14T11:25:50+00:00",
+   "sha256": "098690ff0d3723e99a02ad49ffb2ae83fc669f2a23803ed02bc05d42d53334f0",
+   "error": null,
+   "bytes": 177
+  },
+  {
+   "name": "sec_facts_1321655",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001321655.json",
+   "fetched_at": "2026-12-14T11:25:50+00:00",
+   "sha256": "2065b0809667e777bd4d328054beef84f271da4ec2f29481765a63009f19f7f8",
+   "error": null,
+   "bytes": 1288128
+  },
+  {
+   "name": "sec_subs_1321655",
+   "url": "https://data.sec.gov/submissions/CIK0001321655.json",
+   "fetched_at": "2026-12-14T11:25:51+00:00",
+   "sha256": "b2fe2275af9485247078f6c5776d422818a483d4ef81bdd078bdfa40d68b7d6b",
+   "error": null,
+   "bytes": 159155
+  },
+  {
+   "name": "sec_subs_page_CIK0001321655-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001321655-submissions-001.json",
+   "fetched_at": "2026-12-14T11:25:51+00:00",
+   "sha256": "a0c6a78e75008b69bd9597df3b5ef28c8b8f7aaa8d4077ae2a1e1448c0ca1bb7",
+   "error": null,
+   "bytes": 6061
+  },
+  {
+   "name": "tiingo_prices_PLTR",
+   "url": "https://api.tiingo.com/tiingo/daily/PLTR/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:51+00:00",
+   "sha256": "6e7d0def69d99a0a6b1ef23e5355f214499ac079a3c447045ca708dd2ef68927",
+   "error": null,
+   "bytes": 346734
+  },
+  {
+   "name": "tiingo_meta_PLTR",
+   "url": "https://api.tiingo.com/tiingo/daily/PLTR?token=***",
+   "fetched_at": "2026-12-14T11:25:52+00:00",
+   "sha256": "711ce86da12068665897b68fe71adab6547eedf3f527cd0cc4db207a79848e5a",
+   "error": null,
+   "bytes": 213
+  },
+  {
+   "name": "sec_facts_1713445",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001713445.json",
+   "fetched_at": "2026-12-14T11:25:52+00:00",
+   "sha256": "ee03b63c72e5f834c49f9e82e19347b1f0cbcdab40f4cd4ab7e28520ff058ea0",
+   "error": null,
+   "bytes": 606050
+  },
+  {
+   "name": "sec_subs_1713445",
+   "url": "https://data.sec.gov/submissions/CIK0001713445.json",
+   "fetched_at": "2026-12-14T11:25:53+00:00",
+   "sha256": "c64ff0f19c744e5386deb789f0deb9c449a3cd0e0867fc6b46154073793a465c",
+   "error": null,
+   "bytes": 82936
+  },
+  {
+   "name": "tiingo_prices_RDDT",
+   "url": "https://api.tiingo.com/tiingo/daily/RDDT/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T11:25:53+00:00",
+   "sha256": "a6f9c10f455bdd4fecee7467fc3784bb7c75f2817095db3a35216598053266ea",
+   "error": null,
+   "bytes": 153371
+  },
+  {
+   "name": "sec_facts_1819994",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001819994.json",
+   "fetched_at": "2026-12-14T11:25:53+00:00",
+   "sha256": "9f4f049ff10cc9a3f6cc00c91f908698a130e39bb6b8cb829418cf6fe34e69eb",
+   "error": null,
+   "bytes": 1334411
+  },
+  {
+   "name": "sec_subs_1819994",
+   "url": "https://data.sec.gov/submissions/CIK0001819994.json",
+   "fetched_at": "2026-12-14T11:25:54+00:00",
+   "sha256": "9fea1308361a54de727049d820ad9db73d752e3a0be59c51eb6293346f83ad7b",
+   "error": null,
+   "bytes": 107279
+  },
+  {
+   "name": "tiingo_prices_RKLB",
+   "url": "https://api.tiingo.com/tiingo/daily/RKLB/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:30+00:00",
+   "sha256": "85aabd2de736a89c5b3634e3c614bbd4b0953f97e7ce61afb75a9cafcda94052",
+   "error": null,
+   "bytes": 288904
+  },
+  {
+   "name": "tiingo_meta_RKLB",
+   "url": "https://api.tiingo.com/tiingo/daily/RKLB?token=***",
+   "fetched_at": "2026-12-14T12:01:30+00:00",
+   "sha256": "5cf2a6c89ee3ed4ac53aae014ab0458acfdb44e064ba22879f0f578c612c1f7a",
+   "error": null,
+   "bytes": 163
+  },
+  {
+   "name": "sec_facts_1594805",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001594805.json",
+   "fetched_at": "2026-12-14T12:01:31+00:00",
+   "sha256": "1202314de96b87f617c7ea86379c9def933e4753dcd174c3248dfd5cee0b966d",
+   "error": null,
+   "bytes": 973494
+  },
+  {
+   "name": "sec_subs_1594805",
+   "url": "https://data.sec.gov/submissions/CIK0001594805.json",
+   "fetched_at": "2026-12-14T12:01:31+00:00",
+   "sha256": "18e92daf2de5dbc1633a8575d8fe6bacfbdb9ef70af86b324cc40090f44d25e0",
+   "error": null,
+   "bytes": 90355
+  },
+  {
+   "name": "tiingo_prices_SHOP",
+   "url": "https://api.tiingo.com/tiingo/daily/SHOP/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:32+00:00",
+   "sha256": "e0991b12589cd91e0c57ac011d85940cbc551b39a4df9c559852992ea6af098f",
+   "error": null,
+   "bytes": 656382
+  },
+  {
+   "name": "tiingo_meta_SHOP",
+   "url": "https://api.tiingo.com/tiingo/daily/SHOP?token=***",
+   "fetched_at": "2026-12-14T12:01:32+00:00",
+   "sha256": "c8db683cdf9e99600fa9b6ebc85e3be784fb742bb0818793e9e8a8ff328d923c",
+   "error": null,
+   "bytes": 795
+  },
+  {
+   "name": "sec_facts_1822966",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001822966.json",
+   "fetched_at": "2026-12-14T12:01:32+00:00",
+   "sha256": "81803bb48ae2a5a4186aa4adfe31461baec7f592dc38f7a27c0606b1d3f2513d",
+   "error": null,
+   "bytes": 810955
+  },
+  {
+   "name": "sec_subs_1822966",
+   "url": "https://data.sec.gov/submissions/CIK0001822966.json",
+   "fetched_at": "2026-12-14T12:01:33+00:00",
+   "sha256": "5797c06df76282423c3254917ae69bbd63c73f9a2dc28dd1eaf12a281e9b9a19",
+   "error": null,
+   "bytes": 129933
+  },
+  {
+   "name": "tiingo_prices_SMR",
+   "url": "https://api.tiingo.com/tiingo/daily/SMR/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:33+00:00",
+   "sha256": "3f9b52f9be87f6f9729b950eaf01f24858d9e77b27e3d6598a430a32de0b603d",
+   "error": null,
+   "bytes": 325965
+  },
+  {
+   "name": "tiingo_meta_SMR",
+   "url": "https://api.tiingo.com/tiingo/daily/SMR?token=***",
+   "fetched_at": "2026-12-14T12:01:33+00:00",
+   "sha256": "cf89ac33f23adde68805def57eb09f0cdce233f73b78386b72fdf37add4328b4",
+   "error": null,
+   "bytes": 199
+  },
+  {
+   "name": "sec_facts_883241",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000883241.json",
+   "fetched_at": "2026-12-14T12:01:35+00:00",
+   "sha256": "7e9b6e13ac2481586b56f1db93af14b9b014a1b7f92af2a09075d7cbd51526d4",
+   "error": null,
+   "bytes": 4253645
+  },
+  {
+   "name": "sec_subs_883241",
+   "url": "https://data.sec.gov/submissions/CIK0000883241.json",
+   "fetched_at": "2026-12-14T12:01:35+00:00",
+   "sha256": "7367a5111b058a14aaf1c1c7035c1933e177c25f24210e31b52ec2b612a85319",
+   "error": null,
+   "bytes": 159375
+  },
+  {
+   "name": "sec_subs_page_CIK0000883241-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0000883241-submissions-001.json",
+   "fetched_at": "2026-12-14T12:01:35+00:00",
+   "sha256": "d1fbdee985cf284827841725fc47dea3e14638827a37732c42128a23b797b2a3",
+   "error": null,
+   "bytes": 228655
+  },
+  {
+   "name": "tiingo_prices_SNPS",
+   "url": "https://api.tiingo.com/tiingo/daily/SNPS/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:36+00:00",
+   "sha256": "d7d650037f650faddd7f99bebf8d5be498a9d0b6779b6f45728cd9a0d3df9f05",
+   "error": null,
+   "bytes": 1003934
+  },
+  {
+   "name": "tiingo_meta_SNPS",
+   "url": "https://api.tiingo.com/tiingo/daily/SNPS?token=***",
+   "fetched_at": "2026-12-14T12:01:36+00:00",
+   "sha256": "2a4379ac0fe06081913ecd9f4df6c34ab2254a39caedad8d4653bb11836ea779",
+   "error": null,
+   "bytes": 570
+  },
+  {
+   "name": "sec_facts_1818874",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001818874.json",
+   "fetched_at": "2026-12-14T12:01:36+00:00",
+   "sha256": "c39755526bcbfba1412bc51540521e992ad766c782f3915c68690b5bb4c51b55",
+   "error": null,
+   "bytes": 1768730
+  },
+  {
+   "name": "sec_subs_1818874",
+   "url": "https://data.sec.gov/submissions/CIK0001818874.json",
+   "fetched_at": "2026-12-14T12:01:37+00:00",
+   "sha256": "bc249aed69d41356e03d318ebe3a68385c22cbc085d28e3dd0749b0531668fea",
+   "error": null,
+   "bytes": 159199
+  },
+  {
+   "name": "tiingo_prices_SOFI",
+   "url": "https://api.tiingo.com/tiingo/daily/SOFI/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:37+00:00",
+   "sha256": "132ed9b6d7829aabb6d5b13f0bd42a532aac7d03233b63aa946d8faf15101482",
+   "error": null,
+   "bytes": 330784
+  },
+  {
+   "name": "tiingo_meta_SOFI",
+   "url": "https://api.tiingo.com/tiingo/daily/SOFI?token=***",
+   "fetched_at": "2026-12-14T12:01:37+00:00",
+   "sha256": "afe01ff13d79d463db4b4949cc1854058e6bf6e3baeebe84cf8d1b7f48154131",
+   "error": null,
+   "bytes": 1397
+  },
+  {
+   "name": "sec_facts_1181412",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001181412.json",
+   "fetched_at": "2026-12-14T12:01:38+00:00",
+   "sha256": "286ce06020ae7184141be501b7106afaefae456380f804d56d1ff6466eb5a89a",
+   "error": null,
+   "bytes": 188229
+  },
+  {
+   "name": "sec_subs_1181412",
+   "url": "https://data.sec.gov/submissions/CIK0001181412.json",
+   "fetched_at": "2026-12-14T12:01:38+00:00",
+   "sha256": "fe43f510a190a06626c82f2e50305b84335b6a4cbb53e380025b4f81c459813b",
+   "error": null,
+   "bytes": 16541
+  },
+  {
+   "name": "tiingo_prices_SPCX",
+   "url": "https://api.tiingo.com/tiingo/daily/SPCX/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:38+00:00",
+   "sha256": "986f89efb50d24e611436592181071101b6e249c26c215eb2e8d7b6479f578e7",
+   "error": null,
+   "bytes": 27377
+  },
+  {
+   "name": "sec_facts_64040",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0000064040.json",
+   "fetched_at": "2026-12-14T12:01:39+00:00",
+   "sha256": "79c39e9f5b0efda9d851cb0a6ecf629f958360bd47c71a80a5430574773587bb",
+   "error": null,
+   "bytes": 4421158
+  },
+  {
+   "name": "sec_subs_64040",
+   "url": "https://data.sec.gov/submissions/CIK0000064040.json",
+   "fetched_at": "2026-12-14T12:01:39+00:00",
+   "sha256": "81f17d969feaf4e7f24ee97e0242ce6ebc48e75c7bb426ee16aa0d112dba61f2",
+   "error": null,
+   "bytes": 163653
+  },
+  {
+   "name": "sec_subs_page_CIK0000064040-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0000064040-submissions-001.json",
+   "fetched_at": "2026-12-14T12:01:40+00:00",
+   "sha256": "ebbea38617b1318e3719ece17cce9d4b0fc5e521dffaadc2e6e77f959681bfcb",
+   "error": null,
+   "bytes": 185189
+  },
+  {
+   "name": "tiingo_prices_SPGI",
+   "url": "https://api.tiingo.com/tiingo/daily/SPGI/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:40+00:00",
+   "sha256": "ca61b95c4c9d8a9689798c4304b0694d161a57628698272c5461a75e6ca00a60",
+   "error": null,
+   "bytes": 1156006
+  },
+  {
+   "name": "tiingo_meta_SPGI",
+   "url": "https://api.tiingo.com/tiingo/daily/SPGI?token=***",
+   "fetched_at": "2026-12-14T12:01:40+00:00",
+   "sha256": "22cb4dab45912c202bfeee7aa36c23d789dbc32b927f0a4b0aa32befe12a9850",
+   "error": null,
+   "bytes": 825
+  },
+  {
+   "name": "sec_facts_1543151",
+   "url": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001543151.json",
+   "fetched_at": "2026-12-14T12:01:41+00:00",
+   "sha256": "0bab135a40ee6e9c564e1eab82b9951bce782bdaa4cb13eacdc091f251ed8529",
+   "error": null,
+   "bytes": 2189366
+  },
+  {
+   "name": "sec_subs_1543151",
+   "url": "https://data.sec.gov/submissions/CIK0001543151.json",
+   "fetched_at": "2026-12-14T12:01:41+00:00",
+   "sha256": "d8eb2e1f46f09e7bec22b4a3f9b1430e3dff972438b207afc8a3e80ef6d872cf",
+   "error": null,
+   "bytes": 163611
+  },
+  {
+   "name": "sec_subs_page_CIK0001543151-submissions-001.json",
+   "url": "https://data.sec.gov/submissions/CIK0001543151-submissions-001.json",
+   "fetched_at": "2026-12-14T12:01:41+00:00",
+   "sha256": "fa440a450a274f7836652f77ac8736c2416fa459b3fd015e7c00127d3e6c2af6",
+   "error": null,
+   "bytes": 56476
+  },
+  {
+   "name": "tiingo_prices_UBER",
+   "url": "https://api.tiingo.com/tiingo/daily/UBER/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:42+00:00",
+   "sha256": "93901a6de72c8a059fd9167f49c40486a8082c8c8fcc5464fb58d0e221b734ba",
+   "error": null,
+   "bytes": 423077
+  },
+  {
+   "name": "tiingo_meta_UBER",
+   "url": "https://api.tiingo.com/tiingo/daily/UBER?token=***",
+   "fetched_at": "2026-12-14T12:01:42+00:00",
+   "sha256": "4ec858431e948e8000ac9ed3898151d12166ff8de4b2c5d2ffc3fccac95e57d7",
+   "error": null,
+   "bytes": 1185
+  },
+  {
+   "name": "tiingo_prices_VOO",
+   "url": "https://api.tiingo.com/tiingo/daily/VOO/prices?startDate=2009-01-01&endDate=2026-11-30&token=***",
+   "fetched_at": "2026-12-14T12:01:43+00:00",
+   "sha256": "53062e6aa41f596ff908075ad4687f84a1f68589be8251caafddc4fca3dd142b",
+   "error": null,
+   "bytes": 1055297
+  }
+ ]
+}
