@@ -137,6 +137,15 @@ def addendum2_info(root=None):
         return {"file": V.ADDENDUM2_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest(), "accepted": True}
 
 
+def addendum3_info(root=None):
+    """Замок по файлу дополнения 3 (проект П-1…П-5): файл есть -> принято, sha256 файла в выходе; файла нет -> не принято."""
+    path = os.path.join(root or ROOT, V.ADDENDUM3_FILE)
+    if not os.path.isfile(path):
+        return {"file": V.ADDENDUM3_FILE, "sha256": None, "accepted": False}
+    with open(path, "rb") as fh:
+        return {"file": V.ADDENDUM3_FILE, "sha256": hashlib.sha256(fh.read()).hexdigest(), "accepted": True}
+
+
 def _d(s):
     return dt.date.fromisoformat(s)
 
@@ -605,12 +614,58 @@ def shares_check_inputs(facts, I, cover_instance=None):
     return out
 
 
-def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, addendum=None, addendum2=None, cover_instance=None):
+def common_diluted_numerator(facts, accn, end):
+    """П-1: us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted за ФГ end ИЗ ДОКУМЕНТА accn (того, откуда число акций года), 10-K, 350-380 дней, USD.
+    -> {"value","tag","accn","end"} | отказ (NO_ACCN / NO_TAG / NOT_IN_DOC / AMBIGUOUS). Несколько разных значений -- отказ, не выбор одного (П-3)."""
+    tag = V.EPS_TAG_COMMON.split(":")[1]
+    if not accn:
+        return refusal("NO_ACCN", "документ числа акций года не определён")
+    rows = _rows(facts, "us-gaap", tag, "USD")
+    if not rows and not _units(facts, "us-gaap", tag):
+        return refusal("NO_TAG", "тега %s нет в данных компании" % V.EPS_TAG_COMMON)
+    vals = sorted({r["val"] for r in rows if r.get("accn") == accn and r.get("form") == ANNUAL_FORM and r.get("end") == end and r.get("start")
+                   and V.num(r.get("val")) and DURATION_DAYS[0] <= _days(r["start"], end) <= DURATION_DAYS[1]})
+    if not vals:
+        return refusal("NOT_IN_DOC", "тег %s есть у компании, но за ФГ %s в документе %s значения нет" % (V.EPS_TAG_COMMON, end, accn))
+    if len(vals) > 1:
+        return refusal("AMBIGUOUS", "тег %s: за ФГ %s в документе %s напечатано несколько разных значений %s" % (V.EPS_TAG_COMMON, end, accn, vals))
+    return {"value": vals[0], "tag": V.EPS_TAG_COMMON, "accn": accn, "end": end}
+
+
+def eps_input(facts, ends, S):
+    """Вход дополнения 3 (П-1, П-3): по каждому году истории -- источник прибыли на акцию. Прибыль для обыкновенных акций берётся только из документа
+    числа акций этого года; иначе -- чистая прибыль с названной причиной. -> список по годам (как ends)."""
+    out = []
+    for i, e in enumerate(ends):
+        sd = (S.get("shares_diluted") or [])[i] if i < len(S.get("shares_diluted") or []) else None
+        ni = (S.get("net_income") or [])[i] if i < len(S.get("net_income") or []) else None
+        y = {"end": e, "accn": sd.get("accn") if isinstance(sd, dict) and not is_ref(sd) else None, "source": V.EPS_SRC_NET, "reason": None,
+             "net_income": ni.get("value") if isinstance(ni, dict) and not is_ref(ni) else None, "net_income_accn": ni.get("accn") if isinstance(ni, dict) and not is_ref(ni) else None,
+             "common_diluted": None, "tag": None}
+        if e is None:
+            y["reason"] = "годового отчёта за этот год нет"
+        elif y["accn"] is None:
+            y["reason"] = "число акций года не прочитано: документ неизвестен"
+        else:
+            n = common_diluted_numerator(facts, y["accn"], e)
+            if is_ref(n):
+                y["reason"] = n["reason"]
+                y["reason_code"] = n["refused"]
+            else:
+                y.update(source=V.EPS_SRC_COMMON, common_diluted=n["value"], tag=n["tag"])
+        out.append(y)
+    return out
+
+
+def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, addendum=None, addendum2=None, cover_instance=None, addendum3=None):
     """ВСЕ входы расчёта. facts -- companyfacts или None; submissions -- ответ SEC о компании или None; rows -- цены Tiingo.
     addendum, addendum2 -- замки по файлам дополнений 1 и 2 (addendum_info, addendum2_info); по умолчанию читаются из репозитория.
     cover_instance -- разобранный XBRL-экземпляр документа расчёта (только для дополнения 2)."""
     I = {"ticker": ticker, "as_of": as_of, "law": law or law_info(), "table": table_info(), "addendum1": addendum or addendum_info(),
          "addendum2": addendum2 or addendum2_info()}
+    a3 = addendum3 or addendum3_info()
+    if V.addendum3_on(a3):          # дополнение 3: ключ в входах есть только при принятом файле, иначе вход байт в байт прежний
+        I["addendum3"] = a3
     on = V.addendum_on(I["addendum1"])
     I["price"] = price_fact(rows, as_of, ticker)
     I["price_currency"] = ("USD" if (exchange or "").strip().upper() in US_EXCHANGES else
@@ -642,6 +697,8 @@ def build_inputs(ticker, as_of, facts, submissions, rows, exchange, law=None, ad
     I["cash"] = cash_fact(facts, ends[0], as_of, on) if ends else refusal("NO_FACTS", "нет годов")
     I["debt"] = debt_fact(facts, ends[0], as_of, on) if ends else refusal("NO_FACTS", "нет годов")
     I["price_history"] = price_history(rows, ends)
+    if V.addendum3_on(I.get("addendum3")) and ends:
+        I["eps_input"] = eps_input(facts, ends, S)
     if V.addendum2_on(I["addendum2"]) and ends:     # входы дополнения 2 собираются только при принятом дополнении: без файла входы прежние
         I["shares_check"] = shares_check_inputs(facts, I, cover_instance)
     return I

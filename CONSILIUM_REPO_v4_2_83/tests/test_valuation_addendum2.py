@@ -103,7 +103,7 @@ def facts_b(**kw):
 
 
 def build(facts, a2=ON, price=15.0, splits=(), inst=None):
-    return G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(price, splits), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(a2), cover_instance=inst)
+    return G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(price, splits), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(a2), addendum3=T.NO_AD3, cover_instance=inst)
 
 
 def calc(facts, **kw):
@@ -1002,7 +1002,7 @@ class TestSecondNote(unittest.TestCase):
         f = facts_a()
         rows = f["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]
         next(r for r in rows if r["end"] == T.end(2025))["val"] = 0
-        I = G.build_inputs("TST", T.AS_OF, f, T.make_subs(sic="6021"), T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+        I = G.build_inputs("TST", T.AS_OF, f, T.make_subs(sic="6021"), T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON), addendum3=T.NO_AD3)
         R = VAL.compute(I)
         self.assertEqual(R["refusal"]["refused"], "FINANCIAL")      # отказ по отрасли, а не «число акций не прочитано»
         self.assertFalse(R["shares_check"]["unread"])
@@ -1058,7 +1058,7 @@ class TestSecondNote(unittest.TestCase):
         no10k = T.make_subs()
         no10k["filings"]["recent"] = {k: [v for v, fm_ in zip(vs, no10k["filings"]["recent"]["form"]) if fm_ != "10-K"] for k, vs in no10k["filings"]["recent"].items()}
         for name, subs in (("SIC_UNKNOWN", T.make_subs(sic=None)), ("NO_10K", no10k), ("FINANCIAL", T.make_subs(sic="6021"))):
-            I = G.build_inputs("TST", T.AS_OF, zero_shares(), subs, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+            I = G.build_inputs("TST", T.AS_OF, zero_shares(), subs, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON), addendum3=T.NO_AD3)
             R = VAL.compute(I)
             self.assertEqual(R["refusal"]["refused"], name)
             self.assertFalse(R["shares_check"]["unread"], name)
@@ -1285,7 +1285,7 @@ class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
         no10k = T.make_subs()
         no10k["filings"]["recent"] = {k: [v for v, fm_ in zip(vs, no10k["filings"]["recent"]["form"]) if fm_ != "10-K"] for k, vs in no10k["filings"]["recent"].items()}
         subs = {"NO_10K": no10k, "FINANCIAL": T.make_subs(sic="6021"), "SIC_UNKNOWN": T.make_subs(sic=None)}[name]
-        I = G.build_inputs("TST", T.AS_OF, facts_a(), subs, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+        I = G.build_inputs("TST", T.AS_OF, facts_a(), subs, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON), addendum3=T.NO_AD3)
         R = VAL.compute(I)
         self.assertEqual(R["refusal"]["refused"], name)
         return R
@@ -1301,7 +1301,7 @@ class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
             self.assertFalse(R["shares_check"]["applies"], name)
             self.assertTrue(V.addendum2_accepted(R["shares_check"]["addendum2"], ROOT_ON), name)
             self.assertFalse(V.is_old_form_output(R, ROOT_ON), name)
-        nf = VAL.compute(G.build_inputs("TST", T.AS_OF, None, None, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON)))
+        nf = VAL.compute(G.build_inputs("TST", T.AS_OF, None, None, T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON), addendum3=T.NO_AD3))
         self.assertFalse(V.is_old_form_output(nf, ROOT_ON))                      # и отчётности нет вовсе
 
     def test_a_recalculation_of_an_output_stopped_before_the_checks_does_not_become_old_form(self):
@@ -1316,7 +1316,7 @@ class TestFourthNoteStoppedBeforeTheChecks(unittest.TestCase):
         # tools/valuation_history.py::classify получает ОДИН выход точки истории (в памяти) и файлов не выбирает: «новейший файл» там не нужен.
         # Свойство: остановка до проверок называет настоящую причину (нет 10-K), без причины проверок числа акций, движок не определён.
         R = self.stopped("NO_10K")
-        I = G.build_inputs("TST", T.AS_OF, facts_a(), R_subs_no10k(), T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON))
+        I = G.build_inputs("TST", T.AS_OF, facts_a(), R_subs_no10k(), T.make_rows(15.0, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(ON), addendum3=T.NO_AD3)
         c = H.classify(I, R, True, [])
         self.assertEqual(c["group"], H.G_NODATA)
         self.assertTrue(any("нет годового отчёта 10-K" in x["reason"] for x in c["reasons"]), c["reasons"])

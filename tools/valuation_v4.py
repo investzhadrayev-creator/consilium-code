@@ -830,6 +830,52 @@ def addendum2_accepted(info, root=None):
     return isinstance(info.get("sha256"), str) and info["sha256"] == digest
 
 
+# ----------------------------------------------------------------------------- дополнение 3 (проект, НЕ закон): прибыль на акцию от прибыли для обыкновенных акций
+# Правило П-1…П-5 из задачи #956. Включается ТОЛЬКО при наличии файла закона (имя -- константа ниже; окончательное имя даст архитектор) и совпадении его sha256.
+# Без файла в выходе нет ни одного нового ключа и ни одного нового байта: поведение main прежнее.
+
+ADDENDUM3_FILE = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"
+EPS_TAG_COMMON = "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted"
+EPS_SRC_COMMON, EPS_SRC_NET = "common_diluted", "net_income"
+EPS_SRC_RU = {EPS_SRC_COMMON: "прибыль для обыкновенных акций", EPS_SRC_NET: "чистая прибыль"}
+EPS_MIXED_LINE = "внимание: источник прибыли на акцию в годах расчёта разный (%s); расчёт продолжается"
+
+
+def addendum3_on(info):
+    """Дополнение 3 включено: вход расчёта называет файл дополнения 3, говорит «принято» И называет sha256. Сам файл сверяет addendum3_accepted."""
+    return (isinstance(info, dict) and info.get("file") == ADDENDUM3_FILE and info.get("accepted") is True
+            and isinstance(info.get("sha256"), str))
+
+
+def addendum3_accepted(info, root=None):
+    """Замок по файлу: файл дополнения 3 лежит в репозитории, и sha256 в выходе совпадает с ним."""
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM3_FILE:
+        return False
+    try:
+        with open(os.path.join(root or ROOT, ADDENDUM3_FILE), "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return False
+    return isinstance(info.get("sha256"), str) and info["sha256"] == digest
+
+
+def eps_source_line_year(y):
+    """П-3: источник прибыли года простыми словами с номером документа; год без числа -- причина."""
+    if y.get("source") == EPS_SRC_COMMON:
+        return "%s: %s (документ %s)" % (y["end"][:4], EPS_SRC_RU[EPS_SRC_COMMON], y.get("accn"))
+    why = y.get("reason") or "причина не названа"
+    return "%s: %s (документ %s; прибыль для обыкновенных акций не взята: %s)" % (y["end"][:4], EPS_SRC_RU[EPS_SRC_NET], y.get("accn") or "не определён", why)
+
+
+def eps_mixed(years):
+    """П-4: источники разные среди лет с отчётом (в расчёте участвуют все годы истории). -> строка-предупреждение | None."""
+    ys = [y for y in years if y.get("end") and y.get("accn")]      # только годы с прочитанным числом акций: в расчёте участвуют они
+    srcs = {y["source"] for y in ys}
+    if len(srcs) < 2:
+        return None
+    return EPS_MIXED_LINE % ", ".join("%s — %s" % (y["end"][:4], EPS_SRC_RU[y["source"]]) for y in ys)
+
+
 SHARES_OLD_FORM_REASON = "не вошла: расчёт старого вида (без проверок числа акций по дополнению 2, файл дополнения лежит в репозитории)"
 
 

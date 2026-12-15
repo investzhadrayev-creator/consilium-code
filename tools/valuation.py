@@ -37,6 +37,8 @@ LAW_NOT_ACCEPTED = "редакция 4 правил не принята: фай�
 ADDENDUM_FILE_IGNORED = "файл дополнения 1 есть в репозитории, а выход говорит «не принято»: замок и файл разошлись, такой выход не публикуется"
 ADDENDUM_NOT_ACCEPTED = "дополнение 1 заявлено принятым, но файла дополнения нет в репозитории или его sha256 не совпадает"
 ADDENDUM2_FILE_IGNORED = "файл дополнения 2 есть в репозитории, а выход говорит «не принято»: замок и файл разошлись, такой выход не публикуется"
+ADDENDUM3_FILE_IGNORED = "файл дополнения 3 есть в репозитории, а выход говорит «не принято»: замок и файл разошлись, такой выход не публикуется"
+ADDENDUM3_NOT_ACCEPTED = "дополнение 3 заявлено принятым, но файла дополнения нет в репозитории или его sha256 не совпадает"
 ADDENDUM2_NOT_ACCEPTED = "дополнение 2 заявлено принятым, но файла дополнения нет в репозитории или его sha256 не совпадает"
 NO_PORTFOLIO_LINE = None
 
@@ -110,6 +112,11 @@ def _context(I):
     def ps(total):
         return [(V.per_share(total[i], c["shares_diluted"][i], c["factors"][i]) if c["factors"][i] is not None else None) for i in range(n)]
     c["eps"], c["rev_ps"] = ps(c["net_income"]), ps(c["revenue"])
+    c["eps_num"] = None
+    if V.addendum3_on(I.get("addendum3")) and isinstance(I.get("eps_input"), list):      # дополнение 3, П-1: числитель «прибыли на акцию» -- по источнику года; всё остальное на чистой прибыли (П-5)
+        ei = I["eps_input"]
+        c["eps_num"] = [(ei[i]["common_diluted"] if i < len(ei) and ei[i].get("source") == V.EPS_SRC_COMMON else c["net_income"][i]) for i in range(n)]
+        c["eps"] = ps(c["eps_num"])
     c["fcf"] = [V.free_cash_flow(c["ocf"][i], c["capex"][i]) for i in range(n)]
     c["fcf_ps"] = ps(c["fcf"])
     c["absent"] = [is_ref(at(S.get("net_income"), i)) and at(S.get("net_income"), i).get("refused") == "ABSENT" for i in range(n)]
@@ -203,6 +210,9 @@ def compute(I):
     R["reading"] = _reading(I)
     marks = R["reading"]["marks"]
     R["shares_check"] = _shares_base(I)
+    if c["eps_num"] is not None:      # только при принятом дополнении 3: без него в выходе нет ключа eps_input
+        R["eps_input"] = {"addendum3": I.get("addendum3"), "years": I["eps_input"], "mixed_line": V.eps_mixed(I["eps_input"]),
+                          "used_numerator": c["eps_num"]}
     panel = _panel(I, c, marks) if I.get("has_data") else None
     R["reference"] = {"age": _fy_age(I), "pe_history": _pe_history(I, c) if I.get("has_data") else None, "panel": panel,
                       "computed_on": I.get("recalc_from") or I["as_of"], "debt": I.get("debt"), "cash": I.get("cash"),
@@ -413,6 +423,11 @@ def _shares_checks(sc, I, c, eng):
         pv = py.get("values")
         ni, sd = c["net_income"][i], c["shares_diluted"][i]
         ni_acc, sd_acc = (at(S_ser.get("net_income"), i) or {}).get("accn"), (at(S_ser.get("shares_diluted"), i) or {}).get("accn")
+        if c["eps_num"] is not None:      # дополнение 3, П-2: проверка 1.3 сравнивает с напечатанной ТУ ЖЕ прибыль на акцию, что идёт в расчёт; отдельного числителя нет
+            ni = c["eps_num"][i]
+            ey = at(I.get("eps_input"), i) or {}
+            if ey.get("source") == V.EPS_SRC_COMMON:
+                ni_acc = ey.get("accn")
         not_cmp = None
         if not (ni_acc and sd_acc and py.get("accn")):
             not_cmp = "документ чистой прибыли, числа акций или напечатанной величины года не определён: год не проверяется"
@@ -553,6 +568,10 @@ def can_publish(R, text=None, root=None):
         why.append(ADDENDUM_NOT_ACCEPTED)
     if not V.addendum_on(I.get("addendum1")) and os.path.isfile(os.path.join(root or ROOT, V.ADDENDUM1_FILE)):
         why.append(ADDENDUM_FILE_IGNORED)       # замок и файл разошлись в обратную сторону: файл есть, а выход читал по-старому
+    if V.addendum3_on(I.get("addendum3")) and not V.addendum3_accepted(I.get("addendum3"), root or ROOT):
+        why.append(ADDENDUM3_NOT_ACCEPTED)
+    if not V.addendum3_on(I.get("addendum3")) and os.path.isfile(os.path.join(root or ROOT, V.ADDENDUM3_FILE)):
+        why.append(ADDENDUM3_FILE_IGNORED)
     if V.addendum2_on(I.get("addendum2")) and not V.addendum2_accepted(I.get("addendum2"), root or ROOT):
         why.append(ADDENDUM2_NOT_ACCEPTED)
     if not V.addendum2_on(I.get("addendum2")) and os.path.isfile(os.path.join(root or ROOT, V.ADDENDUM2_FILE)):
@@ -927,6 +946,17 @@ def bridge_lines(I):
     return L
 
 
+def _eps_input_lines(R):
+    """Дополнение 3, П-3, П-4: источник прибыли на акцию по каждому году простыми словами с номером документа; при разных источниках -- предупреждение. Без дополнения -- пусто."""
+    e = R.get("eps_input")
+    if not isinstance(e, dict):
+        return []
+    L = ["Прибыль на акцию — источник по годам: " + "; ".join(V.eps_source_line_year(y) for y in e["years"] if y.get("end"))]
+    if e.get("mixed_line"):
+        L.append(e["mixed_line"][0].upper() + e["mixed_line"][1:])
+    return L
+
+
 def render_text(R):
     I = R["inputs"]
     ref = R["reference"]
@@ -940,6 +970,7 @@ def render_text(R):
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
     if _shares_line(R):
         L.append(_shares_line(R))
+    L += _eps_input_lines(R)
     eu = V.shares_early_line(((R.get("shares_check") or {}).get("early_unread") or []) if (R.get("shares_check") or {}).get("accepted") else [])
     if eu:
         L.append(eu)

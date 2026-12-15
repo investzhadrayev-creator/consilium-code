@@ -27,11 +27,13 @@ import valuation_v4 as V    # noqa: E402
 NO_TREE = os.path.join(tempfile.gettempdir(), "consilium_no_addendum_root_does_not_exist")    # дерево без файла дополнения 1: тест не зависит от того, слит ли файл; передаётся явным параметром, глобалей нет
 NO_AD = G.addendum_info(root=NO_TREE)
 NO_AD2 = G.addendum2_info(root=NO_TREE)    # то же для дополнения 2: состояние замка задано явно, наличие файла закона в настоящем дереве на тесты не влияет
+NO_AD3 = G.addendum3_info(root=NO_TREE)    # дополнение 3 (проект): состояние замка задано явно, файл в настоящем дереве на тесты не влияет
 
 
 def build_inputs(*a, **k):
     k.setdefault("addendum", NO_AD)
     k.setdefault("addendum2", NO_AD2)
+    k.setdefault("addendum3", NO_AD3)
     return G.build_inputs(*a, **k)
 
 
