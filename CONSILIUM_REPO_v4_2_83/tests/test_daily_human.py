@@ -132,52 +132,143 @@ class TestStreak(Base):
         put("journal/PANEL_LOG.csv", row("2026-10-31"), "a")
         self.assertTrue(R.Sources(d).panel_row(SAT)[0])
 
-    def _runs(self, runs):
-        s = R.Sources(".")
-        s._runs["panel_weekly.yml"] = (runs, None)
-        return s
+    def _gh(self, wf_runs, jobs=None, per_page_cap=None, lie_total=None, broken=None):
+        """In-process `gh`: `gh api .../workflows/<wf>/runs?created=lo..hi&page=N` honours date range and paging
+        (like GitHub); `gh run view <id> --json jobs` -> jobs(id). wf_runs: {wf: [run dicts in API shape]}."""
+        calls = []
+
+        def fake(*a):
+            calls.append(a)
+            if broken:
+                return None, broken
+            if a[1] == "run":
+                return jobs(int(a[3])), None
+            wf = a[2].split("/")[-2]
+            kw = {x.split("=")[0]: x.split("=", 1)[1] for x in a if "=" in x and not x.startswith("repos")}
+            lo, hi = kw["created"].split("..")
+            sel = [r for r in wf_runs.get(wf, []) if lo <= r["created_at"] <= hi]
+            n = min(int(kw["per_page"]), per_page_cap or 10 ** 9)
+            pg = int(kw["page"])
+            return {"total_count": lie_total if lie_total is not None else len(sel),
+                    "workflow_runs": sel[(pg - 1) * n:pg * n]}, None
+        self.patch(R, "_gh_json", fake)
+        return calls
+
+    @staticmethod
+    def _run(i, event, created, conclusion="success"):
+        return {"id": i, "event": event, "conclusion": conclusion, "created_at": created}
+
+    def _src_pub(self, runs):
+        self._gh({"panel_weekly.yml": runs})
+        return R.Sources(".")
 
     def test_workflow_dispatch_in_the_window_disqualifies_even_with_a_green_schedule_run(self):
-        ok = {"event": "schedule", "conclusion": "success", "createdAt": "2026-10-31T10:51:32Z", "databaseId": 1}
-        man = {"event": "workflow_dispatch", "conclusion": "success", "createdAt": "2026-10-31T09:00:00Z", "databaseId": 2}
-        self.assertTrue(self._runs([ok]).schedule_publish(SAT)[0])
-        self.assertFalse(self._runs([ok, man]).schedule_publish(SAT)[0])
-        self.assertFalse(self._runs([dict(ok, event="workflow_dispatch")]).schedule_publish(SAT)[0])
-        self.assertFalse(self._runs([dict(ok, conclusion="failure")]).schedule_publish(SAT)[0])
+        ok = self._run(1, "schedule", "2026-10-31T10:51:32Z")
+        man = self._run(2, "workflow_dispatch", "2026-10-31T09:00:00Z")
+        self.assertTrue(self._src_pub([ok]).schedule_publish(SAT)[0])
+        self.assertFalse(self._src_pub([ok, man]).schedule_publish(SAT)[0])
+        self.assertFalse(self._src_pub([dict(ok, event="workflow_dispatch")]).schedule_publish(SAT)[0])
+        self.assertFalse(self._src_pub([dict(ok, conclusion="failure")]).schedule_publish(SAT)[0])
+
+    def _validator_world(self, steps):
+        """daily-report runs of 2026-10-31 (ids 1..3) + a flood of newer runs; steps: id -> validator conclusion."""
+        runs = [self._run(1, "schedule", "2026-10-31T07:48:36Z"),
+                self._run(2, "workflow_dispatch", "2026-10-31T15:45:29Z"),
+                self._run(3, "workflow_dispatch", "2026-10-31T17:00:41Z")]
+        jobs = lambda i: {"jobs": [{"steps": [{"name": "Валидатор данных на main", "conclusion": steps[i]}]}]}
+        return runs, jobs
 
     def test_validator_step_red_wins_over_green_and_missing_is_unknown(self):
-        s = R.Sources(".")
-        s._runs["daily_report.yml"] = ([{"databaseId": 1, "event": "schedule", "createdAt": "2026-10-31T15:41:00Z"},
-                                        {"databaseId": 2, "event": "schedule", "createdAt": "2026-10-31T17:11:00Z"}], None)
-
-        def jobs(states):
-            return {"jobs": [{"steps": [{"name": "Валидатор данных на main", "conclusion": c} for c in states]}]}
-        for per_run, want in (((["success"], ["skipped"]), True), ((["success"], ["failure"]), False),
-                              ((["skipped"], ["skipped"]), None)):
-            it = iter(per_run)
-            self.patch(R, "_gh_json", lambda *a, it=it: (jobs(next(it)), None))
-            s._runs["daily_report.yml"] = s._runs["daily_report.yml"]
-            self.assertEqual(s.validator(SAT)[0], want, per_run)
+        for per_run, want in (({1: "success", 2: "skipped", 3: "skipped"}, True),
+                              ({1: "success", 2: "failure", 3: "skipped"}, False),
+                              ({1: "skipped", 2: "skipped", 3: "skipped"}, None)):
+            runs, jobs = self._validator_world(per_run)
+            self._gh({"daily_report.yml": runs}, jobs=jobs)
+            self.assertEqual(R.Sources(".").validator(SAT)[0], want, per_run)
 
     def test_validator_of_the_publishing_run_counts_whatever_its_event_and_order(self):
         # 2026-12-12 regression: only LATE schedule slots (validator skipped) were looked at; the publishing run
         # came from the clock (workflow_dispatch) with validator=success and was ignored -> "не выполнен/не найден".
-        late = {"databaseId": 1, "event": "schedule", "createdAt": "2026-10-31T07:48:36Z"}
-        pub = {"databaseId": 2, "event": "workflow_dispatch", "createdAt": "2026-10-31T15:45:29Z"}
-        after = {"databaseId": 3, "event": "workflow_dispatch", "createdAt": "2026-10-31T17:00:41Z"}
         steps = {1: "skipped", 2: "success", 3: "skipped"}   # «уже опубликовано» later in the day
-
-        def src(runs):
-            s = R.Sources(".")
-            s._runs["daily_report.yml"] = (runs, None)
-            return s
-        self.patch(R, "_gh_json", lambda *a: ({"jobs": [{"steps": [{"name": "Валидатор данных на main",
-                                                                    "conclusion": steps[int(a[3])]}]}]}, None))
+        runs, jobs = self._validator_world(steps)
+        late, pub, after = runs
         for order in ([late, pub, after], [after, pub, late], [late, after, pub]):
-            self.assertTrue(src(order).validator(SAT)[0], [r["databaseId"] for r in order])
-        self.assertIsNone(src([late, after]).validator(SAT)[0])        # nobody ran it: still a refusal, not a pass
+            self._gh({"daily_report.yml": order}, jobs=jobs)
+            self.assertTrue(R.Sources(".").validator(SAT)[0], [r["id"] for r in order])
+        self._gh({"daily_report.yml": [late, after]}, jobs=jobs)
+        self.assertIsNone(R.Sources(".").validator(SAT)[0])            # nobody ran it: still a refusal, not a pass
         steps[2], steps[3] = "failure", "success"
-        self.assertFalse(src([late, pub, after]).validator(SAT)[0])     # red of the publishing run is not erased
+        self._gh({"daily_report.yml": [late, pub, after]}, jobs=jobs)
+        self.assertFalse(R.Sources(".").validator(SAT)[0])             # red of the publishing run is not erased
+
+    # --- #935: runs are asked for by DATE, not "the last 100" -------------------------------------------------
+    def test_saturday_older_than_the_last_100_runs_with_green_validator_is_counted(self):
+        runs, jobs = self._validator_world({1: "skipped", 2: "success", 3: "skipped"})
+        flood = [self._run(1000 + i, "workflow_dispatch", f"2026-12-{1 + i // 7:02d}T{10 + i % 7:02d}:00:00Z")
+                 for i in range(150)]                                  # 150 newer runs push 10-31 out of any top-100
+        calls = self._gh({"daily_report.yml": flood + runs}, jobs=jobs)
+        self.assertTrue(R.Sources(".").validator(SAT)[0])
+        self.assertIn("created=2026-10-31T00:00:00Z..2026-10-31T23:59:59Z", calls[0])   # asked for the DATE
+
+    def test_runs_of_other_days_are_not_taken_for_the_saturdays(self):
+        runs, jobs = self._validator_world({1: "success", 2: "success", 3: "success"})
+        other = [dict(r, created_at=r["created_at"].replace("10-31", "11-01")) for r in runs]
+        self._gh({"daily_report.yml": other}, jobs=jobs)
+        ok, why = R.Sources(".").validator(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("нет прогона daily-report за 2026-10-31", why)
+
+    def test_a_day_that_needs_several_pages_is_read_in_full(self):
+        steps = {i: "skipped" for i in range(1, 6)}
+        steps[5] = "failure"                                           # the red step sits on the LAST page
+        runs = [self._run(i, "workflow_dispatch", f"2026-10-31T0{i}:00:00Z") for i in range(1, 6)]
+        jobs = lambda i: {"jobs": [{"steps": [{"name": "Валидатор данных на main", "conclusion": steps[i]}]}]}
+        self._gh({"daily_report.yml": runs}, jobs=jobs, per_page_cap=2)
+        self.assertIs(R.Sources(".").validator(SAT)[0], False)         # False, not merely falsy (None = unknown)
+
+    def test_incomplete_listing_is_a_named_refusal_not_no_runs(self):
+        runs, jobs = self._validator_world({1: "success", 2: "success", 3: "success"})
+        # (a) total_count says more than is ever delivered (page comes back empty early)
+        self._gh({"daily_report.yml": runs}, jobs=jobs, lie_total=7)
+        ok, why = R.Sources(".").validator(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("получено 3 из 7", why)
+        self.assertNotIn("прочитано", why)       # stopped on the empty page, did not keep paging to the limit
+        self.assertNotIn("нет прогона", why)
+        # (b) more pages than the reader will take
+        many = [self._run(i, "workflow_dispatch", "2026-10-31T00:00:00Z") for i in range(1, 12)]
+        self._gh({"daily_report.yml": many}, jobs=jobs, per_page_cap=1)
+        ok, why = R.Sources(".").validator(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("прочитано", why)
+        # (c) beyond GitHub's search ceiling the total itself is untrustworthy
+        self._gh({"daily_report.yml": runs}, jobs=jobs, lie_total=R.RUNS_SEARCH_CAP + 1)
+        ok, why = R.Sources(".").validator(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("потолка поиска", why)
+        # same for the panel-weekly side
+        self._gh({"panel_weekly.yml": [self._run(1, "schedule", "2026-10-31T10:51:32Z")]}, lie_total=3)
+        ok, why = R.Sources(".").schedule_publish(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("неполная", why)
+
+    def test_gh_refusal_and_non_run_payload_are_named_reasons(self):
+        self._gh({}, broken="gh api не вернул JSON")
+        ok, why = R.Sources(".").validator(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("не вернул JSON", why)
+        self.patch(R, "_gh_json", lambda *a: ({"message": "API rate limit exceeded"}, None))
+        ok, why = R.Sources(".").schedule_publish(SAT)
+        self.assertIsNone(ok)
+        self.assertIn("API rate limit exceeded", why)
+
+    def test_streak_depth_is_capped_and_the_cap_is_named_in_the_line(self):
+        calls = []
+        src = Fake(validator=lambda s: (calls.append(s) or (True, "")))
+        r = R.weeks_streak(dt.datetime(2027, 3, 1, 9, 0, tzinfo=UTC), src)
+        self.assertEqual((r["n"], len(calls)), (R.MAX_WEEKS_DEPTH, R.MAX_WEEKS_DEPTH))
+        self.assertIn(f"счёт ограничен глубиной {R.MAX_WEEKS_DEPTH} недель", R.weeks_line(r))
+        self.assertNotIn("ограничен", R.weeks_line(R.weeks_streak(at(2026, 11, 1), Fake())))
 
 
 class TestEventsAndVerdict(Base):
