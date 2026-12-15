@@ -382,7 +382,7 @@ def _eps_input(I, c):
             continue
         years.append({"end": e, "accn": r.get("accn"), "source": r.get("source"), "source_ru": V.EPS_SRC_RU.get(r.get("source")), "value": r.get("value"),
                       "tag": r.get("tag"), "why": r.get("why"), "net_income": r.get("net_income"), "net_income_accn": r.get("net_income_accn"),
-                      "common_values": r.get("common_values"), "used": used})
+                      "common_values": r.get("common_values"), "common_basic_values": r.get("common_basic_values"), "unread": bool(r.get("unread")), "used": used})
     info = I.get("addendum3")
     return {"addendum3": info, "accepted": True, "line": V.ADDENDUM3_ON_LINE, "years": years,
             "mixed_warning": V.eps_sources_mixed([(y["end"], y["source"] if y["used"] else None) for y in years])}
@@ -462,7 +462,10 @@ def _shares_checks(sc, I, c, eng):
         if V.addendum3_on(I.get("addendum3")):      # П-2: проверка 1.3 берёт тот же числитель и документ, что расчёт
             ni_acc = (at(I.get("eps_numerator") or [], i) or {}).get("accn")
         not_cmp = None
-        if not (ni_acc and sd_acc and py.get("accn")):
+        en_i = at(I.get("eps_numerator") or [], i) if V.addendum3_on(I.get("addendum3")) else None
+        if isinstance(en_i, dict) and en_i.get("unread"):      # П-1: числитель года не прочитан (неоднозначная строка) -- год не сверяется, причина названа
+            not_cmp = "прибыль на акцию года не прочитана: %s: год не проверяется" % en_i.get("why")
+        elif not (ni_acc and sd_acc and py.get("accn")):
             not_cmp = "документ чистой прибыли, числа акций или напечатанной величины года не определён: год не проверяется"
         elif not (ni_acc == sd_acc == py["accn"]):
             not_cmp = ("чистая прибыль (документ %s), число акций (документ %s) и напечатанная величина (документ %s) взяты из разных документов, "

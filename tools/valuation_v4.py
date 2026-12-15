@@ -780,9 +780,13 @@ def debt_replaced_by_liabilities(marks):
 
 ADDENDUM3_FILE = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"       # рабочее имя; окончательное даёт архитектор перед слиянием
 ADDENDUM3_ON_LINE = "дополнение 3: принято"
-EPS_COMMON_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted"
-EPS_SRC_COMMON, EPS_SRC_NET = "common", "net_income"
-EPS_SRC_RU = {EPS_SRC_COMMON: "прибыль для обыкновенных акций", EPS_SRC_NET: "чистая прибыль"}
+EPS_COMMON_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted"            # ступень (а)
+EPS_COMMON_BASIC_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic"          # ступень (б)
+EPS_SRC_COMMON, EPS_SRC_COMMON_BASIC, EPS_SRC_NET = "common", "common_basic", "net_income"
+EPS_SRC_RU = {EPS_SRC_COMMON: "прибыль для обыкновенных акций (разводнённый расчёт)",
+              EPS_SRC_COMMON_BASIC: "прибыль для обыкновенных акций (базовая)",
+              EPS_SRC_NET: "чистая прибыль"}
+EPS_LINE_RU = {EPS_SRC_COMMON: "прибыль для обыкновенных акций, разводнённая", EPS_SRC_COMMON_BASIC: "прибыль для обыкновенных акций, базовая"}
 EPS_MIXED_WARNING = ("внимание: источник прибыли на акцию в годах расчёта разный (%s); "
                      "темпы роста и средние посчитаны по смешанному ряду")                                                  # П-4
 
@@ -807,17 +811,26 @@ def addendum3_accepted(info, root=None):
     return isinstance(sha, str) and sha == digest
 
 
-def eps_numerator_pick(common_values):
-    """П-1, П-3. common_values -- ВСЕ значения тега NetIncomeLossAvailableToCommonStockholdersDiluted за год из документа числа акций (список чисел).
-    -> {"source", "value", "why"}: ровно одно значение -> «прибыль для обыкновенных акций»; нет значения -> чистая прибыль (value None, берётся рядом);
-    несколько разных значений -> чистая прибыль с названной причиной (выбирать между ними нечем), не молча."""
-    vals = sorted({v for v in (common_values or []) if num(v)})
-    if len(vals) == 1:
-        return {"source": EPS_SRC_COMMON, "value": vals[0], "why": None}
-    if not vals:
-        return {"source": EPS_SRC_NET, "value": None, "why": "строка «прибыль для обыкновенных акций, разводнённая» в документе числа акций не напечатана"}
-    return {"source": EPS_SRC_NET, "value": None,
-            "why": "строка «прибыль для обыкновенных акций, разводнённая» напечатана несколькими значениями (%s), выбрать нечем" % ", ".join(str(v) for v in vals)}
+def _distinct(values):
+    return sorted({v for v in (values or []) if num(v)})
+
+
+def eps_numerator_pick(common_values, basic_values=None):
+    """П-1 (ступени а, б, в), П-3. common_values -- ВСЕ значения тега ...CommonStockholdersDiluted за год из документа числа акций (ступень а),
+    basic_values -- то же для ...CommonStockholdersBasic (ступень б). -> {"source", "value", "why", "unread"}.
+    Ровно одно значение на ступени -> эта ступень. Строки нет на (а) -> смотрим (б); нет ни (а), ни (б) -> чистая прибыль (value None, берётся рядом).
+    Несколько РАЗНЫХ значений на (а) или на (б) -> год НЕ ПРОЧИТАН: source None, value None, названная причина; на следующую ступень
+    и на чистую прибыль не переходим (подмена неоднозначности запрещена). Одинаковые значения -- одно значение."""
+    why_missing = []
+    for src, vals_ in ((EPS_SRC_COMMON, common_values), (EPS_SRC_COMMON_BASIC, basic_values)):
+        vals = _distinct(vals_)
+        if len(vals) == 1:
+            return {"source": src, "value": vals[0], "why": None, "unread": False}
+        if len(vals) > 1:
+            return {"source": None, "value": None, "unread": True,
+                    "why": "строка «%s» напечатана несколькими значениями (%s), выбрать нечем" % (EPS_LINE_RU[src], ", ".join(str(v) for v in vals))}
+        why_missing.append("строка «%s» в документе числа акций не напечатана" % EPS_LINE_RU[src])
+    return {"source": EPS_SRC_NET, "value": None, "why": "; ".join(why_missing), "unread": False}
 
 
 def eps_sources_mixed(years):

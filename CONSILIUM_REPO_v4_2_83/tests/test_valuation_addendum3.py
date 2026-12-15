@@ -28,7 +28,10 @@ import valuation_v4 as V    # noqa: E402
 M = T.M
 FILE3 = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"
 COMMON_TAG = "NetIncomeLossAvailableToCommonStockholdersDiluted"
-SRC_COMMON, SRC_NET = "прибыль для обыкновенных акций", "чистая прибыль"           # слова источника: дословно из проекта правила П-3
+BASIC_TAG = "NetIncomeLossAvailableToCommonStockholdersBasic"
+SRC_COMMON = "прибыль для обыкновенных акций (разводнённый расчёт)"      # слова источника: дословно из проекта правила П-1/П-3
+SRC_BASIC = "прибыль для обыкновенных акций (базовая)"
+SRC_NET = "чистая прибыль"
 _tmp = []
 
 
@@ -53,19 +56,25 @@ def tearDownModule():
         shutil.rmtree(d, ignore_errors=True)
 
 
-def facts_with(common=None, extra_rows=None, unit="USD", accn_of=None, printed_by="common"):
+def facts_with(common=None, extra_rows=None, unit="USD", accn_of=None, printed_by="common", basic=None, basic_extra=None):
     """Устойчивая прибыль (10 млн акций, чистая прибыль 10…15 млн) + строка «для обыкновенных акций» за годы common {год: число}.
     Напечатанная прибыль на акцию -- printed_by="common": по числителю «для обыкновенных» там, где он есть (так в отчётах);
     printed_by="net_income": по чистой прибыли (строка «для обыкновенных» лежит в данных, но отчёт напечатал по чистой)."""
     common = common or {}
     ni = dict(zip(T.YEARS, [10 * M, 11 * M, 12 * M, 13 * M, 14 * M, 15 * M]))
-    printed = {y: (common.get(y) if (common.get(y) is not None and printed_by == "common") else ni[y]) / (10 * M) for y in (2023, 2024, 2025)}
+    top = {**(basic or {}), **common}         # напечатанная прибыль на акцию -- по строке «для обыкновенных»: разводнённой, а где её нет -- базовой
+    printed = {y: (top.get(y) if (top.get(y) is not None and printed_by == "common") else ni[y]) / (10 * M) for y in (2023, 2024, 2025)}
     f = A2.decorate(A2.facts_a(), eps_override=printed)
     if common:
         rows = T.fact_rows(common, unit=unit, accn_fn=accn_of or T.accn)
         f["facts"]["us-gaap"][COMMON_TAG] = rows
     for y, v in (extra_rows or []):
         f["facts"]["us-gaap"].setdefault(COMMON_TAG, {"units": {unit: []}})["units"].setdefault(unit, []).extend(
+            T.fact_rows({y: v}, unit=unit)["units"][unit])
+    if basic:
+        f["facts"]["us-gaap"][BASIC_TAG] = T.fact_rows(basic, unit=unit, accn_fn=accn_of or T.accn)
+    for y, v in (basic_extra or []):
+        f["facts"]["us-gaap"].setdefault(BASIC_TAG, {"units": {unit: []}})["units"].setdefault(unit, []).extend(
             T.fact_rows({y: v}, unit=unit)["units"][unit])
     return f
 
@@ -148,18 +157,93 @@ class TestNumerator(unittest.TestCase):
         self.assertIn("не напечатана", y24["why"])
         self.assertEqual(R["steps"]["E"][1], 1.4)
 
-    def test_property_an_ambiguous_line_is_never_picked_silently_either_value(self):
-        f = facts_with({2025: 8 * M}, extra_rows=[(2025, 9 * M)], printed_by="net_income")
+    def test_property_an_ambiguous_line_makes_the_year_unread_no_value_no_fallback(self):       # правка 2: неоднозначность не подменяется
+        R = calc(facts_with({2020: 8 * M}, extra_rows=[(2020, 9 * M)], printed_by="net_income"), a3=ON3)          # ранний год (не из трёх последних)
+        y20 = year(R, 2020)
+        self.assertEqual((y20["source"], y20["value"], y20["common_values"]), (None, None, [8 * M, 9 * M]))
+        self.assertTrue(y20["unread"])
+        self.assertIn("напечатана несколькими значениями", y20["why"])
+        self.assertIn("выбрать нечем", y20["why"])
+        self.assertNotIn(str(20 * M), y20["why"])
+        self.assertEqual(y20["net_income"], 10 * M)                      # чистая прибыль лежит рядом, но числителем года не стала
+
+    def test_property_ambiguity_on_the_first_step_does_not_fall_to_the_basic_line_or_to_net_income(self):
+        f = facts_with({2020: 8 * M}, extra_rows=[(2020, 9 * M)], basic={2020: 7 * M}, printed_by="net_income")
         R = calc(f)
-        y25 = year(R, 2025)
-        self.assertEqual((y25["source"], y25["value"], y25["common_values"]), ("net_income", 15 * M, [8 * M, 9 * M]))
-        self.assertIn("несколькими значениями", y25["why"])
+        y20 = year(R, 2020)
+        self.assertEqual((y20["source"], y20["value"]), (None, None))     # (б) = 7 млн есть, но НЕ берётся
+        self.assertEqual(y20["common_basic_values"], [7 * M])
+        self.assertNotIn("(базовая)", text(R).split("Источник прибыли на акцию по годам")[1].split("2020")[1].split(";")[0])
+        self.assertFalse(y20["used"])
+
+    def test_property_ambiguity_on_the_basic_step_is_also_unread_and_does_not_fall_to_net_income(self):
+        R = calc(facts_with({}, basic={2020: 7 * M}, basic_extra=[(2020, 6 * M)], printed_by="net_income"))
+        y20 = year(R, 2020)
+        self.assertEqual((y20["source"], y20["value"]), (None, None))
+        self.assertIn("базовая", y20["why"])
+        self.assertIn("выбрать нечем", y20["why"])
+
+    def test_an_early_year_unread_does_not_take_part_and_the_calculation_goes_on(self):
+        for tail in ("common", "basic"):
+            kw = ({"common": {2020: 8 * M}, "extra_rows": [(2020, 9 * M)]} if tail == "common" else {"basic": {2020: 7 * M}, "basic_extra": [(2020, 6 * M)]})
+            R = calc(facts_with(printed_by="net_income", **kw))
+            self.assertEqual(R["status"], "OK", R.get("refusal"))
+            self.assertIsNone(R["eps_input"]["mixed_warning"])      # непрочитанный год не делает ряд смешанным
+            self.assertFalse(year(R, 2020)["used"])
+            self.assertIn("2020 — не прочитано (строка", text(R))
+            self.assertTrue(all(x is not None for x in R["steps"]["E"]))
+
+    def test_property_ambiguity_in_any_of_the_last_three_years_refuses_the_calculation_with_the_named_reason(self):
+        for y in (2025, 2024, 2023):
+            for tail in ("common", "basic"):
+                kw = ({"common": {y: 8 * M}, "extra_rows": [(y, 9 * M)]} if tail == "common" else {"basic": {y: 7 * M}, "basic_extra": [(y, 6 * M)]})
+                R = calc(facts_with(printed_by="net_income", **kw))
+                self.assertEqual((R["status"], R["answer"]), ("NOT_COMPUTED", "NOT_COMPUTED"), (y, tail))
+                self.assertEqual(R["refusal"]["refused"], "EARNINGS_UNREAD")                  # существующее правило непрочитанной прибыли
+                t = text(R)
+                self.assertIn("%d — не прочитано (строка" % y, t)
+                self.assertIn("напечатана несколькими значениями", t)                          # причина названа
+                self.assertIn("выбрать нечем", t)
+                self.assertTrue(year(R, y)["unread"])
+
+    def test_check_13_does_not_compare_an_unread_year_and_names_the_reason(self):
+        I = build(facts_with({2025: 8 * M}, extra_rows=[(2025, 9 * M)], printed_by="net_income"))
+        c = VAL._context(I)
+        sc = VAL._shares_base(I)
+        VAL._shares_checks(sc, I, c, "A")
+        y25 = sc["printed_eps"]["years"][0]
+        self.assertFalse(y25["checked"])
+        self.assertIn("не прочитана", y25["why"])
         self.assertIn("выбрать нечем", y25["why"])
-        self.assertNotIn(R["steps"]["E"][0], (0.8, 0.9))
-        self.assertEqual(R["steps"]["E"][0], 1.5)
-        t = text(R)
-        self.assertIn("несколькими значениями", t)           # причина напечатана
-        self.assertIn(SRC_NET, t)
+        self.assertIsNone(y25["computed"])
+        self.assertTrue(sc["printed_eps"]["years"][1]["checked"])             # остальные годы проверяются как обычно
+
+    def test_the_basic_line_is_taken_when_the_diluted_one_is_absent_and_named_so(self):
+        R = calc(facts_with(basic=ALL3))
+        for y, v in ALL3.items():
+            yr = year(R, y)
+            self.assertEqual((yr["source"], yr["source_ru"], yr["value"], yr["tag"]), ("common_basic", SRC_BASIC, v, V.EPS_COMMON_BASIC_TAG))
+        self.assertEqual(R["steps"]["E"], [8 * M / (10 * M), 7 * M / (10 * M), 6 * M / (10 * M)])
+        self.assertIn(SRC_BASIC, text(R))
+
+    def test_the_diluted_line_wins_over_the_basic_one_when_both_are_printed(self):
+        R = calc(facts_with(ALL3, basic={y: v + M for y, v in ALL3.items()}))
+        for y, v in ALL3.items():
+            self.assertEqual((year(R, y)["source"], year(R, y)["value"]), ("common", v))
+
+    def test_neither_line_means_net_income_with_the_reason_for_both_lines(self):
+        R = calc(facts_with({}))
+        y25 = year(R, 2025)
+        self.assertEqual((y25["source"], y25["value"], y25["unread"]), ("net_income", 15 * M, False))
+        self.assertIn("разводнённая» в документе числа акций не напечатана", y25["why"])
+        self.assertIn("базовая» в документе числа акций не напечатана", y25["why"])
+
+    def test_three_sources_in_one_series_give_the_warning_naming_all_three(self):
+        R = calc(facts_with({2025: 8 * M}, basic={2024: 7 * M}))
+        w = R["eps_input"]["mixed_warning"]
+        self.assertEqual(R["status"], "OK")
+        for word in (SRC_COMMON, SRC_BASIC, SRC_NET):
+            self.assertIn(word, w)
 
     def test_the_same_value_repeated_in_one_document_is_one_value_not_ambiguity(self):
         R = calc(facts_with({2025: 8 * M}, extra_rows=[(2025, 8 * M)]))
@@ -255,6 +339,11 @@ class TestSourcesPrinted(unittest.TestCase):
         self.assertEqual(V.eps_numerator_pick([])["source"], "net_income")
         self.assertEqual(V.eps_numerator_pick(None)["source"], "net_income")
         self.assertEqual(V.eps_numerator_pick([5, 6])["value"], None)
+        self.assertEqual((V.eps_numerator_pick([5, 6])["source"], V.eps_numerator_pick([5, 6])["unread"]), (None, True))
+        self.assertEqual(V.eps_numerator_pick([], [7])["source"], "common_basic")
+        self.assertEqual(V.eps_numerator_pick([5], [7])["source"], "common")
+        self.assertEqual(V.eps_numerator_pick([5, 6], [7])["source"], None)          # неоднозначность на (а): (б) не берётся
+        self.assertEqual(V.eps_numerator_pick([], [7, 8])["source"], None)           # неоднозначность на (б): чистая прибыль не берётся
         self.assertEqual(V.eps_numerator_pick([0])["value"], 0)               # ноль -- напечатанное значение, а не «нет»
 
 

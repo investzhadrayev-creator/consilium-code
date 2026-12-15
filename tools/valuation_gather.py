@@ -211,9 +211,9 @@ def printed_eps(facts, accn, end):
     return rows
 
 
-def common_diluted_values(facts, accn, end):
-    """Все значения us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted (USD) за ФГ с концом end из годового документа accn. -> [числа]."""
-    tag = V.EPS_COMMON_TAG.split(":")[1]
+def common_values(facts, accn, end, full_tag):
+    """Все значения тега «прибыль для обыкновенных акций» (full_tag вида us-gaap:...; USD) за ФГ с концом end из годового документа accn. -> [числа]."""
+    tag = full_tag.split(":")[1]
     out = []
     for r in _rows(facts, "us-gaap", tag, "USD"):
         if r.get("accn") != accn or r.get("form") != ANNUAL_FORM or r.get("end") != end or not r.get("start") or not V.num(r.get("val")):
@@ -225,9 +225,11 @@ def common_diluted_values(facts, accn, end):
 
 
 def eps_numerator_inputs(facts, I):
-    """Дополнение 3, П-1…П-3: числитель прибыли на акцию по каждому году ряда (все годы истории). Берётся из документа, из которого взято число акций года.
-    -> [{"end", "accn", "source", "value", "tag", "why", "net_income", "net_income_accn", "common_values"}]. Строка не напечатана или напечатана
-    несколькими значениями -> источник «чистая прибыль» с названной причиной (не молча); чистая прибыль не прочитана -> value None."""
+    """Дополнение 3, П-1…П-3: числитель прибыли на акцию по каждому году ряда (все годы истории). Берётся из документа, из которого взято число акций года:
+    (а) разводнённая строка, (б) базовая строка, (в) чистая прибыль.
+    -> [{"end", "accn", "source", "value", "tag", "why", "unread", "net_income", "net_income_accn", "common_values", "common_basic_values"}].
+    Строки (а) и (б) не напечатаны -> чистая прибыль с названной причиной; на (а) или (б) несколько РАЗНЫХ значений -> год не прочитан
+    (source None, value None, причина названа), на следующую ступень и на чистую прибыль не переходим; чистая прибыль не прочитана -> value None."""
     S = I.get("series") or {}
     out = []
     for i, e in enumerate(I.get("ends") or []):
@@ -235,18 +237,22 @@ def eps_numerator_inputs(facts, I):
         ni = (S.get("net_income") or [])[i] if i < len(S.get("net_income") or []) else None
         ni_ok = isinstance(ni, dict) and not is_ref(ni) and V.num(ni.get("value"))
         rec = {"end": e, "accn": None, "source": V.EPS_SRC_NET, "value": ni["value"] if ni_ok else None, "tag": ni.get("tag") if ni_ok else None, "why": None,
-               "net_income": ni["value"] if ni_ok else None, "net_income_accn": ni.get("accn") if ni_ok else None, "common_values": []}
+               "unread": False, "net_income": ni["value"] if ni_ok else None, "net_income_accn": ni.get("accn") if ni_ok else None,
+               "common_values": [], "common_basic_values": []}
         if e is None:
             rec["why"] = "годового отчёта за этот год нет"
         elif not isinstance(sd, dict) or is_ref(sd) or not sd.get("accn"):
             rec["why"] = "документ числа акций года не определён: строку для обыкновенных акций искать негде"
         else:
             rec["accn"] = sd["accn"]
-            vals = common_diluted_values(facts, sd["accn"], e)
-            rec["common_values"] = vals
-            pick = V.eps_numerator_pick(vals)
-            if pick["source"] == V.EPS_SRC_COMMON:
-                rec.update(source=V.EPS_SRC_COMMON, value=pick["value"], tag=V.EPS_COMMON_TAG)
+            dv = common_values(facts, sd["accn"], e, V.EPS_COMMON_TAG)
+            bv = common_values(facts, sd["accn"], e, V.EPS_COMMON_BASIC_TAG)
+            rec["common_values"], rec["common_basic_values"] = dv, bv
+            pick = V.eps_numerator_pick(dv, bv)
+            if pick["unread"]:
+                rec.update(source=None, value=None, tag=None, why=pick["why"], unread=True)
+            elif pick["source"] in (V.EPS_SRC_COMMON, V.EPS_SRC_COMMON_BASIC):
+                rec.update(source=pick["source"], value=pick["value"], tag=V.EPS_COMMON_TAG if pick["source"] == V.EPS_SRC_COMMON else V.EPS_COMMON_BASIC_TAG)
             else:
                 rec["why"] = pick["why"]
             if rec["source"] == V.EPS_SRC_NET:
