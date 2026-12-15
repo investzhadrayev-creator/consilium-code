@@ -1,0 +1,262 @@
+"""Дополнение 3 к правилам оценки ред. 4 (ПРОЕКТ, карточка #956; файла закона в репозитории нет): прибыль на акцию от прибыли, приходящейся на
+обыкновенные акции (us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted), под замком по файлу.
+
+Файл закона в этот репозиторий НЕ входит: состояние замка задаётся каталогом с файлом (ON) или без него (OFF) -- как у дополнений 1 и 2.
+Пины -- consumer-tests на выходе compute() / render_text() / can_publish(): свойства (источник года назван, неоднозначная строка не подставляется
+молча, проверка 1.3 и расчёт берут один числитель, без файла вывод прежний), а не тикеры. К каждой ветке есть мутация v4-4xx в tools/mutation_probe.py.
+"""
+import copy
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(REPO), "tools"))
+
+import test_valuation_run as T    # noqa: E402
+import test_valuation_addendum2 as A2    # noqa: E402
+import valuation as VAL    # noqa: E402
+import valuation_gather as G    # noqa: E402
+import valuation_v4 as V    # noqa: E402
+
+M = T.M
+FILE3 = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"
+COMMON_TAG = "NetIncomeLossAvailableToCommonStockholdersDiluted"
+SRC_COMMON, SRC_NET = "прибыль для обыкновенных акций", "чистая прибыль"           # слова источника: дословно из проекта правила П-3
+_tmp = []
+
+
+def root_with_file():
+    d = tempfile.mkdtemp()
+    _tmp.append(d)
+    os.makedirs(os.path.join(d, "mailbox"))
+    for name in (FILE3, A2.FILE2):          # дополнение 2 тоже принято в этом дереве: расчёт идёт с проверками числа акций
+        with open(os.path.join(d, name), "w", encoding="utf-8") as fh:
+            fh.write("тестовый файл %s (в репозиторий не входит)\n" % name)
+    return d
+
+
+ROOT_ON = root_with_file()
+ROOT_OFF = os.path.join(tempfile.gettempdir(), "consilium_addendum3_off_root_does_not_exist")
+ON3 = G.addendum3_info(root=ROOT_ON)
+A2_ON = G.addendum2_info(root=ROOT_ON)
+
+
+def tearDownModule():
+    for d in _tmp:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def facts_with(common=None, extra_rows=None, unit="USD", accn_of=None, printed_by="common"):
+    """Устойчивая прибыль (10 млн акций, чистая прибыль 10…15 млн) + строка «для обыкновенных акций» за годы common {год: число}.
+    Напечатанная прибыль на акцию -- printed_by="common": по числителю «для обыкновенных» там, где он есть (так в отчётах);
+    printed_by="net_income": по чистой прибыли (строка «для обыкновенных» лежит в данных, но отчёт напечатал по чистой)."""
+    common = common or {}
+    ni = dict(zip(T.YEARS, [10 * M, 11 * M, 12 * M, 13 * M, 14 * M, 15 * M]))
+    printed = {y: (common.get(y) if (common.get(y) is not None and printed_by == "common") else ni[y]) / (10 * M) for y in (2023, 2024, 2025)}
+    f = A2.decorate(A2.facts_a(), eps_override=printed)
+    if common:
+        rows = T.fact_rows(common, unit=unit, accn_fn=accn_of or T.accn)
+        f["facts"]["us-gaap"][COMMON_TAG] = rows
+    for y, v in (extra_rows or []):
+        f["facts"]["us-gaap"].setdefault(COMMON_TAG, {"units": {unit: []}})["units"].setdefault(unit, []).extend(
+            T.fact_rows({y: v}, unit=unit)["units"][unit])
+    return f
+
+
+def build(facts, a3=ON3, price=15.0):
+    return G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(price, ()), "NASDAQ", addendum=T.NO_AD, addendum2=copy.deepcopy(A2_ON),
+                          addendum3=copy.deepcopy(a3) if a3 else False)
+
+
+def calc(facts, **kw):
+    return VAL.compute(build(facts, **kw))
+
+
+def text(R):
+    return VAL.render_text(R)
+
+
+def year(R, y):
+    return next(x for x in R["eps_input"]["years"] if x["end"] == T.end(y))
+
+
+ALL3 = {2023: 6 * M, 2024: 7 * M, 2025: 8 * M}          # для обыкновенных акций заметно меньше чистой прибыли (13/14/15 -> 6/7/8 млн)
+CLOSE = {2023: 12.35 * M, 2024: 13.3 * M, 2025: 14.25 * M}      # 95% чистой прибыли: проверка 1.3 проходит при любом из двух числителей
+
+
+class TestLock(unittest.TestCase):
+    def test_without_the_file_the_output_is_the_old_one_to_the_byte_whatever_the_facts_carry(self):
+        a = calc(facts_with(ALL3, printed_by="net_income"), a3=None)       # в данных строка «для обыкновенных» есть
+        b = calc(facts_with({}), a3=None)                                  # строки нет
+        self.assertNotIn("eps_input", a)
+        self.assertNotIn("addendum3", a["inputs"])
+        self.assertNotIn("eps_numerator", a["inputs"])
+        self.assertEqual(json.dumps(VAL._canon(a), sort_keys=True, ensure_ascii=False), json.dumps(VAL._canon(b), sort_keys=True, ensure_ascii=False))
+        self.assertEqual(text(a), text(b))
+        self.assertNotIn("Источник прибыли на акцию", text(a))
+        self.assertEqual(a["status"], "OK")
+
+    def test_the_gather_step_reads_the_file_like_the_other_locks(self):
+        self.assertIsNone(G.addendum3_info(root=ROOT_OFF))
+        self.assertTrue(ON3["accepted"] and len(ON3["sha256"]) == 64 and ON3["file"] == FILE3)
+        self.assertEqual(V.ADDENDUM3_FILE, FILE3)
+
+    def test_a_calculation_claiming_the_addendum_without_the_file_is_not_published_and_the_reverse_and_a_foreign_sha(self):
+        R = calc(facts_with(ALL3))
+        self.assertEqual(VAL.can_publish(R, text(R), root=ROOT_ON), (True, []))
+        ok, why = VAL.can_publish(R, text(R), root=ROOT_OFF)
+        self.assertFalse(ok)
+        self.assertIn(VAL.ADDENDUM3_NOT_ACCEPTED, why)
+        R0 = calc(facts_with(ALL3), a3=None)                                  # файл есть, а выход читал «не принято»
+        ok, why = VAL.can_publish(R0, text(R0), root=ROOT_ON)
+        self.assertIn(VAL.ADDENDUM3_FILE_IGNORED, why)
+        I2 = build(facts_with(ALL3))
+        I2["addendum3"]["sha256"] = "0" * 64
+        R2 = VAL.compute(I2)
+        self.assertIn(VAL.ADDENDUM3_NOT_ACCEPTED, VAL.can_publish(R2, text(R2), root=ROOT_ON)[1])
+
+    def test_property_the_on_state_is_not_reached_by_a_dict_without_accepted_or_sha(self):
+        for bad in ({"file": FILE3, "accepted": True}, {"file": FILE3, "sha256": "a" * 64}, {"file": FILE3, "accepted": False, "sha256": "a" * 64}, None, "x"):
+            self.assertFalse(V.addendum3_on(bad))
+        self.assertFalse(V.addendum3_accepted({"file": "other.md", "sha256": ON3["sha256"]}, ROOT_ON))
+
+
+class TestNumerator(unittest.TestCase):
+    def test_property_every_year_with_one_printed_value_takes_it_and_the_eps_follows(self):
+        R = calc(facts_with(ALL3))
+        for y, v in ALL3.items():
+            yr = year(R, y)
+            self.assertEqual((yr["source"], yr["source_ru"], yr["value"], yr["tag"]), ("common", SRC_COMMON, v, V.EPS_COMMON_TAG))
+            self.assertEqual(yr["accn"], T.accn(y))
+        self.assertEqual(R["steps"]["E"], [8 * M / (10 * M), 7 * M / (10 * M), 6 * M / (10 * M)])
+
+    def test_the_net_income_is_kept_next_to_the_common_one_for_the_years_where_the_source_changed(self):
+        yr = year(calc(facts_with(ALL3)), 2025)
+        self.assertEqual((yr["net_income"], yr["common_values"]), (15 * M, [8 * M]))
+
+    def test_a_year_without_the_line_takes_net_income_and_says_why(self):
+        R = calc(facts_with({2025: 8 * M}))
+        y24 = year(R, 2024)
+        self.assertEqual((y24["source"], y24["value"]), ("net_income", 14 * M))
+        self.assertIn("не напечатана", y24["why"])
+        self.assertEqual(R["steps"]["E"][1], 1.4)
+
+    def test_property_an_ambiguous_line_is_never_picked_silently_either_value(self):
+        f = facts_with({2025: 8 * M}, extra_rows=[(2025, 9 * M)], printed_by="net_income")
+        R = calc(f)
+        y25 = year(R, 2025)
+        self.assertEqual((y25["source"], y25["value"], y25["common_values"]), ("net_income", 15 * M, [8 * M, 9 * M]))
+        self.assertIn("несколькими значениями", y25["why"])
+        self.assertIn("выбрать нечем", y25["why"])
+        self.assertNotIn(R["steps"]["E"][0], (0.8, 0.9))
+        self.assertEqual(R["steps"]["E"][0], 1.5)
+        t = text(R)
+        self.assertIn("несколькими значениями", t)           # причина напечатана
+        self.assertIn(SRC_NET, t)
+
+    def test_the_same_value_repeated_in_one_document_is_one_value_not_ambiguity(self):
+        R = calc(facts_with({2025: 8 * M}, extra_rows=[(2025, 8 * M)]))
+        self.assertEqual(year(R, 2025)["source"], "common")
+
+    def test_the_line_of_another_document_or_another_unit_is_not_the_line_of_the_year(self):
+        R = calc(facts_with(ALL3, accn_of=lambda y: "0000000009-99-%06d" % y))
+        self.assertTrue(all(year(R, y)["source"] == "net_income" for y in ALL3))
+        R = calc(facts_with(ALL3, unit="EUR"))
+        self.assertTrue(all(year(R, y)["source"] == "net_income" for y in ALL3))
+
+    def test_only_the_earnings_per_share_inputs_change_everything_else_is_the_same(self):
+        R3, R0 = calc(facts_with(CLOSE)), calc(facts_with(CLOSE), a3=None)
+        self.assertEqual((R3["status"], R0["status"]), ("OK", "OK"))
+        for k in ("fcf", "cash_check"):
+            self.assertEqual(R3["steps"].get(k), R0["steps"].get(k))
+        i3, i0 = R3["inputs"]["series"], R0["inputs"]["series"]
+        self.assertEqual(i3, i0)                                                       # ряды чистой прибыли, выручки, потока, акций -- те же
+        self.assertEqual(R3["inputs"]["price"], R0["inputs"]["price"])
+        self.assertEqual(R3["shares_check"]["cover"]["state"], R0["shares_check"]["cover"]["state"])
+        self.assertEqual(R3["shares_check"]["proportion"]["net_income"], 15 * M)       # п. 1.4 по чистой прибыли
+        self.assertEqual(R3["steps"]["E"], [1.425, 1.33, 1.235])
+        self.assertEqual(R0["steps"]["E"], [1.5, 1.4, 1.3])
+
+    def test_the_effect_reaches_the_valuation_not_only_the_label(self):
+        R3, R0 = calc(facts_with(CLOSE)), calc(facts_with(CLOSE), a3=None)
+        self.assertEqual((R3["status"], R0["status"]), ("OK", "OK"))
+        self.assertNotEqual(R3["steps"]["E0"], R0["steps"]["E0"])
+        self.assertNotEqual(R3["steps"]["growth"], R0["steps"]["growth"])
+
+
+class TestCheck13OneNumerator(unittest.TestCase):
+    def test_property_the_check_and_the_calculation_share_one_numerator(self):
+        for common in (CLOSE, {2025: 14.25 * M}, {2024: 13.3 * M, 2023: 12.35 * M}, {}):
+            R = calc(facts_with(common))
+            self.assertEqual(R["status"], "OK")
+            for i, y in enumerate((2025, 2024, 2023)):
+                chk = R["shares_check"]["printed_eps"]["years"][i]
+                self.assertEqual(chk["computed"], R["steps"]["E"][i])                     # проверяемая == идущая в расчёт
+                self.assertEqual(chk["net_income"], year(R, y)["value"])                  # числитель проверки == числитель года
+
+    def test_with_the_common_line_the_printed_eps_passes_and_the_old_numerator_would_not(self):
+        R3, R0 = calc(facts_with(ALL3)), calc(facts_with(ALL3), a3=None)
+        self.assertEqual(R3["shares_check"]["printed_eps"]["state"], "passed")
+        self.assertEqual(R0["shares_check"]["printed_eps"]["state"], "failed")
+        self.assertEqual(R0["answer"], "NOT_COMPUTED")
+        self.assertNotEqual(R3["answer"], "NOT_COMPUTED")
+
+    def test_the_limits_and_the_threshold_are_not_changed(self):
+        self.assertEqual((V.EPS_LO, V.EPS_HI, V.EPS_MIN_PRINTED), (V.Fraction(90, 100), V.Fraction(110, 100), V.Fraction(5, 100)))
+        R = calc(facts_with(ALL3))
+        ek = R["shares_check"]["printed_eps"]
+        self.assertEqual((ek["limits"], ek["min_printed"]), ([0.9, 1.1], 0.05))
+
+    def test_the_document_of_the_check_is_the_document_of_the_numerator(self):
+        R = calc(facts_with({2025: 8 * M}))
+        for i, y in enumerate((2025, 2024, 2023)):
+            self.assertEqual(R["shares_check"]["printed_eps"]["years"][i]["ni_accn"], year(R, y)["accn"])
+
+
+class TestSourcesPrinted(unittest.TestCase):
+    def test_every_year_is_named_in_plain_words_with_the_document_number(self):
+        R = calc(facts_with({2025: 8 * M, 2024: 7 * M}))
+        t = text(R)
+        line = next(l for l in t.split("\n") if l.startswith("Источник прибыли на акцию по годам"))
+        for y in range(2020, 2026):
+            self.assertIn("%d — " % y, line)
+            self.assertIn(T.accn(y), line)
+        self.assertIn(SRC_COMMON, line)
+        self.assertIn(SRC_NET, line)
+
+    def test_mixed_sources_give_a_warning_and_the_calculation_goes_on(self):
+        R = calc(facts_with({2025: 8 * M, 2024: 7 * M}))
+        self.assertEqual(R["status"], "OK")
+        w = R["eps_input"]["mixed_warning"]
+        self.assertTrue(w and "разный" in w and "2025 — %s" % SRC_COMMON in w and "2023 — %s" % SRC_NET in w)
+        self.assertEqual(text(R).split("\n").count(w), 1)           # один раз, рядом с ответом
+
+    def test_one_source_for_all_years_gives_no_warning(self):
+        self.assertIsNone(calc(facts_with(dict(zip(T.YEARS, [5 * M] * 6))))["eps_input"]["mixed_warning"])
+        self.assertIsNone(calc(facts_with({}))["eps_input"]["mixed_warning"])
+
+    def test_a_year_that_does_not_take_part_does_not_make_the_sources_mixed(self):
+        self.assertIsNone(V.eps_sources_mixed([("2025-12-31", "common"), ("2024-12-31", None)]))
+        self.assertIsNotNone(V.eps_sources_mixed([("2025-12-31", "common"), ("2024-12-31", "net_income")]))
+
+    def test_all_history_years_are_in_the_block_not_only_the_last_three(self):
+        self.assertEqual(len(calc(facts_with(ALL3))["eps_input"]["years"]), 6)
+
+    def test_the_pure_pick_is_the_whole_rule(self):
+        self.assertEqual(V.eps_numerator_pick([5])["source"], "common")
+        self.assertEqual(V.eps_numerator_pick([5, 5])["source"], "common")
+        self.assertEqual(V.eps_numerator_pick([])["source"], "net_income")
+        self.assertEqual(V.eps_numerator_pick(None)["source"], "net_income")
+        self.assertEqual(V.eps_numerator_pick([5, 6])["value"], None)
+        self.assertEqual(V.eps_numerator_pick([0])["value"], 0)               # ноль -- напечатанное значение, а не «нет»
+
+
+if __name__ == "__main__":
+    unittest.main()
