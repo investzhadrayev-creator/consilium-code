@@ -856,7 +856,7 @@ def addendum3_accepted(info, root=None):
             digest = hashlib.sha256(fh.read()).hexdigest()
     except OSError:
         return False
-    return isinstance(info.get("sha256"), str) and info["sha256"] == digest
+    return info.get("sha256") == digest
 
 
 def eps_source_line_year(y):
