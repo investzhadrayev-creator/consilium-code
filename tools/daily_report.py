@@ -58,6 +58,7 @@ B_MIN = 95.0                                # порог покрытия (Б), 
 CLOSE = dt.timedelta(days=1, hours=8)       # неделя S закрыта после вс 08:00 UTC (последний слот)
 REGIMES = {"MIXED": "смешанный", "RISK_ON": "риск-он", "RISK_OFF": "риск-офф"}
 DOSSIERS = ("NFLX-FY2019", "UBER", "RDDT")
+NAMES_RE = re.compile(r"Имён:\s*(\d+)")
 B_RE = re.compile(r"Покрытие \(Б\), применимое: \d+/\d+ = ([0-9]+(?:\.[0-9]+)?)%")
 BOT_NAMES = ("claude",)
 
@@ -131,7 +132,9 @@ class Sources:
         runs, err = self._gh_runs("daily_report.yml", "databaseId,event,createdAt")
         if runs is None:
             return None, err
-        day = [r for r in runs if r["event"] == "schedule" and r["createdAt"].startswith(str(s))]
+        # Любой event: публикующий прогон дня приходит от часов (workflow_dispatch / repository_dispatch);
+        # schedule-слоты до 15:00 UTC — опоздавшие вчерашние, у них валидатор skipped. Решает шаг, не event.
+        day = [r for r in runs if r["createdAt"].startswith(str(s))]
         if not day:
             return None, f"нет прогона daily-report за {s}"
         states = []
@@ -278,7 +281,7 @@ def panel_event(d, root="."):
         with open(os.path.join(root, "journal/PANEL_LOG.csv"), encoding="utf-8") as f:
             row = next((r for r in csv.DictReader(f) if r.get("week_end") == d), None)
     except OSError as e:
-        return f"Вышла недельная панель и карточка 34 компаний. Данные недели не прочитаны: {e.__class__.__name__}."
+        return f"Вышла недельная панель и карточка. Данные недели не прочитаны: {e.__class__.__name__}."
     if row is None:
         regime = "режим не определён: нет строки недели в PANEL_LOG"
     elif row.get("regime") in REGIMES:
@@ -290,11 +293,13 @@ def panel_event(d, root="."):
         regime = f"Рынок: режим не определён ({row.get('regime')})"
     try:
         with open(os.path.join(root, f"Reports/floor1/FLOOR1_{d}.md"), encoding="utf-8") as f:
-            m = B_RE.search(f.read())
+            text = f.read()
+        m, n = B_RE.search(text), NAMES_RE.search(text)
         cover = f"{m.group(1)}%" if m else "не определено (строки нет в карточке)"
+        names = f"карточка {n.group(1)} компаний" if n else "карточка (число имён не определено: строки «Имён:» нет)"
     except OSError:
         cover = "не определено (карточки нет)"
-    names = "карточка 34 компаний"
+        names = "карточка (число имён не определено: карточки нет)"
     return f"Вышла недельная панель и {names}. {regime}. Покрытие данных (Б) {cover}."
 
 def audit_event(d, red, root="."):

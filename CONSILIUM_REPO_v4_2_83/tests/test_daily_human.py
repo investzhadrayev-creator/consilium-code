@@ -159,8 +159,40 @@ class TestStreak(Base):
             s._runs["daily_report.yml"] = s._runs["daily_report.yml"]
             self.assertEqual(s.validator(SAT)[0], want, per_run)
 
+    def test_validator_of_the_publishing_run_counts_whatever_its_event_and_order(self):
+        # 2026-12-12 regression: only LATE schedule slots (validator skipped) were looked at; the publishing run
+        # came from the clock (workflow_dispatch) with validator=success and was ignored -> "не выполнен/не найден".
+        late = {"databaseId": 1, "event": "schedule", "createdAt": "2026-10-31T07:48:36Z"}
+        pub = {"databaseId": 2, "event": "workflow_dispatch", "createdAt": "2026-10-31T15:45:29Z"}
+        after = {"databaseId": 3, "event": "workflow_dispatch", "createdAt": "2026-10-31T17:00:41Z"}
+        steps = {1: "skipped", 2: "success", 3: "skipped"}   # «уже опубликовано» later in the day
+
+        def src(runs):
+            s = R.Sources(".")
+            s._runs["daily_report.yml"] = (runs, None)
+            return s
+        self.patch(R, "_gh_json", lambda *a: ({"jobs": [{"steps": [{"name": "Валидатор данных на main",
+                                                                    "conclusion": steps[int(a[3])]}]}]}, None))
+        for order in ([late, pub, after], [after, pub, late], [late, after, pub]):
+            self.assertTrue(src(order).validator(SAT)[0], [r["databaseId"] for r in order])
+        self.assertIsNone(src([late, after]).validator(SAT)[0])        # nobody ran it: still a refusal, not a pass
+        steps[2], steps[3] = "failure", "success"
+        self.assertFalse(src([late, pub, after]).validator(SAT)[0])     # red of the publishing run is not erased
+
 
 class TestEventsAndVerdict(Base):
+    def test_panel_event_name_count_comes_from_the_card_not_a_literal(self):
+        d = self.tmp()
+        os.makedirs("journal"); os.makedirs("Reports/floor1")
+        put("journal/PANEL_LOG.csv", HDR + row("2026-10-31"), "w")
+        for n in ("35", "41"):
+            put("Reports/floor1/FLOOR1_2026-10-31.md", f"Имён: {n}. Бенчмарки RS: VOO\n" + card(), "w")
+            self.assertIn(f"карточка {n} компаний", R.panel_event("2026-10-31"))
+        put("Reports/floor1/FLOOR1_2026-10-31.md", card(), "w")        # no "Имён:" line -> named refusal
+        t = R.panel_event("2026-10-31")
+        self.assertIn("число имён не определено", t)
+        self.assertNotRegex(t, r"\d+ компаний")
+
     def test_panel_event_numbers_come_from_panel_log_and_card(self):
         d = self.tmp()
         os.makedirs("journal"); os.makedirs("Reports/floor1")
