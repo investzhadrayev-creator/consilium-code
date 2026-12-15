@@ -23,10 +23,10 @@ def S(label="Ждать", engine="A", value=10.0, buy=7.5, check="passed", ratio
 
 def Y(end="2025-12-31", source="common", value=8e6, net=1.5e7, used=True):
     return {"end": end, "accn": "0000000001-26-000001", "source": source, "source_ru": E_RU[source], "value": value, "tag": "us-gaap:X", "why": None,
-            "net_income": net, "net_income_accn": "0000000001-26-000001", "common_values": [8e6] if source == "common" else [], "used": used}
+            "net_income": net, "net_income_accn": "0000000001-26-000001", "common_values": [8e6] if source == "common" else [], "common_basic_values": [8e6] if source == "common_basic" else [], "used": used}
 
 
-E_RU = {"common": "прибыль для обыкновенных акций", "net_income": "чистая прибыль"}
+E_RU = {"common": "прибыль для обыкновенных акций (разводнённый расчёт)", "common_basic": "прибыль для обыкновенных акций (базовая)", "net_income": "чистая прибыль"}
 META = {"run_utc": "2026-12-15 12:00", "as_of": "2026-12-15", "code": "тест", "commands": "cmd", "output": "out"}
 
 
@@ -65,13 +65,14 @@ class TestRender(unittest.TestCase):
         self.assertIn("- AAA: ответ Ждать → Не покупать", t)
         self.assertIn("**Ответ тот же, изменились только числа (оценка, цена покупки):** 1", t)
         self.assertIn("- BBB (Ждать): оценка 10,00 → 11,50; цена покупки 7,50 → 8,25", t)
-        self.assertIn("**Ничего не изменилось:** 1", t)
-        self.assertIn("- CCC", t.split("**Ничего не изменилось:** 1")[1].split("\n")[1])
+        self.assertIn("**Ответ, движок, оценка и цена покупки не изменились:** 1", t)
+        self.assertNotIn("Ничего не изменилось", t)
+        self.assertIn("- CCC", t.split("**Ответ, движок, оценка и цена покупки не изменились:** 1")[1].split("\n")[1])
 
     def test_a_company_stopped_by_price_is_not_counted_as_unchanged_and_the_reason_is_named(self):
         r = row("DDD", S(label="Не рассчитано"), S(label="Не рассчитано"), incomplete="цена не получена (HTTP 429)")
         t = E.render([r, row("CCC", S(), S())], META)
-        self.assertIn("**Ничего не изменилось:** 1", t)
+        self.assertIn("**Ответ, движок, оценка и цена покупки не изменились:** 1", t)
         self.assertNotIn("- DDD, ", t)
         self.assertIn("- DDD: цена не получена (HTTP 429)", t)
         self.assertIn("остановлено до оценки из-за цены, сравнения нет: 1", t)
@@ -85,12 +86,12 @@ class TestRender(unittest.TestCase):
         t = E.render([row("FFF", S(), S(), years=yrs, mixed="внимание: источник разный")], META)
         self.assertIn("**Источники прибыли в годах расчёта разные (П-4):** 1", t)
         self.assertIn("- FFF: внимание: источник разный", t)
-        self.assertIn("| 2025-12-31 | прибыль для обыкновенных акций | 8 000 000 | us-gaap:X | 0000000001-26-000001 | да |", t)
+        self.assertIn("| 2025-12-31 | прибыль для обыкновенных акций (разводнённый расчёт) | 8 000 000 | us-gaap:X | 0000000001-26-000001 | да |", t)
         self.assertIn("| 2024-12-31 | чистая прибыль |", t)
 
     def test_the_year_where_the_source_changed_has_net_income_next_to_the_common_one(self):
         t = E.render([row("GGG", S(), S(), years=[Y("2025-12-31", "common", value=8e6, net=1.5e7)])], META)
-        self.assertIn("15 000 000 (документ 0000000001-26-000001) | 8 000 000 |", t)
+        self.assertIn("15 000 000 (документ 0000000001-26-000001) | разводнённая: 8 000 000 |", t)
 
     def test_the_check_13_cells_carry_the_ratios_of_the_three_years_and_not_checked_years_say_so(self):
         b = S(check="failed", ratios=((2025, 1.69), (2024, 1.7), (2023, None)))
@@ -102,6 +103,41 @@ class TestRender(unittest.TestCase):
         y = {"end": "2020-12-31", "source": None, "used": False, "why": "документ числа акций года не определён"}
         t = E.render([row("III", S(), S(), years=[y])], META)
         self.assertIn("| 2020-12-31 | не прочитано | нет | нет | нет | нет | нет | нет | документ числа акций года не определён |", t)
+
+    def test_the_three_sources_are_printed_each_under_its_own_name_with_the_line_values(self):
+        yrs = [Y("2025-12-31", "common"), Y("2024-12-31", "common_basic", value=7e6), Y("2023-12-31", "net_income", value=1.3e7)]
+        t = E.render([row("JJJ", S(), S(), years=yrs)], META)
+        self.assertIn("| 2025-12-31 | прибыль для обыкновенных акций (разводнённый расчёт) | 8 000 000 |", t)
+        self.assertIn("| 2024-12-31 | прибыль для обыкновенных акций (базовая) | 7 000 000 |", t)
+        self.assertIn("| 2023-12-31 | чистая прибыль | 13 000 000 |", t)
+        self.assertIn("15 000 000 (документ 0000000001-26-000001) | базовая: 8 000 000 |", t)        # у базовой строки чистая прибыль тоже рядом
+
+    def test_an_unread_year_with_the_reason_of_ambiguity_is_printed_as_unread_with_the_reason_and_no_numbers(self):
+        why = "строка «прибыль для обыкновенных акций, разводнённая» напечатана несколькими значениями (8000000, 9000000), выбрать нечем"
+        y = {"end": "2025-12-31", "source": None, "value": None, "used": False, "unread": True, "why": why}
+        t = E.render([row("KKK", S(), S(label="Не рассчитано", value=None, buy=None), years=[y])], META)
+        self.assertIn("| 2025-12-31 | не прочитано | нет | нет | нет | нет | нет | нет | %s |" % why, t)
+        self.assertNotIn("| 2025-12-31 | чистая прибыль", t)
+
+    def test_a_company_whose_only_change_is_the_check_13_ratios_is_listed_separately_and_the_others_are_not(self):
+        b = S(ratios=((2025, 1.0), (2024, 1.0)))
+        a = S(ratios=((2025, 0.95), (2024, 1.0)))
+        t = E.render([row("ORCX", b, a), row("CCC", S(), S()), row("BBB", S(), S(value=11.5))], META)
+        self.assertIn("**Ответ, движок, оценка и цена покупки не изменились:** 2", t)
+        self.assertIn("**Из них изменились только отношения проверки 1.3:** 1", t)
+        tail = t.split("**Из них изменились только отношения проверки 1.3:** 1")[1].split("\n\n")[0]
+        self.assertIn("- ORCX: проверка 1.3 было пройдена (2025: 1,0000; 2024: 1,0000) → стало пройдена (2025: 0,9500; 2024: 1,0000)", tail)
+        self.assertNotIn("CCC", tail)
+        self.assertNotIn("BBB", tail)
+
+    def test_no_check_13_change_means_an_explicit_empty_list(self):
+        t = E.render([row("CCC", S(), S())], META)
+        self.assertIn("**Из них изменились только отношения проверки 1.3:** 0\n- таких нет", t)
+
+    def test_a_check_13_state_change_and_a_year_becoming_unchecked_count_as_a_change(self):
+        self.assertTrue(E.check13_changed(S(check="failed", ratios=((2025, 1.7),)), S(check="passed", ratios=((2025, 1.7),))))
+        self.assertTrue(E.check13_changed(S(ratios=((2025, 1.0),)), S(ratios=((2025, None),))))
+        self.assertFalse(E.check13_changed(S(), S()))
 
     def test_the_commands_and_the_tool_output_close_the_report(self):
         t = E.render([row("CCC", S(), S())], META)

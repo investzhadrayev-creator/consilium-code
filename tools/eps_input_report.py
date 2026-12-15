@@ -94,6 +94,19 @@ def sources_of(R):
     return ei.get("years") or [], ei.get("mixed_warning")
 
 
+def check13_changed(b, a):
+    """Отношения проверки 1.3 «было» и «стало» различаются (состояние, проверенность или значение отношения по году). Ответ, движок, оценка и цена покупки здесь уже одинаковы."""
+    def key(s):
+        return (s["check13"], [(r["end"], r["checked"], r["ratio"]) for r in s["ratios"]])
+    return key(b) != key(a)
+
+
+def lines_cell(y):
+    """Значения строк «для обыкновенных акций» года: разводнённая и базовая, каждая подписана; нет ни одной -- «—»."""
+    parts = [("%s: %s" % (name, ", ".join(big(v) for v in y.get(k)))) for k, name in (("common_values", "разводнённая"), ("common_basic_values", "базовая")) if y.get(k)]
+    return "; ".join(parts) or "—"
+
+
 def cell_ans(s):
     t = s["label"]
     if s["label"] == "Не рассчитано" and s["reason"]:
@@ -140,8 +153,14 @@ def render(rows, meta):
     for r in nums:
         b, a = r["before"], r["after"]
         L.append("- %s (%s): оценка %s → %s; цена покупки %s → %s" % (r["ticker"], b["label"], f2(b["value"]), f2(a["value"]), f2(b["buy"]), f2(a["buy"])))
-    L += ["", "**Ничего не изменилось:** %d" % len(same), ("- " + ", ".join(r["ticker"] for r in same)) if same else "- таких нет", "",
-          "**Источники прибыли в годах расчёта разные (П-4):** %d" % len(mixed)]
+    L += ["", "**Ответ, движок, оценка и цена покупки не изменились:** %d" % len(same), ("- " + ", ".join(r["ticker"] for r in same)) if same else "- таких нет"]
+    only13 = [r for r in same if check13_changed(r["before"], r["after"])]
+    L += ["", "**Из них изменились только отношения проверки 1.3:** %d" % len(only13)]
+    for r in only13:
+        L.append("- %s: проверка 1.3 было %s → стало %s" % (r["ticker"], cell_13(r["before"]), cell_13(r["after"])))
+    if not only13:
+        L.append("- таких нет")
+    L += ["", "**Источники прибыли в годах расчёта разные (П-4):** %d" % len(mixed)]
     for r in mixed:
         L.append("- %s: %s" % (r["ticker"], r["mixed"]))
     if not mixed:
@@ -164,8 +183,10 @@ def render(rows, meta):
         L.append("| %s | %s / %s | %s / %s | %s / %s | %s | %s |" % (r["ticker"], b["engine"] or "нет", a["engine"] or "нет", cell_ans(b), cell_ans(a),
                                                                       cell_vb(b), cell_vb(a), cell_13(b), cell_13(a)))
     L += ["", "## Источник прибыли по годам (все годы истории)", "",
-          "Слова: «прибыль для обыкновенных акций» — строка `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` из документа числа акций года; "
-          "«чистая прибыль» — `us-gaap:NetIncomeLoss` / `ProfitLoss`. Год «в расчёте: нет» — прибыль на акцию года не посчитана (нет числа акций или числителя).", ""]
+          "Три источника по порядку: «прибыль для обыкновенных акций (разводнённый расчёт)» — строка `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` из документа числа акций года; "
+          "«прибыль для обыкновенных акций (базовая)» — строка `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic`, если первой нет; "
+          "«чистая прибыль» — `us-gaap:NetIncomeLoss` / `ProfitLoss`, если нет обеих. «Не прочитано» — строка напечатана несколькими разными значениями: числителя года нет, причина в последнем столбце, "
+          "на другую строку и на чистую прибыль расчёт не переходит. Год «в расчёте: нет» — прибыль на акцию года не посчитана (нет числа акций или числителя).", ""]
     for r in rows:
         if r.get("error"):
             continue
@@ -174,11 +195,10 @@ def render(rows, meta):
             if y.get("source") is None:
                 L.append("| %s | не прочитано | нет | нет | нет | нет | нет | нет | %s |" % (y.get("end") or "?", y.get("why") or "причина не записана"))
                 continue
-            changed = y["source"] == "common"
             L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
                 y["end"], y.get("source_ru"), big(y.get("value")), y.get("tag") or "нет", y.get("accn") or "нет", "да" if y.get("used") else "нет",
-                ("%s (документ %s)" % (big(y.get("net_income")), y.get("net_income_accn") or "нет")) if (changed or y.get("common_values")) else "—",
-                ", ".join(big(v) for v in (y.get("common_values") or [])) or "—", y.get("why") or "—"))
+                ("%s (документ %s)" % (big(y.get("net_income")), y.get("net_income_accn") or "нет")) if (y.get("common_values") or y.get("common_basic_values")) else "—",
+                lines_cell(y), y.get("why") or "—"))
         if r.get("mixed"):
             L += ["", "Предупреждение П-4: " + r["mixed"]]
         L.append("")
