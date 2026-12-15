@@ -80,6 +80,7 @@ class Rig:
     """Подставной Telegram + gh + технический канал. Запоминает всё, что ушло наружу."""
     def __init__(self, updates, launch_fail=None, send_ok=True, **kw):
         self.updates, self.sent, self.notes, self.launched, self.offsets = updates, [], [], [], []
+        self.sleeps = []
         self.launch_fail, self.send_ok = launch_fail, send_ok
         self.ctx = ctx(**kw)
 
@@ -99,7 +100,8 @@ class Rig:
             return self.launch_fail
 
         return {"send": send, "notify": lambda t, lv=L.INFO: self.notes.append((t, lv)) or True,
-                "launch": launch, "scrub": lambda s: s}
+                "launch": launch, "scrub": lambda s: s,
+                "sleep": lambda sec: self.sleeps.append(sec)}
 
     def run(self):
         return II.run_once(self.ctx, self.io(), self.get)
@@ -278,13 +280,17 @@ class TestInbox(unittest.TestCase):
         self.assertEqual(len(r.launched), 1)
         self.assertEqual(r.offsets, [None, 6])                   # иначе запуск повторится
 
-    def test_telegram_down_is_named_alarm(self):
+    def test_telegram_down_is_alarm_and_code_one_after_retries(self):
+        # сбой ЧТЕНИЯ, который не проходит, не бывает зелёным (issue #926, записка архитектора)
         r = Rig([])
         def boom(offset):
+            r.offsets.append(offset)
             raise OSError("down")
         self.assertEqual(II.run_once(r.ctx, r.io(), boom), 1)
-        self.assertEqual(r.notes[0][1], L.ALARM)
-        self.assertIn("не удалось прочитать запросы инвестора", r.notes[0][0])
+        self.assertEqual(r.offsets, [None] * 3)
+        self.assertEqual(len(r.sleeps), 2)
+        self.assertEqual(r.notes[-1][1], L.ALARM)
+        self.assertIn("не удалось прочитать запросы инвестора", r.notes[-1][0])
 
     def test_missing_secrets_named_alarm_and_nothing_read(self):
         notes = []
@@ -329,3 +335,258 @@ class TestGh(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ----------------------------------------------------------------------------- issue #926
+import contextlib  # noqa: E402
+import io as _io   # noqa: E402
+import json        # noqa: E402
+import urllib.error  # noqa: E402
+
+TOKEN, TG_CHAT = "123456789:AAH-secretTOKENvalue_xyz", "-1009876543210"
+ENV = {II.IC.TOKEN_ENV: TOKEN, II.IC.CHAT_ENV: TG_CHAT, "TELEGRAM_BOT_TOKEN": "555:techTOKEN",
+       "TELEGRAM_CHAT_ID": "424242424", "GH_TOKEN": "ghs_ghSECRET"}
+SECRETS = [TOKEN, TG_CHAT, TG_CHAT.lstrip("-"), "555:techTOKEN", "424242424", "ghs_ghSECRET", "techTOKEN"]
+
+
+def mm(uid, text="отчёт NVDA", chat=TG_CHAT, **kw):
+    return msg(uid, text, chat=chat, **kw)
+
+
+def run_main(get, send=lambda t: True, launch=lambda t, k, q: None, env=ENV, now=NOW):
+    """main() целиком, без сети: возвращает (код, журнал stdout+stderr, [(текст, уровень)] в тех. канал)."""
+    notes, out = [], _io.StringIO()
+    def fake_notify(t, lv=L.INFO):
+        notes.append((t, lv))
+        return True
+    with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(L, "notify", fake_notify), \
+            mock.patch.object(II.time, "sleep", lambda s: None), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        rc = II.main(["--once"], now=now, get_updates=get, launch=launch, send=send)
+    return rc, out.getvalue(), notes
+
+
+def getter(updates, fail_on=None):
+    """fail_on: {номер вызова (0 = чтение): исключение}. calls — смещения всех вызовов."""
+    calls = []
+    def get(offset):
+        n = len(calls)
+        calls.append(offset)
+        if fail_on and n in fail_on:
+            raise fail_on[n]
+        return list(updates) if offset is None else []
+    get.calls = calls
+    return get
+
+
+def http_error(code):
+    return urllib.error.HTTPError("https://api.telegram.org/bot%s/getUpdates" % TOKEN, code, "x", {}, None)
+
+
+class TestNoSilentExit(unittest.TestCase):
+    """Любой ненулевой выход --once печатает названную причину; секреты в вывод не попадают."""
+
+    TRANSIENT = [OSError("down"), TimeoutError("timed out"), urllib.error.URLError("dns"), http_error(502),
+                 http_error(429), json.JSONDecodeError("Expecting value", "", 0), II.ReadError("ok=false 502", True),
+                 II.ReadError("в ответе нет поля result", True), II.ReadError("ответ не объект JSON", True)]
+
+    def test_transient_read_failure_that_never_passes_is_code_one_alarm_not_confirmed(self):
+        for exc in self.TRANSIENT:
+            with self.subTest(exc=repr(exc)):
+                get = getter([mm(1)], fail_on={i: exc for i in range(3)})
+                rc, log, notes = run_main(get)
+                self.assertEqual(rc, 1)                              # никогда не зелёный
+                self.assertEqual(get.calls, [None] * 3)  # повторено, ничего не подтверждено
+                self.assertIn("getUpdates", log)
+                self.assertTrue(notes and notes[-1][1] == L.ALARM)
+
+    def test_transient_read_failure_that_a_retry_cures_is_named_and_work_goes_on(self):
+        for exc in self.TRANSIENT:
+            for fails in range(1, 3):
+                with self.subTest(exc=repr(exc), fails=fails):
+                    get = getter([mm(1, "помощь")], fail_on={i: exc for i in range(fails)})
+                    sent = []
+                    rc, log, notes = run_main(get, send=lambda t: sent.append(t) or True)
+                    self.assertEqual(rc, 0)
+                    self.assertIn("чтение удалось с %d-й попытки" % (fails + 1), log)
+                    self.assertEqual(len(sent), 1)                   # обычная работа после повтора
+                    self.assertEqual(get.calls, [None] * (fails + 1) + [2])
+
+    def test_read_retry_pauses_between_attempts_and_fits_the_workflow_timeout(self):
+        pauses = []
+        get = getter([], fail_on={i: OSError("x") for i in range(3)})
+        out = _io.StringIO()
+        with mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(L, "notify", lambda t, lv=L.INFO: True), \
+                mock.patch.object(II.time, "sleep", pauses.append), contextlib.redirect_stdout(out):
+            II.main(["--once"], now=NOW, get_updates=get)
+        self.assertEqual(len(pauses), 2)
+        self.assertTrue(all(p > 0 for p in pauses))
+        # худший случай: каждое чтение 30 с (таймаут _post) + паузы — в пределах 5 минут с запасом
+        self.assertLess(3 * 30 + sum(pauses) + 3 * 30, 5 * 60)
+
+    def test_permanent_failure_is_not_retried(self):
+        get = getter([], fail_on={0: http_error(401)})
+        rc, _log, _n = run_main(get)
+        self.assertEqual((rc, get.calls), (1, [None]))
+
+    def test_permanent_read_failures_stay_code_one_with_reason_and_code(self):
+        for exc, frag in [(http_error(401), "HTTP 401"), (http_error(409), "HTTP 409"),
+                          (http_error(404), "HTTP 404"), (II.ReadError("ok=false, код 401", False), "код 401"),
+                          (RuntimeError("странное"), "RuntimeError")]:
+            with self.subTest(exc=repr(exc)):
+                rc, log, notes = run_main(getter([], fail_on={0: exc}))
+                self.assertEqual(rc, 1)
+                self.assertIn(frag, log)
+                self.assertIn("getUpdates", log)
+                self.assertEqual(notes[0][1], L.ALARM)
+
+    def test_every_nonzero_exit_prints_a_reason(self):
+        two = [mm(1, "помощь"), mm(2, "помощь")]
+        def boom_scan(*a, **k):
+            raise PermissionError("Reports/base закрыт")
+        def boom_parse(*a, **k):
+            raise ValueError("сломан разбор")
+        scenarios = {
+            "нет секретов": lambda: run_main(getter([]), env={}),
+            "watchlist": lambda: self._with(II, "read_watchlist", lambda: (_ for _ in ()).throw(OSError("нет файла")),
+                                            lambda: run_main(getter([]))),
+            "scan_reports": lambda: self._with(II, "scan_reports", boom_scan, lambda: run_main(getter([]))),
+            "ответ инвестору не ушёл": lambda: run_main(getter(two), send=lambda t: False),
+            "подтверждение": lambda: run_main(getter(two, fail_on={1: OSError("x"), 2: OSError("x"), 3: OSError("x")})),
+            "не тот формат": lambda: run_main(getter([{"message": {}}])),
+            "result не список": lambda: run_main(lambda off: {"a": 1}),
+            "ошибка разбора": lambda: self._with(II, "parse", boom_parse, lambda: run_main(getter(two))),
+            "постоянный отказ чтения": lambda: run_main(getter([], fail_on={0: http_error(401)})),
+        }
+        for name, fn in scenarios.items():
+            with self.subTest(name):
+                rc, log, notes = fn()
+                self.assertNotEqual(rc, 0, name)
+                self.assertGreater(len(log.strip()), 20, "журнал пуст: " + name)
+                self.assertTrue(any(lv == L.ALARM for _t, lv in notes) or "не обработан" in log, name)
+
+    @staticmethod
+    def _with(mod, attr, repl, fn):
+        with mock.patch.object(mod, attr, repl):
+            return fn()
+
+    def test_exception_in_one_update_still_confirms_the_ones_before(self):
+        # раньше: traceback, подтверждения нет -> уже исполненные запросы выполнялись бы заново
+        real_parse = II.parse
+        def parse(text, *a):
+            if "ломает" in text:
+                raise ValueError("сломан разбор")
+            return real_parse(text, *a)
+        get = getter([mm(1, "что с AMZN"), mm(2, "это ломает"), mm(3, "список")])
+        launched = []
+        with mock.patch.object(II, "parse", parse):
+            rc, log, notes = run_main(get, launch=lambda t, k, q: launched.append(t))
+        self.assertEqual(rc, 1)
+        self.assertEqual(get.calls, [None, 2])                      # 1 подтверждён; 2 и 3 остались
+        self.assertEqual(launched, ["AMZN"])
+        self.assertIn("ValueError", log)
+        self.assertIn("update_id 2", log)
+
+    def test_ack_is_retried_and_double_processing_is_named_if_it_never_passes(self):
+        get = getter([mm(1, "помощь")], fail_on={1: OSError("a"), 2: OSError("b")})
+        rc, log, _n = run_main(get)
+        self.assertEqual((rc, get.calls), (0, [None, 2, 2, 2]))     # третья попытка прошла
+        get = getter([mm(1, "помощь")], fail_on={1: OSError("a"), 2: OSError("b"), 3: OSError("c")})
+        rc, log, notes = run_main(get)
+        self.assertEqual((rc, get.calls), (1, [None, 2, 2, 2]))
+        self.assertIn("update_id 1", log)
+        self.assertIn("повтор", log)
+        self.assertEqual(notes[-1][1], L.ALARM)
+
+    def test_notify_text_is_in_the_log_even_if_technical_channel_is_down(self):
+        # «добавь» -> просьба инвестора уходит только в тех. канал; если он не принял — текст остаётся в журнале
+        out = _io.StringIO()
+        with mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(L, "notify", lambda t, lv=L.INFO: False), \
+                contextlib.redirect_stdout(out):
+            II.main(["--once"], now=NOW, get_updates=getter([mm(1, "добавь Palantir")]), send=lambda t: True)
+        self.assertIn("добавить компанию: Palantir", out.getvalue())
+
+    def test_secrets_never_reach_log_or_technical_channel(self):
+        leak = "%s %s %s %s %s" % (TOKEN, TG_CHAT, "555:techTOKEN", "424242424", "ghs_ghSECRET")
+        updates = [mm(1, "что с AMZN"), mm(2, "текст", chat=TG_CHAT.lstrip("-"))]
+        scenarios = [
+            run_main(getter([], fail_on={0: RuntimeError(leak)})),
+            run_main(getter([], fail_on={0: OSError(leak)})),
+            run_main(getter([], fail_on={0: II.ReadError(leak, False)})),
+            run_main(getter([], fail_on={0: urllib.error.URLError("https://api.telegram.org/bot%s/getUpdates" % TOKEN)})),
+            run_main(getter(updates), launch=lambda t, k, q: "gh вернул код 1: " + leak),
+            run_main(getter(updates, fail_on={1: RuntimeError(leak), 2: RuntimeError(leak), 3: RuntimeError(leak)})),
+            run_main(getter([mm(1, "помощь")]), send=lambda t: False),
+        ]
+        with mock.patch.object(II, "parse", lambda *a: (_ for _ in ()).throw(RuntimeError(leak))):
+            scenarios.append(run_main(getter([mm(1, "помощь")])))
+        with mock.patch.object(II, "scan_reports", lambda: (_ for _ in ()).throw(RuntimeError(leak))):
+            scenarios.append(run_main(getter([])))
+        for i, (rc, log, notes) in enumerate(scenarios):
+            blob = log + "\n".join(t for t, _lv in notes)
+            for sec in SECRETS:
+                self.assertNotIn(sec, blob, "сценарий %d: утёк %r" % (i, sec))
+        # сторож не пустой: без очистки утечка в этих сценариях была бы видна
+        self.assertTrue(any("***" in log for _rc, log, _n in scenarios))
+
+    def test_numeric_secret_is_scrubbed_alone_but_not_inside_a_longer_number(self):
+        scrub = II._make_scrub(ENV)
+        self.assertEqual(scrub("чат 424242424 тут"), "чат *** тут")
+        self.assertEqual(scrub("чат 1009876543210."), "чат ***.")
+        for longer in ("update_id 1424242424", "run 4242424249", "id 14242424249", "19424242427"):
+            self.assertEqual(scrub(longer), longer, longer)        # чужое число не портится
+
+    def test_scrub_is_applied_to_the_token_even_when_only_in_url(self):
+        scrub = II._make_scrub(ENV)
+        self.assertNotIn("1009876543210", scrub("chat id 1009876543210 без минуса"))
+        self.assertNotIn("987654", scrub("chat -1009876543210, bot123456789:AAH-secretTOKENvalue_xyz/getUpdates"))
+        self.assertNotIn("AAH", scrub("https://api.telegram.org/bot999999:AAAA-bbbb/getUpdates"))
+
+
+class TestTelegramReader(unittest.TestCase):
+    """_telegram_get_updates с подставным L._post: что считается сбоем и какого рода."""
+
+    def get(self, reply, offset=None):
+        with mock.patch.object(L, "_post", lambda *a, **k: reply):
+            return II._telegram_get_updates(TOKEN)(offset)
+
+    def test_ok_with_empty_list_is_not_an_error(self):
+        self.assertEqual(self.get({"ok": True, "result": []}), [])
+
+    def test_ok_without_result_is_named_not_silently_empty(self):
+        with self.assertRaises(II.ReadError) as c:
+            self.get({"ok": True})
+        self.assertTrue(c.exception.transient)
+
+    def test_not_ok_transient_only_for_429_and_5xx(self):
+        for code, tr in [(429, True), (500, True), (502, True), (401, False), (409, False), (None, False)]:
+            with self.subTest(code=code):
+                with self.assertRaises(II.ReadError) as c:
+                    self.get({"ok": False, "error_code": code, "description": "d"})
+                self.assertEqual(c.exception.transient, tr)
+                self.assertIn(str(code), str(c.exception))
+
+    def test_non_object_reply_is_a_named_failure(self):
+        with self.assertRaises(II.ReadError):
+            self.get([1, 2])
+
+    def test_offset_goes_into_the_request_only_when_given(self):
+        seen = []
+        def post(url, headers, body, timeout=0):
+            seen.append(body)
+            return {"ok": True, "result": []}
+        with mock.patch.object(L, "_post", post):
+            g = II._telegram_get_updates(TOKEN)
+            g(None)
+            g(77)
+        self.assertNotIn("offset", seen[0])
+        self.assertEqual(seen[1]["offset"], 77)
+
+    def test_malformed_updates_list_is_refused_before_any_processing(self):
+        get = getter([])
+        for bad in ([{"message": {}}], ["x"], [{"update_id": "7"}], [{"update_id": True}]):
+            with self.subTest(bad=bad):
+                sent = []
+                rc, log, notes = run_main(lambda off, b=bad: b if off is None else [], send=lambda t: sent.append(t) or True)
+                self.assertEqual((rc, sent), (1, []))
+                self.assertIn("не разобран", log)
