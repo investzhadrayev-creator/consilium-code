@@ -54,6 +54,10 @@ def failed_details(since_hours=26, limit=20):
 import csv, json, re
 FIRST_WEEK = dt.date(2026, 10, 31)          # первая возможная авто-неделя (сб)
 WEEKS_GOAL = 4
+RUNS_PER_PAGE = 100                         # запуски за одну дату/окно берём постранично по дате, не «последние N»
+RUNS_MAX_PAGES = 5                          # предел чтения; больше — именованный отказ «выдача неполная»
+RUNS_SEARCH_CAP = 1000                      # потолок GitHub для запросов с created=
+MAX_WEEKS_DEPTH = 8                         # глубина счёта назад (недель); упёрлись — названо в строке сводки
 B_MIN = 95.0                                # порог покрытия (Б), %
 CLOSE = dt.timedelta(days=1, hours=8)       # неделя S закрыта после вс 08:00 UTC (последний слот)
 REGIMES = {"MIXED": "смешанный", "RISK_ON": "риск-он", "RISK_OFF": "риск-офф"}
@@ -75,6 +79,27 @@ def _gh_json(*cmd):
         return json.loads(out), None
     except ValueError:
         return None, f"{' '.join(cmd[:3])} не вернул JSON"
+
+_CREATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+def _runs_checked(wf, got):
+    """Запись запуска без нужного поля — отказ всей выдачи, не подстановка: иначе красный запуск молча
+    выпадает из дня (неделя засчитана), а сводка падает на strptime. -> (список, None) | (None, причина)."""
+    out = []
+    for i, r in enumerate(got):
+        if not isinstance(r, dict):
+            return None, f"запись запуска {wf} №{i} без полей: не объект"
+        rid, ev, cr, concl = r.get("id"), r.get("event"), r.get("created_at"), r.get("conclusion")
+        if not isinstance(rid, int) or isinstance(rid, bool):
+            return None, f"запись запуска {wf} №{i} без поля id (целое число)"
+        if not isinstance(cr, str) or not _CREATED_RE.match(cr):
+            return None, f"запись запуска {wf} id={rid} без поля created_at нужного вида"
+        if not isinstance(ev, str):
+            return None, f"запись запуска {wf} id={rid} без поля event"
+        if concl is not None and not isinstance(concl, str):
+            return None, f"запись запуска {wf} id={rid}: поле conclusion не строка"
+        out.append({"databaseId": rid, "event": ev, "conclusion": concl, "createdAt": cr})
+    return out, None
 
 class Sources:
     """Источники фактов о неделе S. Каждый метод -> (True|False|None, причина). None = не определено."""
@@ -110,17 +135,54 @@ class Sources:
         v = float(m.group(1))
         return v >= B_MIN, f"покрытие (Б) {v}% < {B_MIN}%"
 
-    def _gh_runs(self, wf, fields):
-        if wf not in self._runs:
-            self._runs[wf] = _gh_json("gh", "run", "list", "--workflow", wf, "--limit", "100", "--json", fields)
-        return self._runs[wf]
+    def _gh_runs(self, wf, lo, hi):
+        """Запуски workflow, созданные в [lo, hi) UTC, — по дате, а не «последние N».
+        -> (список с ключами databaseId/event/conclusion/createdAt, None) | (None, причина).
+        Выдача неполная (страниц больше предела, пустая страница раньше total_count, total_count за потолком
+        поиска GitHub) — именованный отказ, а не «запусков нет»."""
+        key = (wf, lo, hi)
+        if key in self._runs:
+            return self._runs[key]
+        fmt = "%Y-%m-%dT%H:%M:%SZ"
+        # created= у GitHub включает обе границы; hi исключаем ниже сами
+        rng = f"{lo.strftime(fmt)}..{(hi - dt.timedelta(seconds=1)).strftime(fmt)}"
+        got, total, res = [], None, None
+        for page in range(1, RUNS_MAX_PAGES + 1):
+            data, err = _gh_json("gh", "api", f"repos/{{owner}}/{{repo}}/actions/workflows/{wf}/runs",
+                                 "-X", "GET", "-f", f"created={rng}", "-f", f"per_page={RUNS_PER_PAGE}",
+                                 "-f", f"page={page}")
+            if data is None:
+                res = (None, err)
+                break
+            batch = data.get("workflow_runs") if isinstance(data, dict) else None
+            tot = data.get("total_count") if isinstance(data, dict) else None
+            if not isinstance(batch, list) or not isinstance(tot, int) or isinstance(tot, bool):
+                msg = data.get("message") if isinstance(data, dict) else None
+                res = (None, f"gh api {wf} вернул не список запусков" + (f" ({msg})" if msg else ""))
+                break
+            total = tot
+            got += batch
+            if total > RUNS_SEARCH_CAP:
+                res = (None, f"запусков {wf} за {rng} больше потолка поиска GitHub ({total} > {RUNS_SEARCH_CAP}): выдача неполная")
+                break
+            if len(got) >= total:
+                break
+            if not batch:
+                res = (None, f"выдача запусков {wf} за {rng} неполная: получено {len(got)} из {total}")
+                break
+        else:
+            res = (None, f"выдача запусков {wf} за {rng} неполная: прочитано {RUNS_MAX_PAGES} стр., получено {len(got)} из {total}")
+        if res is None:
+            res = _runs_checked(wf, got)
+        self._runs[key] = res
+        return res
 
     def schedule_publish(self, s):
-        runs, err = self._gh_runs("panel_weekly.yml", "databaseId,event,conclusion,createdAt")
-        if runs is None:
-            return None, err
         lo = dt.datetime.combine(s, dt.time(0, 0), dt.timezone.utc)
         hi = lo + CLOSE
+        runs, err = self._gh_runs("panel_weekly.yml", lo, hi)
+        if runs is None:
+            return None, err
         win = [r for r in runs if lo <= dt.datetime.strptime(r["createdAt"], "%Y-%m-%dT%H:%M:%SZ")
                .replace(tzinfo=dt.timezone.utc) < hi]
         if any(r["event"] == "workflow_dispatch" for r in win):
@@ -129,7 +191,8 @@ class Sources:
         return ok, "нет успешного прогона panel-weekly с event=schedule"
 
     def validator(self, s):
-        runs, err = self._gh_runs("daily_report.yml", "databaseId,event,createdAt")
+        lo = dt.datetime.combine(s, dt.time(0, 0), dt.timezone.utc)
+        runs, err = self._gh_runs("daily_report.yml", lo, lo + dt.timedelta(days=1))
         if runs is None:
             return None, err
         # Любой event: публикующий прогон дня приходит от часов (workflow_dispatch / repository_dispatch);
@@ -166,8 +229,13 @@ def weeks_streak(now, src):
     """Считаем подряд от последней субботы назад; пропуск обнуляет; PENDING пропускаем без счёта;
     UNKNOWN — неделя НЕ засчитана и счёт останавливается. -> dict."""
     s = _last_saturday(now.date())
-    res = {"n": 0, "last": None, "pending": None, "unknown": None, "broken": None}
+    res = {"n": 0, "last": None, "pending": None, "unknown": None, "broken": None, "capped": None}
+    checked = 0
     while s >= FIRST_WEEK:
+        if checked >= MAX_WEEKS_DEPTH:
+            res["capped"] = MAX_WEEKS_DEPTH
+            break
+        checked += 1
         st, why = week_status(s, now, src)
         if st == "PENDING":
             res["pending"] = s
@@ -188,6 +256,8 @@ def weeks_line(r):
         parts.append(f"не определено: {r['unknown'][1]} (сб {_ru_date(r['unknown'][0])} не засчитана)")
     if r["broken"]:
         parts.append(f"сб {_ru_date(r['broken'][0])} не засчитана: {r['broken'][1]}")
+    if r.get("capped"):
+        parts.append(f"счёт ограничен глубиной {r['capped']} недель назад")
     return f"- Авто-недели подряд: {r['n']} из {WEEKS_GOAL} ({'; '.join(parts)})"
 
 def exam_line(root="."):
