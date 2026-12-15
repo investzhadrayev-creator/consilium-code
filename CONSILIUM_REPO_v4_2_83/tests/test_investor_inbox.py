@@ -80,6 +80,7 @@ class Rig:
     """Подставной Telegram + gh + технический канал. Запоминает всё, что ушло наружу."""
     def __init__(self, updates, launch_fail=None, send_ok=True, **kw):
         self.updates, self.sent, self.notes, self.launched, self.offsets = updates, [], [], [], []
+        self.sleeps = []
         self.launch_fail, self.send_ok = launch_fail, send_ok
         self.ctx = ctx(**kw)
 
@@ -99,7 +100,8 @@ class Rig:
             return self.launch_fail
 
         return {"send": send, "notify": lambda t, lv=L.INFO: self.notes.append((t, lv)) or True,
-                "launch": launch, "scrub": lambda s: s}
+                "launch": launch, "scrub": lambda s: s,
+                "sleep": lambda sec: self.sleeps.append(sec)}
 
     def run(self):
         return II.run_once(self.ctx, self.io(), self.get)
@@ -278,15 +280,17 @@ class TestInbox(unittest.TestCase):
         self.assertEqual(len(r.launched), 1)
         self.assertEqual(r.offsets, [None, 6])                   # иначе запуск повторится
 
-    def test_telegram_down_is_named_line_and_code_zero(self):
-        # сетевой сбой ЧТЕНИЯ: ничего не подтверждено, запросы остались в Telegram -> не падение (issue #926)
+    def test_telegram_down_is_alarm_and_code_one_after_retries(self):
+        # сбой ЧТЕНИЯ, который не проходит, не бывает зелёным (issue #926, записка архитектора)
         r = Rig([])
         def boom(offset):
+            r.offsets.append(offset)
             raise OSError("down")
-        self.assertEqual(II.run_once(r.ctx, r.io(), boom), 0)
-        self.assertEqual(r.notes[0][1], L.INFO)
-        self.assertIn("чтение запросов инвестора не удалось", r.notes[0][0])
-        self.assertIn("дочитает", r.notes[0][0])
+        self.assertEqual(II.run_once(r.ctx, r.io(), boom), 1)
+        self.assertEqual(r.offsets, [None] * 3)
+        self.assertEqual(len(r.sleeps), 2)
+        self.assertEqual(r.notes[-1][1], L.ALARM)
+        self.assertIn("не удалось прочитать запросы инвестора", r.notes[-1][0])
 
     def test_missing_secrets_named_alarm_and_nothing_read(self):
         notes = []
@@ -382,18 +386,48 @@ def http_error(code):
 class TestNoSilentExit(unittest.TestCase):
     """Любой ненулевой выход --once печатает названную причину; секреты в вывод не попадают."""
 
-    def test_transient_read_failures_are_code_zero_named_and_not_confirmed(self):
-        cases = [OSError("down"), TimeoutError("timed out"), urllib.error.URLError("dns"), http_error(502),
-                 http_error(429), json.JSONDecodeError("Expecting value", "", 0), II.ReadError("ok=false 502", True)]
-        for exc in cases:
+    TRANSIENT = [OSError("down"), TimeoutError("timed out"), urllib.error.URLError("dns"), http_error(502),
+                 http_error(429), json.JSONDecodeError("Expecting value", "", 0), II.ReadError("ok=false 502", True),
+                 II.ReadError("в ответе нет поля result", True), II.ReadError("ответ не объект JSON", True)]
+
+    def test_transient_read_failure_that_never_passes_is_code_one_alarm_not_confirmed(self):
+        for exc in self.TRANSIENT:
             with self.subTest(exc=repr(exc)):
-                get = getter([mm(1)], fail_on={0: exc})
+                get = getter([mm(1)], fail_on={i: exc for i in range(3)})
                 rc, log, notes = run_main(get)
-                self.assertEqual(rc, 0)
-                self.assertEqual(get.calls, [None])                 # ничего не подтверждено -> не потеряно
+                self.assertEqual(rc, 1)                              # никогда не зелёный
+                self.assertEqual(get.calls, [None] * 3)  # повторено, ничего не подтверждено
                 self.assertIn("getUpdates", log)
-                self.assertIn("дочитает", log)
-                self.assertTrue(notes and notes[0][1] == L.INFO)
+                self.assertTrue(notes and notes[-1][1] == L.ALARM)
+
+    def test_transient_read_failure_that_a_retry_cures_is_named_and_work_goes_on(self):
+        for exc in self.TRANSIENT:
+            for fails in range(1, 3):
+                with self.subTest(exc=repr(exc), fails=fails):
+                    get = getter([mm(1, "помощь")], fail_on={i: exc for i in range(fails)})
+                    sent = []
+                    rc, log, notes = run_main(get, send=lambda t: sent.append(t) or True)
+                    self.assertEqual(rc, 0)
+                    self.assertIn("чтение удалось с %d-й попытки" % (fails + 1), log)
+                    self.assertEqual(len(sent), 1)                   # обычная работа после повтора
+                    self.assertEqual(get.calls, [None] * (fails + 1) + [2])
+
+    def test_read_retry_pauses_between_attempts_and_fits_the_workflow_timeout(self):
+        pauses = []
+        get = getter([], fail_on={i: OSError("x") for i in range(3)})
+        out = _io.StringIO()
+        with mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(L, "notify", lambda t, lv=L.INFO: True), \
+                mock.patch.object(II.time, "sleep", pauses.append), contextlib.redirect_stdout(out):
+            II.main(["--once"], now=NOW, get_updates=get)
+        self.assertEqual(len(pauses), 2)
+        self.assertTrue(all(p > 0 for p in pauses))
+        # худший случай: каждое чтение 30 с (таймаут _post) + паузы — в пределах 5 минут с запасом
+        self.assertLess(3 * 30 + sum(pauses) + 3 * 30, 5 * 60)
+
+    def test_permanent_failure_is_not_retried(self):
+        get = getter([], fail_on={0: http_error(401)})
+        rc, _log, _n = run_main(get)
+        self.assertEqual((rc, get.calls), (1, [None]))
 
     def test_permanent_read_failures_stay_code_one_with_reason_and_code(self):
         for exc, frag in [(http_error(401), "HTTP 401"), (http_error(409), "HTTP 409"),
@@ -494,6 +528,13 @@ class TestNoSilentExit(unittest.TestCase):
                 self.assertNotIn(sec, blob, "сценарий %d: утёк %r" % (i, sec))
         # сторож не пустой: без очистки утечка в этих сценариях была бы видна
         self.assertTrue(any("***" in log for _rc, log, _n in scenarios))
+
+    def test_numeric_secret_is_scrubbed_alone_but_not_inside_a_longer_number(self):
+        scrub = II._make_scrub(ENV)
+        self.assertEqual(scrub("чат 424242424 тут"), "чат *** тут")
+        self.assertEqual(scrub("чат 1009876543210."), "чат ***.")
+        for longer in ("update_id 1424242424", "run 4242424249", "id 14242424249", "19424242427"):
+            self.assertEqual(scrub(longer), longer, longer)        # чужое число не портится
 
     def test_scrub_is_applied_to_the_token_even_when_only_in_url(self):
         scrub = II._make_scrub(ENV)

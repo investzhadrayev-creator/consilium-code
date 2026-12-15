@@ -11,9 +11,12 @@
 
 Код выхода и журнал (issue #926): ненулевой выход ВСЕГДА сопровождается строкой в журнале запуска
 (что делали, к какому адресу без секретов, код ответа или тип ошибки) и ALARM в технический канал.
-Сетевой сбой ЧТЕНИЯ запросов (таймаут, обрыв, 429/5xx, нечитаемый ответ) — не падение: названная строка
-и код 0, потому что ничего не подтверждено и Telegram хранит апдейты до 24 часов, следующий запуск
-дочитает. Сбой, который повтор не лечит (401/403/404/409, не наш формат ответа), — по-прежнему код 1.
+Сбой ЧТЕНИЯ запросов (таймаут, обрыв, 429/5xx, нечитаемый ответ, нет поля result) не бывает зелёным:
+первое чтение повторяется внутри запуска (до READ_TRIES попыток с паузой). Помогло — строка «чтение удалось
+с N-й попытки: <причина первых сбоев>» и обычная работа. Не помогло — названная строка, ALARM в технический
+канал и код 1. Сбой, который повтор не лечит (401/403/404/409, не наш формат ответа), — сразу код 1, без повтора.
+Ветки «сбой чтения -> код 0» нет: иначе долгая недоступность давала бы зелёные запуски без тревоги, а запросы
+пропадали бы молча через 24 часа (Telegram столько их хранит).
 Смещение: апдейт подтверждается только вторым getUpdates(offset = последний обработанный id + 1),
 после обработки. Сбой до подтверждения -> повторное чтение (не потеря); подтверждено -> не вернётся
 (нет повторной обработки). Подтверждение повторяется до 3 раз; если не прошло — код 1 и строка
@@ -355,6 +358,8 @@ def process_update(upd, ctx, io, launches):
 
 
 ACK_TRIES = 3
+READ_TRIES = 3                  # попыток первого чтения; пауза 5 с, 10 с -> с запасом в timeout-minutes: 5
+READ_PAUSE = 5
 GETUPDATES_ADDR = "https://api.telegram.org/bot***/getUpdates"      # адрес БЕЗ токена — только для журнала
 
 
@@ -395,21 +400,31 @@ def _log(io, text):
 
 def run_once(ctx, io, get_updates):
     """get_updates(offset|None) -> список апдейтов; бросает исключение при отказе Telegram.
-    Возвращает код выхода: 0 — всё разобрано (или чтение не удалось по сети: ничего не потеряно),
-    1 — были отказы. Каждый ненулевой выход печатает причину."""
-    try:
-        updates = get_updates(None)
-    except Exception as e:
-        why, transient = _read_failure(e)
-        if transient:
-            msg = ("чтение запросов инвестора не удалось (%s, %s): %s; запросы остались в Telegram, "
-                   "следующий запуск их дочитает" % ("getUpdates", GETUPDATES_ADDR, why))
-            io["notify"](msg, L.INFO)
-            return 0
-        msg = ("не удалось прочитать запросы инвестора (getUpdates, %s): %s; повтор не поможет, нужна "
-               "проверка секрета/бота" % (GETUPDATES_ADDR, why))
+    Возвращает код выхода: 0 — всё разобрано, 1 — были отказы (в том числе чтение не удалось). Каждый ненулевой выход печатает причину."""
+    sleep = io.get("sleep", time.sleep)
+    updates, early = None, []
+    for attempt in range(1, READ_TRIES + 1):
+        try:
+            updates = get_updates(None)
+            break
+        except Exception as e:
+            why, transient = _read_failure(e)
+            if not transient:
+                msg = ("не удалось прочитать запросы инвестора (getUpdates, %s): %s; повтор не поможет, нужна "
+                       "проверка секрета/бота" % (GETUPDATES_ADDR, why))
+                io["notify"](msg, L.ALARM)
+                return 1
+            early.append(why)
+            if attempt < READ_TRIES:
+                sleep(READ_PAUSE * attempt)
+    else:
+        msg = ("не удалось прочитать запросы инвестора (getUpdates, %s) за %d попытки: %s; запросы остались в "
+               "Telegram (хранит 24 ч), но сбой не проходит — нужна проверка сети/бота"
+               % (GETUPDATES_ADDR, READ_TRIES, "; ".join(early)))
         io["notify"](msg, L.ALARM)
         return 1
+    if early:
+        _log(io, "чтение удалось с %d-й попытки: %s" % (len(early) + 1, "; ".join(early)))
     bad = _bad_updates(updates)
     if bad:
         msg = "ответ Telegram на getUpdates не разобран: %s; ничего не обработано и не подтверждено" % bad
@@ -481,19 +496,24 @@ def link_base_from_env(env=os.environ):
 
 
 def _make_scrub(env):
-    """Из текста журнала уходят токены и идентификатор чата (все секреты, что видит этот запуск)."""
-    secrets = set()
+    """Из текста журнала уходят токены и идентификатор чата (все секреты, что видит этот запуск).
+    Чисто числовой секрет (идентификатор чата) заменяется только как отдельное число: внутри более
+    длинного числа (update_id, номер запуска) он не трогается."""
+    plain, numeric = set(), set()
     for name in (IC.TOKEN_ENV, IC.CHAT_ENV, "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GH_TOKEN"):
         v = env.get(name) or ""
-        if v:
-            secrets.add(v)
-            if v.lstrip("-"):
-                secrets.add(v.lstrip("-"))
+        for cand in {v, v.lstrip("-")}:
+            if not cand:
+                continue
+            (numeric if cand.isdigit() else plain).add(cand)
+    num_res = [re.compile(r"(?<!\d)" + re.escape(v) + r"(?!\d)") for v in sorted(numeric, key=len, reverse=True)]
 
     def scrub(text):
         text = L._scrub(text, "")
-        for v in sorted(secrets, key=len, reverse=True):
+        for v in sorted(plain, key=len, reverse=True):
             text = text.replace(v, "***")
+        for rx in num_res:
+            text = rx.sub("***", text)
         return text
     return scrub
 
