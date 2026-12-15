@@ -80,6 +80,27 @@ def _gh_json(*cmd):
     except ValueError:
         return None, f"{' '.join(cmd[:3])} не вернул JSON"
 
+_CREATED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
+
+def _runs_checked(wf, got):
+    """Запись запуска без нужного поля — отказ всей выдачи, не подстановка: иначе красный запуск молча
+    выпадает из дня (неделя засчитана), а сводка падает на strptime. -> (список, None) | (None, причина)."""
+    out = []
+    for i, r in enumerate(got):
+        if not isinstance(r, dict):
+            return None, f"запись запуска {wf} №{i} без полей: не объект"
+        rid, ev, cr, concl = r.get("id"), r.get("event"), r.get("created_at"), r.get("conclusion")
+        if not isinstance(rid, int) or isinstance(rid, bool):
+            return None, f"запись запуска {wf} №{i} без поля id (целое число)"
+        if not isinstance(cr, str) or not _CREATED_RE.match(cr):
+            return None, f"запись запуска {wf} id={rid} без поля created_at нужного вида"
+        if not isinstance(ev, str):
+            return None, f"запись запуска {wf} id={rid} без поля event"
+        if concl is not None and not isinstance(concl, str):
+            return None, f"запись запуска {wf} id={rid}: поле conclusion не строка"
+        out.append({"databaseId": rid, "event": ev, "conclusion": concl, "createdAt": cr})
+    return out, None
+
 class Sources:
     """Источники фактов о неделе S. Каждый метод -> (True|False|None, причина). None = не определено."""
     def __init__(self, root="."):
@@ -152,8 +173,7 @@ class Sources:
         else:
             res = (None, f"выдача запусков {wf} за {rng} неполная: прочитано {RUNS_MAX_PAGES} стр., получено {len(got)} из {total}")
         if res is None:
-            res = ([{"databaseId": r.get("id"), "event": r.get("event"), "conclusion": r.get("conclusion"),
-                     "createdAt": r.get("created_at") or ""} for r in got], None)
+            res = _runs_checked(wf, got)
         self._runs[key] = res
         return res
 

@@ -146,7 +146,8 @@ class TestStreak(Base):
             wf = a[2].split("/")[-2]
             kw = {x.split("=")[0]: x.split("=", 1)[1] for x in a if "=" in x and not x.startswith("repos")}
             lo, hi = kw["created"].split("..")
-            sel = [r for r in wf_runs.get(wf, []) if lo <= r["created_at"] <= hi]
+            sel = [r for r in wf_runs.get(wf, []) if not isinstance(r, dict) or not isinstance(r.get("created_at"), str) or len(r["created_at"]) != 20
+                   or lo <= r["created_at"] <= hi]   # a broken record is still delivered by the "server"
             n = min(int(kw["per_page"]), per_page_cap or 10 ** 9)
             pg = int(kw["page"])
             return {"total_count": lie_total if lie_total is not None else len(sel),
@@ -261,6 +262,33 @@ class TestStreak(Base):
         ok, why = R.Sources(".").schedule_publish(SAT)
         self.assertIsNone(ok)
         self.assertIn("API rate limit exceeded", why)
+
+    def test_a_malformed_run_record_is_a_named_refusal_never_a_pass_or_a_crash(self):
+        # Свойство: запись без нужного поля не выпадает молча из дня (красный запуск не теряется)
+        # и не роняет сводку; вся выдача — «не определено» с названной причиной.
+        runs, jobs = self._validator_world({1: "success", 2: "failure", 3: "skipped"})   # run 2 is RED
+        for field, bad in (("created_at", None), ("created_at", ""), ("created_at", "2026-10-31"), ("created_at", 5),
+                           ("id", None), ("id", "2"), ("id", True), ("event", None), ("event", 7),
+                           ("conclusion", 1)):
+            broken = [dict(runs[0]), dict(runs[1], **{field: bad}), dict(runs[2])]
+            self._gh({"daily_report.yml": broken}, jobs=jobs)
+            ok, why = R.Sources(".").validator(SAT)
+            self.assertIsNone(ok, (field, bad))
+            self.assertIn("запись запуска", why, (field, bad))
+            self._gh({"panel_weekly.yml": [self._run(1, "schedule", "2026-10-31T10:51:32Z"),
+                                           dict(self._run(2, "schedule", "2026-10-31T11:00:00Z"), **{field: bad})]})
+            ok, why = R.Sources(".").schedule_publish(SAT)          # must not raise on strptime("")
+            self.assertIsNone(ok, (field, bad))
+            self.assertIn("запись запуска", why, (field, bad))
+        self._gh({"panel_weekly.yml": [self._run(1, "schedule", "2026-10-31T10:51:32Z"), "oops"]})
+        self.assertIsNone(R.Sources(".").schedule_publish(SAT)[0])
+        # the whole week is then undetermined, not counted
+        self._gh({"daily_report.yml": [runs[0], dict(runs[1], created_at=None), runs[2]]}, jobs=jobs)
+        st, why = R.week_status(SAT, at(2026, 11, 3), R.Sources("."))
+        self.assertNotEqual(st, "OK")
+        # a complete record with conclusion=None (run in progress) is still a valid record
+        self._gh({"panel_weekly.yml": [dict(self._run(1, "schedule", "2026-10-31T10:51:32Z"), conclusion=None)]})
+        self.assertIs(R.Sources(".").schedule_publish(SAT)[0], False)
 
     def test_streak_depth_is_capped_and_the_cap_is_named_in_the_line(self):
         calls = []
