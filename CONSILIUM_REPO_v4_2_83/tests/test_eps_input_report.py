@@ -1,0 +1,114 @@
+"""Инструмент живого отчёта tools/eps_input_report.py (#956, PR 2): чистая часть -- сводка выхода расчёта, классификация «было / стало», текст отчёта.
+
+Код PR 1 (замок дополнения 3) для этих тестов не нужен: на вход идут готовые сводки. Пины -- consumer-tests на тексте отчёта: чего нет -- «нет» / именованная
+причина, а не ноль; компания без цены не попадает в «ничего не изменилось»; предупреждение П-4 и источник каждого года печатаются.
+"""
+import os
+import sys
+import unittest
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(REPO), "tools"))
+
+import eps_input_report as E    # noqa: E402
+
+
+def S(label="Ждать", engine="A", value=10.0, buy=7.5, check="passed", ratios=((2025, 1.0),)):
+    return {"label": label, "answer": "WAIT", "engine": engine, "value": value, "buy": buy, "reason": None, "check13": check,
+            "ratios": [{"end": "%d-12-31" % y, "ratio": r, "checked": r is not None, "why": None} for y, r in ratios], "fy_end": "2025-12-31",
+            "data_accn": "0000000001-26-000001", "price": {"value": 12.0, "source": "Tiingo", "date": "2026-12-15"}}
+
+
+def Y(end="2025-12-31", source="common", value=8e6, net=1.5e7, used=True):
+    return {"end": end, "accn": "0000000001-26-000001", "source": source, "source_ru": E_RU[source], "value": value, "tag": "us-gaap:X", "why": None,
+            "net_income": net, "net_income_accn": "0000000001-26-000001", "common_values": [8e6] if source == "common" else [], "used": used}
+
+
+E_RU = {"common": "прибыль для обыкновенных акций", "net_income": "чистая прибыль"}
+META = {"run_utc": "2026-12-15 12:00", "as_of": "2026-12-15", "code": "тест", "commands": "cmd", "output": "out"}
+
+
+def row(t, b, a, years=None, mixed=None, **kw):
+    r = {"ticker": t, "role": "watch", "before": b, "after": a, "years": years if years is not None else [Y()], "mixed": mixed}
+    r.update(kw)
+    return r
+
+
+class TestClassify(unittest.TestCase):
+    def test_property_answer_or_engine_change_is_answer_and_number_change_alone_is_numbers(self):
+        self.assertEqual(E.classify(S(), S()), "same")
+        self.assertEqual(E.classify(S(), S(label="Не покупать")), "answer")
+        self.assertEqual(E.classify(S(), S(engine="B")), "answer")
+        self.assertEqual(E.classify(S(), S(value=11.0)), "numbers")
+        self.assertEqual(E.classify(S(), S(buy=8.0)), "numbers")
+
+    def test_the_labels_are_the_words_of_the_card(self):
+        self.assertEqual(E.label({"answer": "BUY"}), "Покупать")
+        self.assertEqual(E.label({"answer": "NOT_COMPUTED", "refusal": {"refused": "FINANCIAL", "reason": "x"}}), "вне правил")
+        self.assertEqual(E.label({"answer": "NOT_COMPUTED", "refusal": {"refused": "SHARES_EPS_FAILED", "reason": "x"}}), "Не рассчитано")
+
+    def test_a_missing_number_is_none_never_zero(self):
+        s = E.summarize({"answer": "NOT_COMPUTED", "refusal": {"refused": "NO_FACTS", "reason": "нет"}, "steps": {}, "shares_check": {}, "inputs": {}})
+        self.assertEqual((s["value"], s["buy"], s["check13"]), (None, None, None))
+        self.assertEqual(E.summarize(None)["label"], "нет расчёта")
+        self.assertEqual(E.f2(None), "нет")
+        self.assertEqual(E.f2(0.0), "0,00")                 # ноль -- число, а не «нет»
+
+
+class TestRender(unittest.TestCase):
+    def test_every_group_is_listed_with_before_and_after_numbers(self):
+        rows = [row("AAA", S(), S(label="Не покупать", value=None, buy=None)), row("BBB", S(), S(value=11.5, buy=8.25)), row("CCC", S(), S())]
+        t = E.render(rows, META)
+        self.assertIn("**Изменился ответ (или движок):** 1", t)
+        self.assertIn("- AAA: ответ Ждать → Не покупать", t)
+        self.assertIn("**Ответ тот же, изменились только числа (оценка, цена покупки):** 1", t)
+        self.assertIn("- BBB (Ждать): оценка 10,00 → 11,50; цена покупки 7,50 → 8,25", t)
+        self.assertIn("**Ничего не изменилось:** 1", t)
+        self.assertIn("- CCC", t.split("**Ничего не изменилось:** 1")[1].split("\n")[1])
+
+    def test_a_company_stopped_by_price_is_not_counted_as_unchanged_and_the_reason_is_named(self):
+        r = row("DDD", S(label="Не рассчитано"), S(label="Не рассчитано"), incomplete="цена не получена (HTTP 429)")
+        t = E.render([r, row("CCC", S(), S())], META)
+        self.assertIn("**Ничего не изменилось:** 1", t)
+        self.assertNotIn("- DDD, ", t)
+        self.assertIn("- DDD: цена не получена (HTTP 429)", t)
+        self.assertIn("остановлено до оценки из-за цены, сравнения нет: 1", t)
+
+    def test_an_error_row_is_named_with_its_reason_not_dropped(self):
+        t = E.render([{"ticker": "EEE", "role": "watch", "error": "SEC недоступен"}], META)
+        self.assertIn("- EEE (watch): SEC недоступен", t)
+
+    def test_the_mixed_source_warning_and_every_year_source_with_the_document_are_printed(self):
+        yrs = [Y("2025-12-31", "common"), Y("2024-12-31", "net_income", value=1.4e7)]
+        t = E.render([row("FFF", S(), S(), years=yrs, mixed="внимание: источник разный")], META)
+        self.assertIn("**Источники прибыли в годах расчёта разные (П-4):** 1", t)
+        self.assertIn("- FFF: внимание: источник разный", t)
+        self.assertIn("| 2025-12-31 | прибыль для обыкновенных акций | 8 000 000 | us-gaap:X | 0000000001-26-000001 | да |", t)
+        self.assertIn("| 2024-12-31 | чистая прибыль |", t)
+
+    def test_the_year_where_the_source_changed_has_net_income_next_to_the_common_one(self):
+        t = E.render([row("GGG", S(), S(), years=[Y("2025-12-31", "common", value=8e6, net=1.5e7)])], META)
+        self.assertIn("15 000 000 (документ 0000000001-26-000001) | 8 000 000 |", t)
+
+    def test_the_check_13_cells_carry_the_ratios_of_the_three_years_and_not_checked_years_say_so(self):
+        b = S(check="failed", ratios=((2025, 1.69), (2024, 1.7), (2023, None)))
+        t = E.render([row("HHH", b, S(ratios=((2025, 1.0), (2024, 0.99), (2023, 1.01))))], META)
+        self.assertIn("не пройдена (2025: 1,6900; 2024: 1,7000; 2023: не проверен)", t)
+        self.assertIn("пройдена (2025: 1,0000; 2024: 0,9900; 2023: 1,0100)", t)
+
+    def test_a_year_without_a_read_source_is_named_not_filled(self):
+        y = {"end": "2020-12-31", "source": None, "used": False, "why": "документ числа акций года не определён"}
+        t = E.render([row("III", S(), S(), years=[y])], META)
+        self.assertIn("| 2020-12-31 | не прочитано | нет | нет | нет | нет | нет | нет | документ числа акций года не определён |", t)
+
+    def test_the_commands_and_the_tool_output_close_the_report(self):
+        t = E.render([row("CCC", S(), S())], META)
+        self.assertTrue(t.rstrip().endswith("```"))
+        self.assertIn("cmd", t)
+        self.assertIn("out", t)
+
+
+if __name__ == "__main__":
+    unittest.main()
