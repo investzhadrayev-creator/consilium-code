@@ -789,7 +789,9 @@ EPS_MIXED_WARNING = ("внимание: источник прибыли на а�
 
 def addendum3_on(info):
     """Дополнение 3 включено: вход расчёта говорит «принято» И называет sha256 файла (как addendum2_on)."""
-    return isinstance(info, dict) and info.get("accepted") is True and isinstance(info.get("sha256"), str)
+    if not isinstance(info, dict):
+        return False
+    return info.get("accepted") is True and isinstance(info.get("sha256"), str)
 
 
 def addendum3_accepted(info, root=None):
@@ -801,7 +803,8 @@ def addendum3_accepted(info, root=None):
             digest = hashlib.sha256(fh.read()).hexdigest()
     except OSError:
         return False
-    return isinstance(info.get("sha256"), str) and info["sha256"] == digest
+    sha = info.get("sha256")
+    return isinstance(sha, str) and sha == digest
 
 
 def eps_numerator_pick(common_values):
