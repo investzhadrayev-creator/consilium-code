@@ -720,7 +720,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
     price_ok = bool(book) and not su and D in book and book[D]["close"] is not None
     attempt = {"ticker": ticker, "date": D, "kind": "compute", "ok": True, "error": None}
     row = {"ticker": ticker, "date": D, "calc_error": False, "has_10k_unknown": False, "split_unknown": su, "undated": None, "notes": [], "sic_basis": None,
-           "shares_check": None, "shares_stop_before": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
+           "shares_check": None, "shares_stop_before": None, "eps_input": None, "eps_warning": None}   # undated None = не удалось сосчитать; shares_check None = блок не получен (ошибка расчёта)
     I = None
     try:
         und = count_undated(facts, subs)
@@ -735,6 +735,8 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         enrich_provenance(I, f)
         R = VAL.compute(I)
         row["shares_check"] = copy.deepcopy(R.get("shares_check"))            # блок целиком, как отдаёт рабочий расчёт (п. А.3 заявки #877)
+        row["eps_input"] = copy.deepcopy(R.get("eps_input"))                  # дополнение 3: источник прибыли на акцию по годам (None -- дополнение не включено)
+        row["eps_warning"] = (R.get("eps_input") or {}).get("mixed_warning")  # п. 1.6: предупреждение о смешанном ряду -- и при отказе расчёта
         row["shares_stop_before"] = (R.get("refusal") or {}).get("reason")    # чем остановлен расчёт; смысл -- только если блок не дошёл до проверок (applies False)
         check_no_lookahead(row["shares_check"], D, filed_dates(facts, subs))     # LOOKAHEAD_DOC / FILED_DATE_UNREAD -- ошибка клетки (в except ниже)
         cl = classify(I, R, price_ok, source_errors, su, other_annual_forms(s))
@@ -753,7 +755,7 @@ def compute_cell(ticker, D, facts, subs, book, exchange, source_errors):
         attempt.update(ok=False, error="%s: %s" % (type(e).__name__, e), trace=traceback.format_exc()[-1500:])
         row.update(calc_error=True, group=G_NC, reasons=[{"group": G_NC, "reason": "%s: %s" % (CALC_ERROR_REASON, attempt["error"])}], engine=None, price=None, value=None,
                    buy_price=None, strict_value=None, strict_buy_price=None, strict_answer=None, strict_reason=None, latest_report=None,
-                   shares_check=None, shares_stop_before=None)
+                   shares_check=None, shares_stop_before=None, eps_input=None, eps_warning=None)
     return row, I, attempt
 
 

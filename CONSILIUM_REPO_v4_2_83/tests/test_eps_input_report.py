@@ -146,5 +146,62 @@ class TestRender(unittest.TestCase):
         self.assertIn("out", t)
 
 
+class TestWorkingCalculationIsTheSource(unittest.TestCase):
+    """После слияния #959: «В расчёте» -- поле used рабочего расчёта; «стало» -- рабочий расчёт main как есть, «было» -- те же входы без ключей дополнения 3."""
+
+    def test_the_in_calculation_column_is_the_used_field_of_the_working_output_and_a_missing_field_is_named(self):
+        ys = [Y(end="2025-12-31", used=True), Y(end="2020-12-31", used=False)]
+        t = E.render([row("CCC", S(), S(), years=ys)], META)
+        lines = [l for l in t.splitlines() if l.startswith("| 2025-12-31 |") or l.startswith("| 2020-12-31 |")]
+        self.assertEqual([l.split(" | ")[5] for l in lines], ["да", "нет"])
+        y = Y()
+        del y["used"]
+        t2 = E.render([row("CCC", S(), S(), years=[y])], META)
+        self.assertIn("поле расчёта не передано", t2)
+
+    def test_property_before_is_the_same_inputs_without_addendum_keys_and_after_is_the_working_calculation(self):
+        calls = []
+
+        class VAL:
+            @staticmethod
+            def compute(I):
+                calls.append(copy_keys(I))
+                return {"answer": "WAIT", "engine": "A", "steps": {"V": 10.0, "buy_price": 7.0}, "shares_check": {}, "inputs": {},
+                        "eps_input": {"years": [{"end": "2025-12-31", "used": True}], "mixed_warning": None, "window_years": 3} if "addendum3" in I else None}
+
+        def copy_keys(I):
+            return {k for k in ("addendum3", "eps_numerator") if k in I}
+
+        class G:
+            @staticmethod
+            def live_inputs(t, a, tok):
+                return {"addendum3": {"accepted": True, "sha256": "x"}, "eps_numerator": [1], "ends": ["2025-12-31"]}
+
+        class V:
+            @staticmethod
+            def addendum3_on(info):
+                return bool(info)
+
+        r = E.run_company("AAA", "2026-12-15", "t", VAL, G, V)
+        self.assertEqual(calls, [set(), {"addendum3", "eps_numerator"}])
+        self.assertEqual(r["window"], 3)
+        self.assertEqual(r["years"], [{"end": "2025-12-31", "used": True}])
+
+    def test_without_the_addendum_in_the_working_inputs_the_company_is_a_named_error_not_a_comparison(self):
+        class G:
+            @staticmethod
+            def live_inputs(t, a, tok):
+                return {"ends": []}
+
+        class V:
+            @staticmethod
+            def addendum3_on(info):
+                return False
+
+        r = E.run_company("AAA", "2026-12-15", "t", None, G, V)
+        self.assertIn("error", r)
+        self.assertNotIn("after", r)
+
+
 if __name__ == "__main__":
     unittest.main()

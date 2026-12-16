@@ -80,7 +80,7 @@ def inst(v):
 
 
 def build(facts, price=15.0, addendum=ON, law=None):
-    return G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(price), "NASDAQ", law=law, addendum=addendum, addendum2=OFF2)
+    return G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(price), "NASDAQ", law=law, addendum=addendum, addendum3=False, addendum2=OFF2)
 
 
 def calc(facts, price=15.0, addendum=ON):
@@ -368,7 +368,7 @@ class TestCashRule(unittest.TestCase):
     def test_table_of_inputs_is_not_widened_and_its_checksum_is_in_every_output(self):
         self.assertEqual(G.table_info()["sha256"], TABLE_SHA)
         for facts, addendum in ((T.make_facts(), ON), (T.make_facts(), OFF), (T.loss_facts(), ON), (None, ON)):
-            I = G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(), "NASDAQ", addendum=addendum, addendum2=OFF2)
+            I = G.build_inputs("TST", T.AS_OF, facts, T.make_subs(), T.make_rows(), "NASDAQ", addendum=addendum, addendum3=False, addendum2=OFF2)
             R = VAL.compute(I)
             self.assertEqual(R["table"]["sha256"], TABLE_SHA, (R["answer"], addendum["accepted"]))
             self.assertEqual(R["inputs"]["table"]["sha256"], TABLE_SHA)
@@ -666,7 +666,7 @@ class TestWithoutTheFileNothingChangesInNumbersOrBlockText(unittest.TestCase):
         for t, want in self.MAIN.items():
             sec, px = F.Snap.load(t)
             rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
-            R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], addendum=OFF, addendum2=OFF2))
+            R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], addendum=OFF, addendum3=False, addendum2=OFF2))
             c, d = R["inputs"]["cash"], R["inputs"]["debt"]
             got = (R["answer"], R["steps"].get("V"), R["steps"].get("buy_price"), c.get("refused") or c.get("value"), d.get("refused") or d.get("value"),
                    hashlib.sha256(VAL.render_text(R).encode()).hexdigest())
@@ -719,7 +719,7 @@ class TestRecordedSnapshots(unittest.TestCase):
     def pair(self, t):
         sec, px = F.Snap.load(t)
         rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
-        mk = lambda ad: VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], addendum=ad, addendum2=OFF2))
+        mk = lambda ad: VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], addendum=ad, addendum3=False, addendum2=OFF2))
         return mk(OFF), mk(ON)
 
     def test_engine_a_answers_are_the_same_with_and_without_the_addendum(self):
@@ -758,7 +758,7 @@ class TestRecordedSnapshots(unittest.TestCase):
         for t in ("UBER", "NVDA", "ORCL", "IONQ"):
             sec, px = F.Snap.load(t)
             rows = {d: (v[0], v[1]) for d, v in px["rows"].items()}
-            R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], law=G.law_info(), addendum=ON, addendum2=OFF2))
+            R = VAL.compute(G.build_inputs(t, "2026-12-08", sec["facts"], sec["subs"], rows, px["exch"], law=G.law_info(), addendum=ON, addendum3=False, addendum2=OFF2))
             self.assertEqual(VAL.can_publish(R, VAL.render_text(R), root=ROOT_ON), (True, []), t)
 
 

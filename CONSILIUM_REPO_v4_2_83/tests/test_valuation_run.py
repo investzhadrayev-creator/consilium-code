@@ -32,6 +32,7 @@ NO_AD2 = G.addendum2_info(root=NO_TREE)    # то же для дополнени
 def build_inputs(*a, **k):
     k.setdefault("addendum", NO_AD)
     k.setdefault("addendum2", NO_AD2)
+    k.setdefault("addendum3", False)       # дополнение 3: замок задан явно, наличие файла закона в настоящем дереве на тесты не влияет
     return G.build_inputs(*a, **k)
 
 

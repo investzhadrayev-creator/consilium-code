@@ -2,10 +2,10 @@
 """Живой отчёт (#956, PR 2): прибыль на акцию от «прибыли для обыкновенных акций» (проект дополнения 3) против main, по всем компаниям config/watchlist.csv.
 
 ИЗМЕРЕНИЕ: ничего не публикует и не пишет в базу, правил не меняет, ожиданий и выводов о правиле не печатает.
-Требует код PR 1 (замок дополнения 3: valuation_v4.ADDENDUM3_FILE, valuation_gather.eps_numerator_inputs). Нет его в дереве -- отказ по имени, отчёта нет.
+Требует код дополнения 3 в main (valuation_v4.ADDENDUM3_FILE, valuation_gather.eps_numerator_inputs) и файл закона; нет -- отказ по имени, отчёта нет.
 
-«Было» -- расчёт tools/valuation.py по живым входам БЕЗ замка дополнения 3 (то есть поведение main; без файла закона код PR 1 даёт выход main до байта).
-«Стало» -- тот же расчёт по тем же входам с принудительно включённым замком (режим измерения: файла закона в репозитории нет) и входами числителя.
+«Было» -- расчёт tools/valuation.py по живым входам БЕЗ ключей дополнения 3 (addendum3, eps_numerator): расчёт до дополнения.
+«Стало» -- рабочий расчёт main как есть: файл закона лежит в репозитории, замок и числитель приходят во входах от valuation_gather.
 Входы одни на оба расчёта: SEC (User-Agent из env SEC_USER_AGENT) и Tiingo (env TIINGO_TOKEN) читаются один раз на компанию.
 
   SEC_USER_AGENT=... TIINGO_TOKEN=... python3 tools/eps_input_report.py --as-of YYYY-MM-DD --out FILE [ТИКЕР ...]
@@ -22,7 +22,6 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 WATCHLIST = os.path.join(ROOT, "config", "watchlist.csv")
-MEASURE_SHA = "режим измерения: замок включён принудительно, файла закона в репозитории нет"
 LABELS = {"BUY": "Покупать", "WAIT": "Ждать", "DONT_BUY": "Не покупать", "NOT_COMPUTED": "Не рассчитано"}
 OUT_OF_RULES_CODES = ("FINANCIAL",)
 
@@ -141,8 +140,8 @@ def render(rows, meta):
         {"answer": ans, "numbers": nums, "same": same}[k].append(r)
     L = ["# Прибыль на акцию от прибыли для обыкновенных акций — живой отчёт по списку (карточка #956)", "",
          "Дата прогона (UTC): %s. Расчётная дата: %s. Код правила: %s." % (meta["run_utc"], meta["as_of"], meta["code"]),
-         "Только факты с выхода инструментов; правило не оценивается. Замок дополнения 3 включён принудительно (режим измерения), файла закона в репозитории нет. "
-         "«Было» — расчёт без замка по тем же живым входам (поведение main); «стало» — с замком.", "", "## Итог простыми словами", "",
+         "Только факты с выхода инструментов; правило не оценивается. Дополнение 3 включено так, как включает его рабочий расчёт (файл закона лежит в репозитории). "
+         "«Было» — тот же расчёт по тем же живым входам без ключей дополнения 3; «стало» — рабочий расчёт main с дополнением 3.", "", "## Итог простыми словами", "",
          "Компаний в списке: %d; сравнение «было / стало» проведено: %d; остановлено до оценки из-за цены, сравнения нет: %d; не прочитано (названа причина): %d." % (
              len(rows), len(rows) - len(errs) - len(inc), len(inc), len(errs)), ""]
     L.append("**Изменился ответ (или движок):** %d" % len(ans))
@@ -186,7 +185,7 @@ def render(rows, meta):
           "Три источника по порядку: «прибыль для обыкновенных акций (разводнённый расчёт)» — строка `us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted` из документа числа акций года; "
           "«прибыль для обыкновенных акций (базовая)» — строка `us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic`, если первой нет; "
           "«чистая прибыль» — `us-gaap:NetIncomeLoss` / `ProfitLoss`, если нет обеих. «Не прочитано» — строка напечатана несколькими разными значениями: числителя года нет, причина в последнем столбце, "
-          "на другую строку и на чистую прибыль расчёт не переходит. Год «в расчёте: нет» — прибыль на акцию года не посчитана (нет числа акций или числителя).", ""]
+          "на другую строку и на чистую прибыль расчёт не переходит. Столбец «В расчёте» — поле `used` рабочего расчёта (инструмент его не вычисляет): «нет» — год вне окна, которое расчёт читает (`window_years` — 3 года, у движка А 6), или прибыль на акцию года не посчитана («не участвует в расчёте»).", ""]
     for r in rows:
         if r.get("error"):
             continue
@@ -196,7 +195,7 @@ def render(rows, meta):
                 L.append("| %s | не прочитано | нет | нет | нет | нет | нет | нет | %s |" % (y.get("end") or "?", y.get("why") or "причина не записана"))
                 continue
             L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-                y["end"], y.get("source_ru"), big(y.get("value")), y.get("tag") or "нет", y.get("accn") or "нет", "да" if y.get("used") else "нет",
+                y["end"], y.get("source_ru"), big(y.get("value")), y.get("tag") or "нет", y.get("accn") or "нет", ("да" if y["used"] else "нет") if isinstance(y.get("used"), bool) else "поле расчёта не передано",
                 ("%s (документ %s)" % (big(y.get("net_income")), y.get("net_income_accn") or "нет")) if (y.get("common_values") or y.get("common_basic_values")) else "—",
                 lines_cell(y), y.get("why") or "—"))
         if r.get("mixed"):
@@ -224,29 +223,20 @@ def tickers_from_watchlist(path=WATCHLIST):
 
 
 def run_company(ticker, as_of, token, VAL, G, V):
-    """-> {"before", "after", "years", "mixed"} | {"error"}. Входы читаются один раз; замок дополнения 3 -- только во втором расчёте."""
-    cap = {}
-    orig = G.build_inputs
-
-    def spy(t, a, facts, *args, **kw):
-        cap["facts"] = facts
-        return orig(t, a, facts, *args, **kw)
-    G.build_inputs = spy
-    try:
-        I = G.live_inputs(ticker, as_of, token)
-    finally:
-        G.build_inputs = orig
-    if "addendum3" in I:
-        return {"error": "в дереве лежит файл закона дополнения 3: «было» не воспроизводит main, прогон остановлен"}
-    before = VAL.compute(copy.deepcopy(I))
+    """-> {"before", "after", "years", "mixed", "window"} | {"error"}. Входы читаются один раз.
+    «Стало» -- рабочий расчёт main как есть (замок дополнения 3 и числитель приходят во входах от valuation_gather, файл закона лежит в репозитории).
+    «Было» -- те же входы без ключей дополнения 3 (addendum3, eps_numerator): расчёт до дополнения."""
+    I = G.live_inputs(ticker, as_of, token)
+    if not V.addendum3_on(I.get("addendum3")):
+        return {"error": "рабочий расчёт не включил дополнение 3 (файла закона нет в репозитории или замок не принят): «стало» не получить, прогон остановлен"}
     J = copy.deepcopy(I)
-    J["addendum3"] = {"accepted": True, "file": V.ADDENDUM3_FILE, "sha256": MEASURE_SHA}
-    facts = cap.get("facts")
-    if J.get("ends") and isinstance(facts, dict) and "facts" in facts:
-        J["eps_numerator"] = G.eps_numerator_inputs(facts, J)
-    after = VAL.compute(J)
+    for k in ("addendum3", "eps_numerator"):
+        J.pop(k, None)
+    before = VAL.compute(J)
+    after = VAL.compute(copy.deepcopy(I))
     years, mixed = sources_of(after)
-    out = {"before": summarize(before), "after": summarize(after), "years": years, "mixed": mixed}
+    out = {"before": summarize(before), "after": summarize(after), "years": years, "mixed": mixed,
+           "window": ((after or {}).get("eps_input") or {}).get("window_years")}
     for k in ("price", "price_currency"):      # остановка по цене: сравнивать ответы нечем, прогон по компании нужно повторить (источник цены недоступен -- не подстановка)
         x = I.get(k)
         if isinstance(x, dict) and "refused" in x and (before.get("refusal") == x or after.get("refusal") == x):

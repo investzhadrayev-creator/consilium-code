@@ -775,6 +775,72 @@ def debt_replaced_by_liabilities(marks):
     return any(m["code"] in ("debt_current_only", "debt_all_liabilities") for m in (marks or []))
 
 
+# ----------------------------------------------------------------------------- дополнение 3 (проект, не закон): прибыль на акцию от прибыли для обыкновенных акций
+# Проект правила П-1…П-5 из карточки #956. Включается только при наличии файла закона и совпадении sha256; без файла выход прежний до байта.
+
+ADDENDUM3_FILE = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"
+ADDENDUM3_ON_LINE = "дополнение 3: принято"
+EPS_COMMON_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted"            # ступень (а)
+EPS_COMMON_BASIC_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic"          # ступень (б)
+EPS_SRC_COMMON, EPS_SRC_COMMON_BASIC, EPS_SRC_NET = "common", "common_basic", "net_income"
+EPS_SRC_RU = {EPS_SRC_COMMON: "прибыль для обыкновенных акций (разводнённый расчёт)",
+              EPS_SRC_COMMON_BASIC: "прибыль для обыкновенных акций (базовая)",
+              EPS_SRC_NET: "чистая прибыль"}
+EPS_LINE_RU = {EPS_SRC_COMMON: "прибыль для обыкновенных акций, разводнённая", EPS_SRC_COMMON_BASIC: "прибыль для обыкновенных акций, базовая"}
+EPS_MIXED_WARNING = ("внимание: источник прибыли на акцию в годах расчёта разный (%s); "
+                     "темпы роста и средние посчитаны по смешанному ряду")                                                  # П-4
+
+
+def addendum3_on(info):
+    """Дополнение 3 включено: вход расчёта говорит «принято» И называет sha256 файла (как addendum2_on)."""
+    if not isinstance(info, dict):
+        return False
+    return info.get("accepted") is True and isinstance(info.get("sha256"), str)
+
+
+def addendum3_accepted(info, root=None):
+    """Замок по файлу: файл дополнения 3 лежит в репозитории, и sha256 в выходе совпадает с ним."""
+    if not isinstance(info, dict) or info.get("file") != ADDENDUM3_FILE:
+        return False
+    try:
+        with open(os.path.join(root or ROOT, ADDENDUM3_FILE), "rb") as fh:
+            digest = hashlib.sha256(fh.read()).hexdigest()
+    except OSError:
+        return False
+    sha = info.get("sha256")
+    return isinstance(sha, str) and sha == digest
+
+
+def _distinct(values):
+    return sorted({v for v in (values or []) if num(v)})
+
+
+def eps_numerator_pick(common_values, basic_values=None):
+    """П-1 (ступени а, б, в), П-3. common_values -- ВСЕ значения тега ...CommonStockholdersDiluted за год из документа числа акций (ступень а),
+    basic_values -- то же для ...CommonStockholdersBasic (ступень б). -> {"source", "value", "why", "unread"}.
+    Ровно одно значение на ступени -> эта ступень. Строки нет на (а) -> смотрим (б); нет ни (а), ни (б) -> чистая прибыль (value None, берётся рядом).
+    Несколько РАЗНЫХ значений на (а) или на (б) -> год НЕ ПРОЧИТАН: source None, value None, названная причина; на следующую ступень
+    и на чистую прибыль не переходим (подмена неоднозначности запрещена). Одинаковые значения -- одно значение."""
+    why_missing = []
+    for src, vals_ in ((EPS_SRC_COMMON, common_values), (EPS_SRC_COMMON_BASIC, basic_values)):
+        vals = _distinct(vals_)
+        if len(vals) == 1:
+            return {"source": src, "value": vals[0], "why": None, "unread": False}
+        if len(vals) > 1:
+            return {"source": None, "value": None, "unread": True,
+                    "why": "строка «%s» напечатана несколькими значениями (%s), выбрать нечем" % (EPS_LINE_RU[src], ", ".join(str(v) for v in vals))}
+        why_missing.append("строка «%s» в документе числа акций не напечатана" % EPS_LINE_RU[src])
+    return {"source": EPS_SRC_NET, "value": None, "why": "; ".join(why_missing), "unread": False}
+
+
+def eps_sources_mixed(years):
+    """П-4. years -- [(конец ФГ, источник | None)] лет, участвующих в расчёте (None -- год не участвует). -> строка-предупреждение | None."""
+    used = [(e, s) for e, s in (years or []) if s in EPS_SRC_RU]
+    if len({s for _, s in used}) > 1:
+        return EPS_MIXED_WARNING % "; ".join("%s — %s" % ((e or "?")[:4], EPS_SRC_RU[s]) for e, s in used)
+    return None
+
+
 # ----------------------------------------------------------------------------- дополнение 2: проверки числа акций (замок и чистые правила)
 # Закон: mailbox/DECISION_2026-12-10_VALUATION_RULES_v4_ADDENDUM_2.md, разделы 1 и 3. Пределы и тексты -- дословно из закона; под компанию не подбираются.
 
