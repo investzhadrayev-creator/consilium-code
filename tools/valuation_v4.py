@@ -778,7 +778,7 @@ def debt_replaced_by_liabilities(marks):
 # ----------------------------------------------------------------------------- дополнение 3 (проект, не закон): прибыль на акцию от прибыли для обыкновенных акций
 # Проект правила П-1…П-5 из карточки #956. Включается только при наличии файла закона и совпадении sha256; без файла выход прежний до байта.
 
-ADDENDUM3_FILE = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"       # рабочее имя; окончательное даёт архитектор перед слиянием
+ADDENDUM3_FILE = "mailbox/DECISION_2026-12-16_VALUATION_RULES_v4_ADDENDUM_3.md"
 ADDENDUM3_ON_LINE = "дополнение 3: принято"
 EPS_COMMON_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersDiluted"            # ступень (а)
 EPS_COMMON_BASIC_TAG = "us-gaap:NetIncomeLossAvailableToCommonStockholdersBasic"          # ступень (б)

@@ -256,7 +256,7 @@ def eps_numerator_inputs(facts, I):
             else:
                 rec["why"] = pick["why"]
             if rec["source"] == V.EPS_SRC_NET:
-                rec["accn"] = rec["net_income_accn"] or sd["accn"]
+                rec["accn"] = rec["net_income_accn"]      # документ чистой прибыли -- свой; не определён -- None (печатается «не определён», проверка 1.3 год не сверяет)
         out.append(rec)
     return out
 

@@ -349,3 +349,104 @@ class TestSourcesPrinted(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAuditPR959(unittest.TestCase):
+    """Замечания аудита PR #959 (карточка #990)."""
+
+    def _inputs_without_net_income_document(self):
+        f = facts_with({2025: 8 * M})
+        I = build(f)
+        for x in I["series"]["net_income"]:
+            if isinstance(x, dict):
+                x.pop("accn", None)
+        I["eps_numerator"] = G.eps_numerator_inputs(f, I)
+        return I
+
+    def test_property_the_net_income_document_is_never_replaced_by_the_shares_document(self):
+        I = self._inputs_without_net_income_document()
+        for r in I["eps_numerator"]:
+            if r["source"] == "net_income":
+                self.assertIsNone(r["accn"], r)                 # документ числа акций у года есть, но документом чистой прибыли не становится
+        R = VAL.compute(I)
+        line = next(l for l in VAL.render_text(R).split("\n") if l.startswith("Источник прибыли на акцию по годам"))
+        self.assertIn("2024 — %s (документ не определён)" % SRC_NET, line)
+        self.assertNotIn(T.accn(2024), line)
+        self.assertIn(T.accn(2025), line)                        # у года из строки «для обыкновенных» документ свой и назван
+
+    def test_an_undefined_net_income_document_does_not_pass_check_13_the_year_is_not_checked_with_the_reason(self):
+        I = self._inputs_without_net_income_document()
+        c = VAL._context(I)
+        sc = VAL._shares_base(I)
+        VAL._shares_checks(sc, I, c, "A")
+        y24 = sc["printed_eps"]["years"][1]
+        self.assertFalse(y24["checked"])
+        self.assertIsNone(y24["ni_accn"])
+        self.assertIn("не определён", y24["why"])
+
+    def _mixed_refusal(self):
+        # 2025 из строки «для обыкновенных», остальные из чистой прибыли (ряд смешанный); 2023 неоднозначен -> EARNINGS_UNREAD
+        return calc(facts_with({2025: 8 * M, 2023: 8 * M}, extra_rows=[(2023, 9 * M)], printed_by="net_income"))
+
+    def test_property_the_mixed_warning_is_printed_next_to_a_refusal_when_the_sources_are_known(self):
+        R = self._mixed_refusal()
+        self.assertEqual(R["status"], "NOT_COMPUTED")
+        w = R["eps_input"]["mixed_warning"]
+        self.assertTrue(w and w.startswith("внимание: источник прибыли на акцию в годах расчёта разный"))
+        t = text(R)
+        self.assertEqual(t.split("\n").count(w), 1)
+        self.assertIn("ОТВЕТ: Не рассчитано", t)
+
+    def test_no_warning_next_to_a_refusal_when_the_sources_are_not_mixed(self):
+        R = calc(facts_with({2023: 8 * M}, extra_rows=[(2023, 9 * M)], printed_by="net_income"))
+        self.assertEqual(R["status"], "NOT_COMPUTED")
+        self.assertIsNone(R["eps_input"]["mixed_warning"])
+        self.assertNotIn("внимание: источник прибыли на акцию", text(R))
+
+    def test_the_law_texts_are_verbatim(self):
+        self.assertEqual(V.EPS_MIXED_WARNING % "…", "внимание: источник прибыли на акцию в годах расчёта разный (…); темпы роста и средние посчитаны по смешанному ряду")
+        self.assertEqual((SRC_COMMON, SRC_BASIC, SRC_NET), (V.EPS_SRC_RU["common"], V.EPS_SRC_RU["common_basic"], V.EPS_SRC_RU["net_income"]))
+        self.assertIn("2023 — не прочитано (", text(self._mixed_refusal()))                 # четвёртое название п. 1.5
+
+    def test_the_working_name_remark_is_gone_the_name_is_final(self):
+        with open(os.path.join(os.path.dirname(REPO), "tools", "valuation_v4.py"), encoding="utf-8") as fh:
+            src = fh.read()
+        line = next(l for l in src.split("\n") if l.startswith("ADDENDUM3_FILE"))
+        self.assertNotIn("рабочее имя", line)
+        self.assertEqual(V.ADDENDUM3_FILE, FILE3)
+        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(REPO), V.ADDENDUM3_FILE)), "файл закона на месте под тем же именем")
+
+
+class TestHistoryRow(unittest.TestCase):
+    """Строки истории (tools/valuation_history.py): check_lock закрепление дополнения 3 не сверяет и не меняется, поэтому расчёт на прошлых датах идёт с
+    включённым правилом, и блок источников и предупреждение должны дойти до строки результата (отказа из-за закрепления здесь нет)."""
+
+    def _cell(self, f, a3):
+        from unittest import mock
+        import test_valuation_history as TH
+        with mock.patch.object(G, "addendum3_info", return_value=copy.deepcopy(a3)), mock.patch.object(G, "addendum2_info", return_value=copy.deepcopy(A2_ON)):
+            return TH.cell(TH.H.D1, facts=f)[0]
+
+    def _facts(self, years):
+        import test_valuation_history as TH
+        f = TH.hfacts()
+        f["facts"]["us-gaap"][COMMON_TAG] = TH.rows_for({y: 5 * M for y in years}, unit="USD")
+        return f
+
+    def test_property_the_sources_block_and_the_warning_reach_the_history_row(self):
+        row = self._cell(self._facts((2019, 2020)), ON3)
+        self.assertIsInstance(row["eps_input"], dict)
+        srcs = {y["source"] for y in row["eps_input"]["years"] if y.get("used")}
+        self.assertEqual(srcs, {"common", "net_income"})
+        self.assertTrue(row["eps_warning"] and row["eps_warning"].startswith("внимание: источник прибыли на акцию в годах расчёта разный"))
+        self.assertEqual(row["eps_warning"], row["eps_input"]["mixed_warning"])
+
+    def test_the_row_without_the_addendum_carries_no_block_and_no_warning(self):
+        row = self._cell(self._facts((2019, 2020)), None)
+        self.assertIsNone(row["eps_input"])
+        self.assertIsNone(row["eps_warning"])
+
+    def test_the_lock_check_does_not_know_the_addendum_so_the_row_is_not_a_lock_refusal(self):
+        import inspect
+        import valuation_history as H
+        self.assertNotIn("addendum3", inspect.getsource(H.check_lock) + inspect.getsource(H.pin_content_expected))

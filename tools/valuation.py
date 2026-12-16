@@ -998,6 +998,7 @@ def render_text(R):
     if R["status"] != "OK":
         L.append("ОТВЕТ: Не рассчитано. Причина: %s" % _human_reason((R["refusal"] or {}).get("reason", "не названа"), "не рассчитано: "))
         L += _not_computed_values(R)
+        L += _eps_warning(R)      # п. 1.6: источники по годам известны и при отказе -- предупреждение печатается и тогда
     else:
         L += _text_a(R) if R["engine"] == "A" else _text_b(R)
     if _shares_line(R):
