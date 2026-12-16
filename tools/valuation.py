@@ -210,13 +210,15 @@ def compute(I):
     marks = R["reading"]["marks"]
     R["shares_check"] = _shares_base(I)
     if V.addendum3_on(I.get("addendum3")):
-        R["eps_input"] = _eps_input(I, c)
+        R["eps_input"] = _eps_input(I, c, 3)
     panel = _panel(I, c, marks) if I.get("has_data") else None
     R["reference"] = {"age": _fy_age(I), "pe_history": _pe_history(I, c) if I.get("has_data") else None, "panel": panel,
                       "computed_on": I.get("recalc_from") or I["as_of"], "debt": I.get("debt"), "cash": I.get("cash"),
                       "debt_minus_cash": (val(I.get("debt")) - val(I.get("cash"))) if num(val(I.get("debt"))) and num(val(I.get("cash"))) else None}
     R["rank_record"] = _rank_record(I, c, panel, marks) if panel else None
     _decide(R, I, c, panel)
+    if R.get("eps_input"):
+        _eps_set_window(R, I, c)                      # п. 1.6: предупреждение -- по годам, которые движок на самом деле прочитал
     sc = R["shares_check"]
     if sc.get("stop") and R.get("rank_record"):
         R["rank_record"]["shares_check_stop"] = sc["stop"]["reason"]      # п. 1.5: места в списке нет, причина печатается (valuation_rank, V.rank_list)
@@ -369,14 +371,32 @@ def _engine_b(R, I, c, panel):
 
 # ----------------------------------------------------------------------------- дополнение 3 (проект): источник прибыли на акцию (П-1…П-4)
 
-def _eps_input(I, c):
+EPS_YEARS_SELECT, EPS_YEARS_ENGINE_A = 3, 6
+
+
+def _eps_window(R):
+    """Сколько последних лет ряда прибыли на акцию расчёт на самом деле читает. Выбор движка -- E(T), E(T−1), E(T−2) (3 года); движок А дальше читает
+    E(T−3) и E(T−5) (темпы роста) и E(T…T−4) (строгая линейка): годы T…T−5 (6 лет). Движок Б и отказ до темпов роста -- 3 года."""
+    return EPS_YEARS_ENGINE_A if R.get("engine") == "A" and "growth" in (R.get("steps") or {}) else EPS_YEARS_SELECT
+
+
+def _eps_set_window(R, I, c):
+    ei = R["eps_input"]
+    w = _eps_window(R)
+    for i, y in enumerate(ei["years"]):
+        y["used"] = i < w and bool(num(at(c["eps"], i)))
+    ei["window_years"] = w
+    ei["mixed_warning"] = V.eps_sources_mixed([(y["end"], y["source"] if y["used"] else None) for y in ei["years"]])
+
+
+def _eps_input(I, c, window):
     """Блок «источник прибыли на акцию» в машинном выходе (только при включённом дополнении 3): по каждому году ряда -- источник, значение, тег, документ,
     причина; рядом чистая прибыль и значения строки «для обыкновенных акций»; предупреждение П-4, если у лет, участвующих в расчёте, источники разные."""
     en = I.get("eps_numerator") or []
     years = []
     for i, e in enumerate(I.get("ends") or []):
         r = at(en, i)
-        used = bool(num(at(c["eps"], i)))
+        used = i < window and bool(num(at(c["eps"], i)))
         if not isinstance(r, dict):
             years.append({"end": e, "source": None, "used": used, "why": "входы дополнения 3 за этот год не переданы: числитель не прочитан"})
             continue
@@ -395,13 +415,19 @@ def _eps_input_lines(R):
         return []
     parts = []
     for y in ei["years"]:
+        yr = (y["end"] or "?")[:4]
+        tail = "" if y.get("used") else " [не участвует в расчёте]"
         if y.get("source") is None:
-            parts.append("%s — не прочитано (%s)" % ((y["end"] or "?")[:4], y.get("why") or "причина не записана"))
+            parts.append("%s — не прочитано (%s)%s" % (yr, y.get("why") or "причина не записана", tail))
             continue
-        s = "%s — %s (документ %s)" % ((y["end"] or "?")[:4], y["source_ru"], y.get("accn") or "не определён")
+        if not num(y.get("value")):                     # источник назван, числа нет: печатается «не прочитано» и какая величина не прочитана (п. 1.5)
+            what = "чистая прибыль" if y["source"] == "net_income" else y["source_ru"]
+            parts.append("%s — не прочитано (не прочитана величина «%s»%s)%s" % (yr, what, ("; " + y["why"]) if y.get("why") else "", tail))
+            continue
+        s = "%s — %s (документ %s)" % (yr, y["source_ru"], y.get("accn") or "не определён")
         if y.get("why"):
             s += ", причина: %s" % y["why"]
-        parts.append(s)
+        parts.append(s + tail)
     return ["Источник прибыли на акцию по годам: %s" % "; ".join(parts)]
 
 

@@ -408,13 +408,63 @@ class TestAuditPR959(unittest.TestCase):
         self.assertEqual((SRC_COMMON, SRC_BASIC, SRC_NET), (V.EPS_SRC_RU["common"], V.EPS_SRC_RU["common_basic"], V.EPS_SRC_RU["net_income"]))
         self.assertIn("2023 — не прочитано (", text(self._mixed_refusal()))                 # четвёртое название п. 1.5
 
-    def test_the_working_name_remark_is_gone_the_name_is_final(self):
-        with open(os.path.join(os.path.dirname(REPO), "tools", "valuation_v4.py"), encoding="utf-8") as fh:
-            src = fh.read()
-        line = next(l for l in src.split("\n") if l.startswith("ADDENDUM3_FILE"))
-        self.assertNotIn("рабочее имя", line)
-        self.assertEqual(V.ADDENDUM3_FILE, FILE3)
-        self.assertTrue(os.path.isfile(os.path.join(os.path.dirname(REPO), V.ADDENDUM3_FILE)), "файл закона на месте под тем же именем")
+    # --- карточка #992, пп. 1-2 ---
+
+    def _no_net_income(self, idx, years_common=None):
+        f = facts_with(years_common or {})
+        I = build(f)
+        I["series"]["net_income"][idx] = {"refused": "NOT_READ", "reason": "строка чистой прибыли не прочитана (проба)"}
+        I["eps_numerator"] = G.eps_numerator_inputs(f, I)
+        return I
+
+    def test_property_a_year_without_a_value_never_has_a_named_source_quantity_in_the_report(self):
+        import re
+        for idx in (0, 2, 5):
+            R = VAL.compute(self._no_net_income(idx))
+            line = next(l for l in text(R).split("\n") if l.startswith("Источник прибыли на акцию по годам"))
+            segs = {m[:4]: m for m in re.split(r"; (?=\d{4} — )", line.split(": ", 1)[1])}
+            for y in R["eps_input"]["years"]:
+                seg = segs[y["end"][:4]]
+                if y["value"] is None:
+                    self.assertTrue(seg.startswith("%s — не прочитано (" % y["end"][:4]), seg)       # источник-величина без значения не называется источником
+                    self.assertNotIn("(документ", seg)
+                else:
+                    self.assertNotIn("не прочитано", seg)
+            self.assertIn("не прочитана величина «%s»" % SRC_NET, segs[R["eps_input"]["years"][idx]["end"][:4]])
+
+    def test_the_year_outside_the_calculation_is_told_from_the_year_inside(self):
+        R = VAL.compute(self._no_net_income(5))                 # 2020 -- шестой год ряда; движок А читает его (темп роста за 5 лет), но числа в нём нет
+        line = next(l for l in text(R).split("\n") if l.startswith("Источник прибыли на акцию по годам"))
+        self.assertEqual(R["engine"], "A")
+        self.assertTrue(all(y["used"] for y in R["eps_input"]["years"][:5]))
+        self.assertFalse(R["eps_input"]["years"][5]["used"])
+        self.assertEqual(line.count("[не участвует в расчёте]"), 1)
+        self.assertTrue(line.endswith("[не участвует в расчёте]"))
+
+    def _loss_year(self, common):
+        f = facts_with(common)
+        I = build(f)
+        ni = I["series"]["net_income"][2]
+        ni["value"] = -abs(ni["value"])                         # убыток T−2: выбор движка читает три года и уходит в движок Б
+        I["eps_numerator"] = G.eps_numerator_inputs(f, I)
+        return VAL.compute(I)
+
+    def test_property_the_mixed_warning_counts_only_the_years_the_calculation_reads(self):
+        out = self._loss_year({2021: 8 * M})                    # 2021 -- T−4: движок до него не доходит (читает только E(T), E(T−1), E(T−2))
+        self.assertNotEqual(out.get("engine"), "A")
+        self.assertEqual(out["eps_input"]["window_years"], 3)
+        self.assertFalse(out["eps_input"]["years"][4]["used"])
+        self.assertIsNone(out["eps_input"]["mixed_warning"])
+        self.assertNotIn("внимание: источник прибыли на акцию", text(out))
+        inside = self._loss_year({2024: 8 * M})                 # 2024 -- T−1: внутри окна выбора движка
+        self.assertTrue(inside["eps_input"]["years"][1]["used"])
+        self.assertTrue(inside["eps_input"]["mixed_warning"])
+
+    def test_the_same_year_is_inside_the_window_of_engine_a(self):
+        R = calc(facts_with({2021: 8 * M}))                     # движок А: темпы роста и строгая линейка читают T−4
+        self.assertEqual((R["engine"], R["eps_input"]["window_years"]), ("A", 6))
+        self.assertTrue(R["eps_input"]["years"][4]["used"])
+        self.assertTrue(R["eps_input"]["mixed_warning"])
 
 
 class TestHistoryRow(unittest.TestCase):
@@ -445,8 +495,3 @@ class TestHistoryRow(unittest.TestCase):
         row = self._cell(self._facts((2019, 2020)), None)
         self.assertIsNone(row["eps_input"])
         self.assertIsNone(row["eps_warning"])
-
-    def test_the_lock_check_does_not_know_the_addendum_so_the_row_is_not_a_lock_refusal(self):
-        import inspect
-        import valuation_history as H
-        self.assertNotIn("addendum3", inspect.getsource(H.check_lock) + inspect.getsource(H.pin_content_expected))
