@@ -5,12 +5,43 @@
 в файле ответа, при сбое — REVIEW_UNAVAILABLE (не фиктивное согласие). Рецензент не имеет
 полномочий менять код/правила — его файл это данные. Первый прогон сверяется с ручным
 ответом (решение оператора №2). Запуск: python3 tools/review_round.py mailbox/ROUNDX_...md"""
-import hashlib, os, subprocess, sys
+import hashlib, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(__file__))
 import llm_clients as L
 
+# Лимит ответа рецензента. У Gemini размышление (thoughtsTokenCount) входит в лимит ответа:
+# при 8000 весь лимит ушёл на размышление и текста ответа не осталось (раунд 21, 2026-12-17).
+REVIEW_MAX_TOKENS = 24000
+MAX_RETRY = 3
+
 def sh(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout
+
+def is_real_answer(text):
+    """Настоящий ответ: после шапки `--- ... ---` и строк-комментариев `<!-- ... -->`
+    остаётся непустой текст, не начинающийся с REVIEW_UNAVAILABLE."""
+    if text.startswith("---\n"):
+        end = text.find("\n---", 4)
+        text = text[end + 4:] if end != -1 else ""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
+    return bool(text) and not text.startswith("REVIEW_UNAVAILABLE")
+
+def plan_target(out):
+    """-> (путь для записи, путь предыдущего файла цепочки | None) или (None, None) = пропуск."""
+    if not os.path.exists(out):
+        return out, None
+    chain = [out] + [f"{out[:-3]}_RETRY{n}.md" for n in range(1, MAX_RETRY + 1)]
+    existing = [p for p in chain if os.path.exists(p)]
+    last = existing[-1]
+    with open(last, encoding="utf-8") as f:
+        if is_real_answer(f.read()):
+            print("exists, real answer, skip (append-only):", last)
+            return None, None
+    for p in chain[1:]:
+        if not os.path.exists(p):
+            return p, last
+    print(f"all {MAX_RETRY} retry slots taken, skip:", out)
+    return None, None
 
 def main():
     round_file = sys.argv[1]
@@ -26,17 +57,24 @@ def main():
               f"{manifest}\n\n=== ФАЙЛ РАУНДА ===\n{round_text}")
     written = []
     for provider, tag in (("openai", "CHATGPT_API"), ("gemini", "GEMINI_API")):
-        out = f"mailbox/{base.replace('ROUND', 'R').split('_')[0]}_REVIEW_{tag}.md"
-        out = f"mailbox/{base}_REVIEW_{tag}.md"
-        if os.path.exists(out):
-            print("exists, skip (append-only):", out); continue
+        out0 = f"mailbox/{base}_REVIEW_{tag}.md"
+        out, prev = plan_target(out0)
+        if out is None:
+            continue
+        sup = f"supersedes: {prev}\n" if prev else ""
         try:
-            r = L.call(provider, prompt, system=L.AUDITOR_PERSONA, max_tokens=8000)
-            body = (f"---\nchannel: API\nround_file: {round_file}\n"
-                    f"round_sha256: {hashlib.sha256(round_text.encode()).hexdigest()[:16]}\n---\n\n"
-                    f"{L.meta_block(r, prompt)}\n\n{r['text']}\n")
+            r = L.call(provider, prompt, system=L.AUDITOR_PERSONA, max_tokens=REVIEW_MAX_TOKENS)
+            text = (r.get("text") or "").strip()
+            if not text:
+                # отсутствие ответа не равно ответу: именованный отказ с причиной и usage
+                body = (f"REVIEW_UNAVAILABLE ({provider}): пустой ответ модели; "
+                        f"usage={json.dumps(r.get('usage'), ensure_ascii=False)}\n{sup}")
+            else:
+                body = (f"---\nchannel: API\nround_file: {round_file}\n"
+                        f"round_sha256: {hashlib.sha256(round_text.encode()).hexdigest()[:16]}\n"
+                        f"{sup}---\n\n{L.meta_block(r, prompt)}\n\n{r['text']}\n")
         except L.Unavailable as e:
-            body = f"REVIEW_UNAVAILABLE ({provider}): {e}\n"
+            body = f"REVIEW_UNAVAILABLE ({provider}): {e}\n{sup}"
         with open(out, "w", encoding="utf-8") as f:
             f.write(body)
         written.append(out)
