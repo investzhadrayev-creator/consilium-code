@@ -23,7 +23,7 @@ EMPTY = ("---\nchannel: API\nround_file: x\nround_sha256: abc\n---\n\n"
 REAL = EMPTY + "1. ACCEPT — потому что.\n"
 
 
-class T(unittest.TestCase):
+class Base(unittest.TestCase):
     def patch(self, obj, name, value):
         old = getattr(obj, name)
         setattr(obj, name, value)
@@ -37,9 +37,11 @@ class T(unittest.TestCase):
         with open(f"mailbox/{BASE}.md", "w", encoding="utf-8") as f:
             f.write("round")
         self.calls = []
+        self.prompts = []
         self.text = "ACCEPT"
         def fake(provider, prompt, **k):
             self.calls.append((provider, k))
+            self.prompts.append((provider, prompt, k))
             if provider == "gemini":
                 return {"text": "ok", "provider": provider, "model": "m", "usage": {}}
             return {"text": self.text, "provider": provider, "model": "m",
@@ -68,6 +70,8 @@ class T(unittest.TestCase):
     def files(self):
         return sorted(os.listdir("mailbox"))
 
+
+class T(Base):
     def test_empty_text_is_unavailable(self):
         self.text = "  \n "
         self.run_round()
@@ -126,6 +130,95 @@ class T(unittest.TestCase):
         self.assertTrue(self.calls)
         for _, k in self.calls:
             self.assertEqual(k["max_tokens"], RR.REVIEW_MAX_TOKENS)
+
+
+ANALYST_LINE = "режим: аналитик"
+
+
+class TAnalyst(Base):
+    """Режим «аналитик»: выбор по шапке (первые 30 строк), персона, запрос, след mode."""
+
+    def round_with(self, line_no=None, line=ANALYST_LINE, text="КАРТОЧКА {x} ZZZ"):
+        """Файл раунда; `line` стоит на строке номер line_no (1-based), None = строки нет."""
+        lines = [f"шапка {i}" for i in range(1, 60)]
+        if line_no is not None:
+            lines[line_no - 1] = line
+        self.write(f"mailbox/{BASE}.md", "\n".join(lines) + "\n" + text)
+
+    def openai_call(self):
+        return [c for c in self.prompts if c[0] == "openai"][0]
+
+    def test_analyst_mode(self):
+        self.round_with(line_no=5, line=f"  {ANALYST_LINE}  ")
+        self.run_round()
+        _, prompt, k = self.openai_call()
+        self.assertEqual(k["system"], RR.ANALYST_PERSONA)
+        self.assertNotIn("ACCEPT/REJECT", prompt)
+        self.assertNotIn("CONDITIONAL", prompt)
+        self.assertIn("КАРТОЧКА {x} ZZZ", prompt)
+        self.assertEqual(k["max_tokens"], RR.REVIEW_MAX_TOKENS)
+        head = self.read(OUT).decode().split("\n---", 1)[0]
+        self.assertIn("\nmode: analyst", head)
+
+    def test_analyst_line_30_counts(self):
+        self.round_with(line_no=30)
+        self.run_round()
+        self.assertEqual(self.openai_call()[2]["system"], RR.ANALYST_PERSONA)
+
+    def test_regular_mode_without_line(self):
+        self.round_with(line_no=None)
+        self.run_round()
+        _, prompt, k = self.openai_call()
+        self.assertEqual(k["system"], RR.L.AUDITOR_PERSONA)
+        self.assertIn("ACCEPT/REJECT/CONDITIONAL", prompt)
+        body = self.read(OUT).decode()
+        self.assertNotIn("mode:", body)
+        # шапка байт в байт прежняя
+        self.assertTrue(body.startswith(
+            f"---\nchannel: API\nround_file: mailbox/{BASE}.md\nround_sha256: "), body)
+        self.assertRegex(body.split("\n---", 1)[0].split("round_sha256: ")[1], r"^[0-9a-f]{16}$")
+
+    def test_line_31_and_below_is_regular(self):
+        for n in (31, 45):
+            with self.subTest(line_no=n):
+                self.prompts.clear()
+                self.round_with(line_no=n)
+                self.write(OUT, "REVIEW_UNAVAILABLE (openai): x\n")
+                self.run_round()
+                _, prompt, k = self.openai_call()
+                self.assertEqual(k["system"], RR.L.AUDITOR_PERSONA)
+                self.assertIn("ACCEPT/REJECT/CONDITIONAL", prompt)
+                self.assertNotIn("mode:", self.read(RETRY1).decode())
+                os.remove(RETRY1)
+
+    def test_substring_is_not_header_line(self):
+        self.round_with(line_no=5, line=f"{ANALYST_LINE} (не включать)")
+        self.run_round()
+        self.assertEqual(self.openai_call()[2]["system"], RR.L.AUDITOR_PERSONA)
+
+    def test_analyst_empty_answer_is_unavailable(self):
+        self.round_with(line_no=3)
+        self.text = "  \n "
+        self.run_round()
+        body = self.read(OUT).decode()
+        self.assertTrue(body.startswith("REVIEW_UNAVAILABLE (openai): "), body)
+        self.assertFalse(RR.is_real_answer(body))
+
+    def test_analyst_retry_chain_keeps_mode_and_supersedes(self):
+        self.round_with(line_no=3)
+        self.write(OUT, EMPTY)
+        self.run_round()
+        body = self.read(RETRY1).decode()
+        self.assertIn("mode: analyst\n", body)
+        self.assertIn(f"supersedes: {OUT}\n", body)
+
+    def test_persona_pinned_verbatim_anchors(self):
+        # персона утверждена оператором: ключевые якоря текста не должны уйти
+        for frag in ("Ты — старший аналитик крупного хедж-фонда", "горизонт 2–5 лет",
+                     "покупать / наблюдать / пропустить",
+                     "Не пересказывай карточку."):
+            self.assertIn(frag, RR.ANALYST_PERSONA)
+        self.assertNotEqual(RR.ANALYST_PERSONA, RR.L.AUDITOR_PERSONA)
 
 
 if __name__ == "__main__":
