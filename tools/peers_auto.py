@@ -70,6 +70,10 @@ REVENUE_MISMATCH = 2.0
 COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK%s.json"
 SRC_SIC = "та же отрасль SEC, близкая выручка"
 SRC_NAMED = "назван в годовом отчёте"
+SRC_NAMED_BY_SELF = "назван в годовом отчёте компании"
+SRC_MUTUAL = "называют друг друга конкурентами"
+SRC_CALLS_US = "сам называет компанию конкурентом"
+RANGE = 10.0
 LEVELS = (4, 3, 2)
 NOT_OPERATING = "не операционная компания (у эмитента нет кода SIC)"
 
@@ -181,17 +185,38 @@ def _share_class_key(c):
     return (c["order"] if _num(c.get("order")) else math.inf, c["ticker"])
 
 
+# Суффикс привилегированных бумаг, варрантов, units, прав: «BAC-PL», «XYZ.PRA», «ABC-WT», «ABC-U». Класс «BRK-B» -- обыкновенная акция.
+_NON_COMMON_SUFFIX = re.compile(r"[-.](P[A-Z]?|P-[A-Z]|PR[A-Z]?|W|WS|WT|WI|U|UN|R|RT)$")
+
+
+def is_plain_ticker(t):
+    """Похож на тикер обыкновенной акции: в основе не больше четырёх букв (пятая -- признак ADR/прав/прочих бумаг, как BSQKZ,
+    TYGO) и нет суффикса привилегированных бумаг/варрантов/units/прав."""
+    t = str(t or "").upper()
+    base = re.split(r"[-.]", t, 1)[0]
+    return 1 <= len(base) <= 4 and base.isalpha() and not _NON_COMMON_SUFFIX.search(t)
+
+
+def representatives(cands):
+    """{cik: основной тикер-строка}. Правило: из тикеров одного CIK берётся стоящий раньше в company_tickers.json (поле order;
+    без него -- по алфавиту); если он не «простой» (is_plain_ticker), берётся ближайший по тому же порядку простой;
+    простого нет -- остаётся первый (ничего не придумываем)."""
+    by_cik = {}
+    for c in sorted(cands, key=_share_class_key):
+        by_cik.setdefault(c["cik"], []).append(c)
+    return {cik: next((c for c in rows if is_plain_ticker(c["ticker"])), rows[0]) for cik, rows in by_cik.items()}
+
+
 def pick_peers_ex(company, cands, n, min_revenue, verify=None):
     """(уровень, [выбранные], [отклонённые проверкой выручки]). Пул пуст на двух цифрах -- (None, [], []).
     verify(c) -> {"status": "ok"|"mismatch"|"unverified", ...} вызывается только для отбираемых, по порядку близости."""
     sic, rev = _sic4(company), company["revenue"]
-    eligible, seen = [], set()
-    for c in sorted(cands, key=_share_class_key):               # один CIK -- одна компания, главный класс -- первый в company_tickers.json
-        if c["cik"] == company["cik"] or c["cik"] in seen or c["ticker"] == company["ticker"]:
+    eligible = []
+    for c in sorted(representatives(cands).values(), key=_share_class_key):   # один CIK -- одна компания, основной тикер по правилу representatives
+        if c["cik"] == company["cik"] or c["ticker"] == company["ticker"]:
             continue
         if not (c.get("has_10q") is True and _valid_revenue(c) and c["revenue"] >= min_revenue and _sic4(c)):
             continue
-        seen.add(c["cik"])
         eligible.append(c)
     for level in LEVELS:
         pool = [c for c in eligible if _sic4(c)[:level] == sic[:level]]
@@ -248,7 +273,55 @@ def compare_revenue(c, facts):
     return dict(base, status="ok")
 
 
-def make_revenue_check(get):
+PLAUSIBILITY_REVENUE = 50e9        # выше этой выручки из сводного среза проверяем по четырём последним кварталам
+PLAUSIBILITY_RATIO = 3.0
+NOT_RECONCILED = "выручка не сверена"
+
+
+def quarterly_ttm(path, as_of):
+    """(сумма выручки четырёх последних кварталов, период, None) либо (None, None, причина). Файл -- вывод tools/quarterly_facts.py
+    (Reports/quarterly/<ТИКЕР>_<дата>.json). Берутся четыре последних квартала с period_end <= as-of; у любого из них нет
+    выручки (отказ в ячейке) -- именованная причина, а не сумма трёх."""
+    if not path or not os.path.exists(path):
+        return None, None, "нет файла квартальных данных %s" % (os.path.basename(path) if path else "(каталог не задан)")
+    try:
+        with open(path, encoding="utf-8") as f:
+            qs = json.load(f).get("quarters") or []
+    except Exception as e:
+        return None, None, "файл квартальных данных не разобран: %s" % str(e)[:80]
+    qs = sorted((q for q in qs if isinstance(q.get("period_end"), str) and q["period_end"] <= as_of), key=lambda q: q["period_end"])[-4:]
+    if len(qs) < 4:
+        return None, None, "в квартальных данных меньше четырёх кварталов до %s" % as_of
+    vals = []
+    for q in qs:
+        cell = ((q.get("fields") or {}).get("revenue")) or {}
+        if not (_num(cell.get("value")) and cell["value"] > 0 and cell.get("unit") == "USD"):
+            return None, None, "у квартала %s нет выручки в квартальных данных" % q["period_end"]
+        vals.append(cell["value"])
+    return sum(vals), (qs[0]["period_end"], qs[-1]["period_end"]), None
+
+
+def plausibility(c, as_of, qdir):
+    """Проверка правдоподобия выручки сводного среза против суммы четырёх последних кварталов (без сети).
+    Нужна только при выручке выше PLAUSIBILITY_REVENUE: {"status": "ok"|"mismatch"|"unverified"|"not_needed", ...}.
+    Число сотрудников в данных проекта не читается нигде -- «недоступно» всегда, поэтому для крупной выручки этот путь обязателен."""
+    own = c.get("revenue")
+    if not (_num(own) and own > PLAUSIBILITY_REVENUE):
+        return {"status": "not_needed"}
+    path = os.path.join(qdir, "%s_%s.json" % (c["ticker"], as_of)) if qdir else None
+    ttm, span, why = quarterly_ttm(path, as_of)
+    if ttm is None:
+        return {"status": "unverified", "reason": "%s: %s" % (NOT_RECONCILED, why)}
+    ratio = max(own, ttm) / min(own, ttm)
+    base = {"slice_revenue": own, "ttm_revenue": ttm, "ttm_period": list(span), "ratio": ratio}
+    if ratio > PLAUSIBILITY_RATIO:
+        return dict(base, status="mismatch",
+                    reason="выручка из сводного среза (%.4g) отличается от суммы четырёх последних кварталов (%.4g, периоды "
+                           "%s..%s) в %.1f раза (порог %g)" % (own, ttm, span[0], span[1], ratio, PLAUSIBILITY_RATIO))
+    return dict(base, status="ok")
+
+
+def make_revenue_check(get, as_of=None, qdir=None):
     cache = {}
 
     def check(c):
@@ -260,8 +333,19 @@ def make_revenue_check(get):
                 cache[cik] = (None, "companyfacts не получены: %s" % str(e)[:80])
         facts, err = cache[cik]
         if facts is None:
-            return {"status": "unverified", "reason": err or "companyfacts пусты"}
-        return compare_revenue(c, facts)
+            res = {"status": "unverified", "reason": err or "companyfacts пусты"}
+        else:
+            res = compare_revenue(c, facts)
+        if as_of is None or res["status"] == "mismatch":
+            return res
+        pl = plausibility(c, as_of, qdir)
+        if pl["status"] == "not_needed":
+            return res
+        if pl["status"] == "mismatch":
+            return pl
+        if pl["status"] == "unverified":              # «ok» годовой сверки не снимает вопроса: слой 1 ловил TYGO только так
+            return dict(res, status="unverified", reason=pl["reason"], plausibility=pl)
+        return dict(res, plausibility=pl)
     return check
 
 
@@ -476,6 +560,184 @@ def merged_md(as_of, res, status):
     return "\n".join(L)
 
 
+
+# ---------------------------------------------------------------- слой 3: граф упоминаний (--graph)
+
+GROUPS = ("mutual", "named", "calls")        # порядок групп: взаимные -> названные самой компанией -> называющие компанию
+GROUP_SRC = {"mutual": SRC_MUTUAL, "named": SRC_NAMED_BY_SELF, "calls": SRC_CALLS_US}
+
+
+def _edge_index(graph):
+    out, inc = {}, {}
+    for e in (graph or {}).get("edges") or []:
+        out.setdefault(e["from_cik"], {})[e["to_cik"]] = e
+        inc.setdefault(e["to_cik"], {})[e["from_cik"]] = e
+    return out, inc
+
+
+def graph_candidates(cik, graph):
+    """{cik кандидата: (группа, источник)}: «mutual» -- оба ребра, «named» -- ребро T->B, «calls» -- ребро A->T.
+    Источник: у mutual -- {"own": ребро T->B, "reverse": ребро B->T}; у остальных -- {"edge": ребро}."""
+    out, inc = _edge_index(graph)
+    res = {}
+    for b, e in (out.get(cik) or {}).items():
+        if b == cik:
+            continue
+        back = (inc.get(cik) or {}).get(b)
+        res[b] = ("mutual", {"own": e, "reverse": back}) if back else ("named", {"edge": e})
+    for a, e in (inc.get(cik) or {}).items():
+        if a != cik and a not in res:
+            res[a] = ("calls", {"edge": e})
+    return res
+
+
+def _closeness(c, comp_rev):
+    return abs(math.log(c["revenue"] / comp_rev)) if comp_rev and _valid_revenue(c) else math.inf
+
+
+def _graph_source(group, src):
+    if group == "mutual":
+        o, r = src["own"], src["reverse"]
+        return {"type": "mutual", "label": GROUP_SRC[group], "accession": o.get("accession"), "quote": o.get("quote"),
+                "reverse": {"accession": r.get("accession"), "quote": r.get("quote")}}
+    e = src["edge"]
+    return {"type": group, "label": GROUP_SRC[group], "accession": e.get("accession"), "quote": e.get("quote")}
+
+
+def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
+    """Итог слоя 3 по компании T (правила -- в описании PR): кандидаты из рёбер графа, порядок «взаимные -> названные T -> называющие T»
+    с близостью выручки внутри группы, выручка вне 1/10..10 от выручки T -- после всех и только до трёх; без 10-Q не берутся;
+    меньше трёх -- добор из слоя 1; рёбер нет совсем -- слой 1 целиком (до n) с пометкой."""
+    out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "notes": [], "peers": []}
+    reps = representatives(smap["candidates"])
+    by_t = {c["ticker"]: c for c in smap["candidates"]}
+    comp0 = by_t.get(ticker)
+    comp = reps.get(comp0["cik"]) if comp0 else None
+    l1_peers = l1.get("peers") or []
+    if "refusal" in l1:
+        out["layer1_refusal"] = l1["refusal"]
+    comp_rev = comp["revenue"] if comp and _valid_revenue(comp) else None
+    if comp_rev is not None and verify:
+        own = verify(comp)
+        if own.get("status") == "mismatch":
+            out["notes"].append("выручка самой компании не подтверждена (%s): близость и диапазон по выручке не применяются" % own["reason"])
+            comp_rev = None
+    node = {n_["cik"]: n_ for n_ in (graph or {}).get("nodes") or []}.get(comp["cik"]) if comp else None
+    if comp is None:
+        out["layer3_status"] = "тикера нет в круге кандидатов SIC_MAP"
+        cands_g = {}
+    else:
+        cands_g = graph_candidates(comp["cik"], graph)
+        rep_note = (node or {}).get("report") or {}
+        if node is None:
+            out["layer3_status"] = "компании нет среди узлов графа: рёбра «называет сама» неизвестны"
+        elif "refusal" in rep_note:
+            out["layer3_status"] = "отчёт компании не прочитан (%s): известны только рёбра «называют её»" % rep_note["refusal"]
+        else:
+            out["layer3_status"] = "граф: кандидатов %d" % len(cands_g)
+    if comp_rev is None and cands_g:
+        out["notes"].append("порядок внутри групп не по близости выручки: выручка самой компании не определена")
+    dropped, usable = [], []
+    for cik_b, (group, src) in cands_g.items():
+        c = reps.get(cik_b)
+        if c is None:
+            dropped.append({"cik": cik_b, "reason": "нет в круге кандидатов SIC_MAP"})
+        elif c.get("has_10q") is not True:
+            dropped.append({"ticker": c["ticker"], "reason": "нет формы 10-Q на дату as-of"})
+        else:
+            usable.append((group, src, c))
+
+    def in_range(c):
+        return comp_rev is not None and _valid_revenue(c) and comp_rev / RANGE <= c["revenue"] <= comp_rev * RANGE
+
+    def order(rows):
+        return sorted(rows, key=lambda r: (GROUPS.index(r[0]), _closeness(r[2], comp_rev), r[2]["ticker"]))
+
+    # диапазон применим, только если известна выручка T; иначе все кандидаты -- одна корзина (порядок: группа, тикер)
+    near = order([r for r in usable if comp_rev is None or in_range(r[2])])
+    far = order([r for r in usable if comp_rev is not None and not in_range(r[2])])
+    peers, have = [], set()
+
+    def take(rows, limit):
+        for group, src, c in rows:
+            if len(peers) >= limit:
+                return
+            chk = verify(c) if (verify and _valid_revenue(c)) else None
+            if chk and chk.get("status") == "mismatch":
+                dropped.append({"ticker": c["ticker"], "reason": chk["reason"]})
+                continue
+            row = _peer_row(c, comp) if (comp_rev is not None and _valid_revenue(c)) else \
+                {"ticker": c["ticker"], "name": c.get("name"), "revenue": c["revenue"] if _valid_revenue(c) else None,
+                 "revenue_ratio": None, "sic": _sic4(c), "revenue_year": c.get("revenue_year"),
+                 "revenue_accession": c.get("revenue_accession")}
+            row["revenue_check"] = chk
+            row["source"] = _graph_source(group, src)
+            if comp_rev is not None and not in_range(c):
+                row["out_of_range"] = True
+            peers.append(row)
+            have.add(c["ticker"])
+
+    take(near, n)
+    graph_found = bool(usable)
+    if len(peers) < min(MIN_NAMED, n):
+        take(far, min(MIN_NAMED, n))
+    if dropped:
+        out["graph_dropped"] = dropped
+    if not graph_found:
+        fill, limit = l1_peers[:n], n
+        out["notes"].append("граф не дал кандидатов: список целиком из слоя 1" if fill else "граф не дал кандидатов, и слой 1 пуст")
+    else:
+        fill, limit = l1_peers, min(MIN_NAMED, n)
+        if len(peers) < limit:
+            out["notes"].append("из графа набралось меньше %d: добрано из слоя 1" % MIN_NAMED)
+    for p in fill:
+        if len(peers) >= limit:
+            break
+        if p["ticker"] in have:
+            continue
+        have.add(p["ticker"])
+        peers.append(dict(p, source={"type": "sic", "label": SRC_SIC, "sic": l1.get("sic"), "level": l1.get("level")}))
+    out["peers"] = peers
+    if not peers:
+        out["refusal"] = {"reason": "ни граф, ни слой 1 не дали конкурентов: " + out["layer3_status"] +
+                          ("; слой 1: " + l1["refusal"]["reason"] if "refusal" in l1 else "")}
+    return out
+
+
+def graph_md(as_of, res, status):
+    ok = [r for r in res if "refusal" not in r]
+    L = ["# Конкуренты: граф упоминаний в годовых отчётах + отрасль SEC — на %s" % as_of, "",
+         "Порядок: сначала те, кто называет друг друга конкурентами, затем названные в отчёте самой компании, затем те, кто называет "
+         "конкурентом её; внутри группы — ближайшие по выручке. Выручка вне диапазона 1/10…10 от выручки компании идёт после всех "
+         "и берётся только чтобы набрать три. Меньше трёх — добор по отрасли SEC. Компаний со списком: %d из %d." % (len(ok), len(res)),
+         "Сверка выручки кандидатов с их собственными данными: %s." % status, ""]
+    for r in res:
+        L.append("## %s" % r["ticker"])
+        L.append("- Граф: %s" % r["layer3_status"])
+        if "layer1_refusal" in r:
+            L.append("- Отказ слоя 1: %s" % r["layer1_refusal"]["reason"])
+        for note in r["notes"]:
+            L.append("- Пометка: %s" % note)
+        if "refusal" in r:
+            L.append("- **Отказ:** %s" % r["refusal"]["reason"])
+        for p in r["peers"]:
+            src = p["source"]
+            if src["type"] == "sic":
+                tail = "%s (код %s)" % (src["label"], src.get("sic"))
+            else:
+                tail = "%s, отчёт %s: «%s»" % (src["label"], src.get("accession"), src.get("quote"))
+                if src["type"] == "mutual":
+                    tail += "; обратно, отчёт %s: «%s»" % (src["reverse"].get("accession"), src["reverse"].get("quote"))
+            chk = p.get("revenue_check") or {}
+            warn = "; выручка не сверена: %s" % chk["reason"] if chk.get("status") == "unverified" else ""
+            rng = "; выручка вне диапазона 1/10…10" if p.get("out_of_range") else ""
+            L.append("- %s (%s) — %s%s%s" % (p["ticker"], _money(p.get("revenue")), tail, rng, warn))
+        for d in r.get("graph_dropped") or []:
+            L.append("- Кандидат не взят: %s — %s" % (d.get("ticker") or d.get("cik"), d["reason"]))
+        L.append("")
+    return "\n".join(L)
+
+
 # ---------------------------------------------------------------- запуск
 
 def _tickers(args):
@@ -504,6 +766,8 @@ def main(argv, get=None):
     ap.add_argument("--min-revenue", type=float, default=300_000_000)
     ap.add_argument("--sic-map", default="")
     ap.add_argument("--named", default="")
+    ap.add_argument("--graph", default="")
+    ap.add_argument("--quarterly-dir", default=os.path.join(ROOT, "Reports", "quarterly"))
     ap.add_argument("--override", default=os.path.join(ROOT, "config", "peers_override.csv"))
     ap.add_argument("--out-dir", required=True)
     a = ap.parse_args(argv)
@@ -548,7 +812,7 @@ def main(argv, get=None):
     override = read_override(a.override)
     if get is None and os.environ.get("SEC_USER_AGENT"):
         get = ef._get
-    verify = make_revenue_check(get) if get else None
+    verify = make_revenue_check(get, a.as_of, a.quarterly_dir) if get else None
     check_status = "выполнена" if verify else "НЕ выполнена (нет SEC_USER_AGENT): выручка кандидатов не сверена с их собственными данными"
     res = []
     for t in tickers:
@@ -583,8 +847,37 @@ def main(argv, get=None):
             f.write(merged_md(a.as_of, merged, check_status))
         got2 = sum(1 for r in merged if "refusal" not in r)
         print("итог с названными: компаний со списком %d из %d" % (got2, len(merged)))
-        return 0 if got2 else 4
-    return 0 if got else 4
+        if not a.graph:
+            return 0 if got2 else 4
+    return _graph_output(a, tickers, res, smap, map_src, verify, check_status, warnings, got)
+
+
+def _graph_output(a, tickers, res, smap, map_src, verify, check_status, warnings, got):
+    if not a.graph:
+        return 0 if got else 4
+    with open(a.graph, encoding="utf-8") as f:
+        graph = json.load(f)
+    if graph.get("as_of") != a.as_of:
+        w = "дата графа (%s) не совпадает с --as-of (%s)" % (graph.get("as_of") or "не указана", a.as_of)
+        warnings.append(w)
+        print("ПРЕДУПРЕЖДЕНИЕ: " + w, file=sys.stderr, flush=True)
+    l1 = {r["ticker"]: r for r in res}
+    merged = []
+    for t in tickers:
+        try:
+            merged.append(merge_graph_company(t, l1[t], graph, smap, a.n, verify))
+        except Exception as e:      # сбой одной компании не останавливает остальные
+            merged.append({"ticker": t, "name": None, "cik": None, "notes": [], "peers": [], "layer3_status": "внутренняя ошибка",
+                           "refusal": {"reason": "внутренняя ошибка: %s" % str(e)[:120]}})
+    v3 = {"as_of": a.as_of, "n": a.n, "min_named": MIN_NAMED, "sic_map": map_src, "graph_file": a.graph, "warnings": warnings,
+          "revenue_check": check_status, "companies": merged}
+    with open(os.path.join(a.out_dir, "PEERS_%s_v3.json" % a.as_of), "w", encoding="utf-8") as f:
+        json.dump(v3, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(a.out_dir, "PEERS_%s_v3.md" % a.as_of), "w", encoding="utf-8") as f:
+        f.write(graph_md(a.as_of, merged, check_status))
+    got3 = sum(1 for r in merged if "refusal" not in r)
+    print("итог по графу: компаний со списком %d из %d" % (got3, len(merged)))
+    return 0 if got3 else 4
 
 
 if __name__ == "__main__":

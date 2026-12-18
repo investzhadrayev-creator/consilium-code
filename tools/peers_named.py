@@ -177,10 +177,7 @@ def _quote(section, pos, end):
 
 def _representatives(smap):
     """{cik: кандидат}: главный класс акций -- первый в порядке company_tickers.json (как в слое 1)."""
-    rep = {}
-    for c in sorted(smap["candidates"], key=P._share_class_key):
-        rep.setdefault(c["cik"], c)
-    return rep
+    return P.representatives(smap["candidates"])
 
 
 def find_named(section, company, smap, aliases, tickers_all=None):
