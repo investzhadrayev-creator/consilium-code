@@ -25,6 +25,8 @@ User-Agent из SEC_USER_AGENT), что у слоя 2.
 import argparse
 import csv
 import datetime as dt
+import glob
+import hashlib
 import json
 import os
 import re
@@ -192,20 +194,93 @@ def read_company(c, as_of, get, get_text, lower_keys):
             "lower_hits": set(LOWER_WORD.findall(text)) & lower_keys, "chars": len(text)}
 
 
-def build_graph(smap, as_of, corpus, why, aliases, get, get_text, common_word_docs, progress=None):
+# ---------------------------------------------------------------- дисковый кэш прочитанных отчётов (--cache-dir)
+
+CACHE_VERSION = 1
+
+
+def keys_fingerprint(lower_keys):
+    """sha256 отсортированного списка однословных ключей, по которому считались lower_hits."""
+    return hashlib.sha256(json.dumps(sorted(lower_keys), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def cache_inside_repo(path):
+    """True, если путь внутри дерева репозитория (кэш -- рабочий каталог, в репозиторий не попадает)."""
+    real, root = os.path.realpath(path), os.path.realpath(ROOT)
+    return os.path.commonpath([real, root]) == root
+
+
+class ReportCache:
+    """Файл на компанию: <cik>_<accession>.json. Читает без сети; отказы не пишет; плохой файл -- предупреждение, не ошибка."""
+
+    def __init__(self, directory, as_of, lower_keys):
+        self.dir, self.as_of, self.fp = directory, as_of, keys_fingerprint(lower_keys)
+        self.warnings, self.from_cache, self.from_network = [], 0, 0
+
+    def path(self, cik, accession):
+        return os.path.join(self.dir, "%s_%s.json" % (cik, accession))
+
+    @staticmethod
+    def _valid(rec, cik, fname):
+        f = rec.get("filing")
+        return (isinstance(f, dict) and isinstance(f.get("accession"), str) and fname == "%s_%s.json" % (cik, f["accession"])
+                and isinstance(rec.get("sentences"), list) and all(isinstance(x, str) for x in rec["sentences"])
+                and isinstance(rec.get("lower_hits"), list) and all(isinstance(x, str) for x in rec["lower_hits"])
+                and isinstance(rec.get("chars"), int) and not isinstance(rec["chars"], bool) and rec.get("cik") == cik)
+
+    def load(self, cik):
+        """Результат чтения из кэша (как у read_company) либо None. Несовпавший as_of / отпечаток -- файл молча не берётся."""
+        for fp in sorted(glob.glob(os.path.join(glob.escape(self.dir), "%s_*.json" % cik))):
+            fname = os.path.basename(fp)
+            try:
+                with open(fp, encoding="utf-8") as f:
+                    rec = json.load(f)
+                if not isinstance(rec, dict) or rec.get("version") != CACHE_VERSION or not self._valid(rec, cik, fname):
+                    raise ValueError("неверная структура")
+            except (OSError, ValueError) as e:
+                self.warnings.append("файл кэша %s повреждён или нечитаем (%s): компания читается из сети" % (fname, str(e)[:80]))
+                continue
+            if rec.get("as_of") != self.as_of or rec.get("lower_keys_sha256") != self.fp:
+                continue
+            self.from_cache += 1
+            return {"filing": rec["filing"], "sentences": rec["sentences"], "lower_hits": set(rec["lower_hits"]), "chars": rec["chars"]}
+        return None
+
+    def store(self, cik, r):
+        """Атомарная запись (временный файл + переименование) успешного чтения. Сбой записи -- предупреждение."""
+        rec = {"version": CACHE_VERSION, "cik": cik, "as_of": self.as_of, "lower_keys_sha256": self.fp, "filing": r["filing"],
+               "sentences": r["sentences"], "lower_hits": sorted(r["lower_hits"]), "chars": r["chars"]}
+        self.from_network += 1
+        final = self.path(cik, r["filing"]["accession"])
+        tmp = final + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(rec, f, ensure_ascii=False)
+            os.replace(tmp, final)
+        except OSError as e:
+            self.warnings.append("запись кэша %s не удалась (%s)" % (os.path.basename(final), str(e)[:80]))
+            return
+
+
+def build_graph(smap, as_of, corpus, why, aliases, get, get_text, common_word_docs, progress=None, cache_dir=None):
     reps = P.representatives(smap["candidates"])
     by_t = {c["ticker"]: c for c in smap["candidates"]}
     keys, no_owner, unresolved = build_keys(corpus, aliases, by_t, reps)
     lower_keys = {k["key"].lower() for k in keys if k["kind"] == "name" and is_single_word(k["key"])}
+    cache = ReportCache(cache_dir, as_of, lower_keys) if cache_dir else None
     read, failures = {}, []
     order = sorted(corpus.values(), key=lambda c: c["ticker"])
     for i, c in enumerate(order):
         if progress and i % 25 == 0:
             progress("отчёты: %d из %d" % (i, len(order)))
-        try:
-            r = read_company(c, as_of, get, get_text, lower_keys)
-        except Exception as e:      # сбой одной компании не останавливает корпус
-            r = {"refusal": "внутренняя ошибка: %s" % str(e)[:120]}
+        r = cache.load(c["cik"]) if cache else None
+        if r is None:
+            try:
+                r = read_company(c, as_of, get, get_text, lower_keys)
+            except Exception as e:      # сбой одной компании не останавливает корпус
+                r = {"refusal": "внутренняя ошибка: %s" % str(e)[:120]}
+            if cache and "refusal" not in r:
+                cache.store(c["cik"], r)    # отказы не кэшируются
         if "refusal" in r:
             failures.append({"ticker": c["ticker"], "cik": c["cik"], "reason": r["refusal"]})
         read[c["cik"]] = r
@@ -239,10 +314,13 @@ def build_graph(smap, as_of, corpus, why, aliases, get, get_text, common_word_do
                           "accession": r["filing"]["accession"], "quote": e["quote"], "sentences": e["sentences"],
                           "matched_by": e["matched_by"]})
     read_ok = sum(1 for r in read.values() if "refusal" not in r)
-    return {"as_of": as_of, "corpus_size": len(corpus), "reports_read": read_ok, "common_word_docs": common_word_docs,
-            "nodes": sorted(nodes.values(), key=lambda n_: (n_["ticker"] or "", n_["cik"])), "edges": edges,
-            "failures": failures, "dropped_keys": [{"key": k, "docs": v} for k, v in sorted(dropped.items())],
-            "brands_without_owner": no_owner, "brands_unresolved": unresolved}
+    g = {"as_of": as_of, "corpus_size": len(corpus), "reports_read": read_ok, "common_word_docs": common_word_docs,
+         "nodes": sorted(nodes.values(), key=lambda n_: (n_["ticker"] or "", n_["cik"])), "edges": edges,
+         "failures": failures, "dropped_keys": [{"key": k, "docs": v} for k, v in sorted(dropped.items())],
+         "brands_without_owner": no_owner, "brands_unresolved": unresolved}
+    if cache:   # только с --cache-dir: без него выходной JSON прежний
+        g["cache"] = {"reports_from_cache": cache.from_cache, "reports_from_network": cache.from_network, "warnings": cache.warnings}
+    return g
 
 
 # ---------------------------------------------------------------- вывод
@@ -258,7 +336,12 @@ def graph_md(g):
          "Слой 3: в годовых отчётах крупных компаний взяты предложения о конкуренции и найдено, какие компании в них названы.", "",
          "- Компаний в корпусе: %d; отчётов прочитано: %d; не прочитано: %d." % (g["corpus_size"], g["reports_read"], len(g["failures"])),
          "- Рёбер («компания A называет компанию B конкурентом»): %d." % len(g["edges"]),
-         "- Названий отсечено фильтром обычных слов: %d." % len(g["dropped_keys"]), "",
+         "- Названий отсечено фильтром обычных слов: %d." % len(g["dropped_keys"])]
+    if "cache" in g:
+        c_ = g["cache"]
+        L.append("- Кэш: отчётов взято из кэша: %d; прочитано из сети в этом запуске: %d." % (c_["reports_from_cache"], c_["reports_from_network"]))
+        L += ["- Предупреждение кэша: %s" % w for w in c_["warnings"]]
+    L += ["",
          "## 20 самых часто называемых компаний", ""]
     if not top:
         L.append("Рёбер нет — список пуст.")
@@ -286,6 +369,7 @@ def main(argv, get=None, get_text=None):
     ap.add_argument("--aliases", default=os.path.join(ROOT, "config", "brand_aliases.csv"))
     ap.add_argument("--corpus-min-revenue", type=float, default=1_000_000_000)
     ap.add_argument("--common-word-docs", type=int, default=3)
+    ap.add_argument("--cache-dir", default="")
     ap.add_argument("--out-dir", required=True)
     a = ap.parse_args(argv)
     try:
@@ -295,6 +379,10 @@ def main(argv, get=None, get_text=None):
         return 2
     if a.corpus_min_revenue < 0 or a.common_word_docs < 1:
         print("--corpus-min-revenue < 0 или --common-word-docs < 1")
+        return 2
+    if a.cache_dir and cache_inside_repo(a.cache_dir):
+        print("--cache-dir внутри дерева репозитория (%s): кэш рабочий и в репозиторий не попадает, укажите каталог вне репозитория "
+              "(например, во временном каталоге)" % a.cache_dir)
         return 2
     aliases = N.read_aliases(a.aliases)
     if aliases is None:
@@ -312,7 +400,10 @@ def main(argv, get=None, get_text=None):
     if not corpus:
         print("корпус пуст: нет компаний с 10-Q и выручкой не ниже %s" % a.corpus_min_revenue)
         return 4
-    g = build_graph(smap, a.as_of, corpus, why, aliases, get, get_text, a.common_word_docs, lambda m: print(m, file=sys.stderr, flush=True))
+    if a.cache_dir:
+        os.makedirs(a.cache_dir, exist_ok=True)
+    g = build_graph(smap, a.as_of, corpus, why, aliases, get, get_text, a.common_word_docs, lambda m: print(m, file=sys.stderr, flush=True),
+                    cache_dir=a.cache_dir or None)
     g["failures"] = pre_fail + g["failures"]
     g.update(sic_map=a.sic_map, aliases_file=a.aliases, aliases_count=len(aliases), corpus_min_revenue=a.corpus_min_revenue)
     os.makedirs(a.out_dir, exist_ok=True)
@@ -321,6 +412,9 @@ def main(argv, get=None, get_text=None):
     with open(os.path.join(a.out_dir, "GRAPH_%s.md" % a.as_of), "w", encoding="utf-8") as f:
         f.write(graph_md(g))
     print("отчётов прочитано: %d из %d, рёбер: %d, сбоев: %d" % (g["reports_read"], g["corpus_size"], len(g["edges"]), len(g["failures"])))
+    if "cache" in g:
+        print("кэш: из кэша %d, из сети %d, предупреждений %d" % (g["cache"]["reports_from_cache"], g["cache"]["reports_from_network"],
+                                                                 len(g["cache"]["warnings"])))
     return 0 if g["reports_read"] else 4
 
 

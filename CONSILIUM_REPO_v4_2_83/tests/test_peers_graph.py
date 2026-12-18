@@ -555,5 +555,173 @@ class TestPlausibility(unittest.TestCase):
         self.assertIn("отличается", r["graph_dropped"][0]["reason"])
 
 
+class TestCache(unittest.TestCase):
+    """Режим продолжения --cache-dir: без сети, на синтетических текстах."""
+
+    def _world(self):
+        cands = [cand("AAA", "Alpha Systems", cik="0000000011"), cand("BBB", "Beta Dynamics", cik="0000000012"),
+                 cand("CCC", "Gamma Works", cik="0000000013")]
+        texts = {"AAA": report("We compete with Beta Dynamics and Gamma Works."), "BBB": report("We compete with Alpha Systems."),
+                 "CCC": report("Our competition is broad.")}
+        return cands, texts
+
+    def _build(self, cands, texts, cache_dir, as_of=AS_OF, **kw):
+        w = World(cands, texts, **kw)
+        calls = []
+        sm = smap(cands)
+        corpus, why, _ = G.build_corpus(sm, [], 1e9)
+
+        def get(u):
+            calls.append(u)
+            return w.get(u)
+
+        def get_text(u):
+            calls.append(u)
+            return w.get_text(u)
+        g = G.build_graph(sm, as_of, corpus, why, [], get, get_text, 3, cache_dir=cache_dir)
+        return g, calls
+
+    def _files(self, d):
+        return sorted(os.listdir(d))
+
+    def test_each_company_is_written_to_cache_right_after_reading_named_by_cik_and_accession(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            seen = []
+            w = World(cands, texts)
+            sm = smap(cands)
+            corpus, why, _ = G.build_corpus(sm, [], 1e9)
+
+            def get_text(u):
+                seen.append(self._files(d))      # что уже лежит на диске к моменту чтения следующей компании
+                return w.get_text(u)
+            G.build_graph(sm, AS_OF, corpus, why, [], w.get, get_text, 3, cache_dir=d)
+            self.assertEqual([len(x) for x in seen], [0, 1, 2])
+            self.assertEqual(self._files(d), sorted("%s_%s.json" % (c["cik"], w.acc(c)) for c in cands))
+            self.assertFalse([f for f in self._files(d) if f.endswith(".tmp")])
+            rec = _load(os.path.join(d, "%s_%s.json" % (cands[0]["cik"], w.acc(cands[0]))))
+            for k in ("filing", "sentences", "lower_hits", "chars", "as_of", "lower_keys_sha256"):
+                self.assertIn(k, rec)
+
+    def test_second_run_makes_zero_network_calls_and_graph_equals_graph_without_cache(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            g1, c1 = self._build(cands, texts, d)
+            g2, c2 = self._build(cands, texts, d)
+            plain, _ = self._build(cands, texts, None)
+        self.assertGreater(len(c1), 0)
+        self.assertEqual(c2, [])
+        self.assertEqual((g1["cache"]["reports_from_cache"], g1["cache"]["reports_from_network"]), (0, 3))
+        self.assertEqual((g2["cache"]["reports_from_cache"], g2["cache"]["reports_from_network"]), (3, 0))
+        for g in (g1, g2):
+            self.assertEqual(json.dumps({k: v for k, v in g.items() if k != "cache"}, ensure_ascii=False, sort_keys=True),
+                             json.dumps(plain, ensure_ascii=False, sort_keys=True))
+
+    def test_partial_cache_reads_only_the_missing_companies(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            self._build(cands, texts, d)
+            w = World(cands, texts)
+            os.remove(os.path.join(d, "%s_%s.json" % (cands[1]["cik"], w.acc(cands[1]))))
+            g, calls = self._build(cands, texts, d)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual((g["cache"]["reports_from_cache"], g["cache"]["reports_from_network"]), (2, 1))
+
+    def test_other_as_of_or_other_single_word_key_set_means_read_again(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            self._build(cands, texts, d)
+            g, calls = self._build(cands, texts, d, as_of="2026-12-19")
+            self.assertEqual(g["cache"]["reports_from_cache"], 0)
+            self.assertGreater(len(calls), 0)
+            self.assertEqual(g["cache"]["warnings"], [])
+        with tempfile.TemporaryDirectory() as d:
+            self._build(cands, texts, d)
+            more = cands + [cand("DDD", "Delta", cik="0000000014")]       # новый однословный ключ меняет отпечаток
+            g, calls = self._build(more, dict(texts, DDD=report("We compete.")), d)
+            self.assertEqual(g["cache"]["reports_from_cache"], 0)
+            self.assertEqual((g["cache"]["reports_from_network"]), 4)
+
+    def test_refusals_are_not_cached_and_are_read_again(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            g, _ = self._build(cands, texts, d, boom=("AAA",), no_10k=("BBB",))
+            self.assertEqual(len(self._files(d)), 1)
+            self.assertEqual(len(g["failures"]), 2)
+            g2, calls = self._build(cands, texts, d)
+            self.assertEqual((g2["cache"]["reports_from_cache"], g2["cache"]["reports_from_network"]), (1, 2))
+            self.assertEqual(g2["failures"], [])
+            texts2 = dict(texts, CCC="")
+        with tempfile.TemporaryDirectory() as d:
+            g, _ = self._build(cands, texts2, d)
+            self.assertEqual(len(self._files(d)), 2)          # пустой текст не кэшируется
+            self.assertEqual([f["ticker"] for f in g["failures"]], ["CCC"])
+
+    def test_corrupt_cache_file_is_a_warning_and_company_is_read_from_network(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            self._build(cands, texts, d)
+            w = World(cands, texts)
+            fa = os.path.join(d, "%s_%s.json" % (cands[0]["cik"], w.acc(cands[0])))
+            with open(fa, "w", encoding="utf-8") as f:
+                f.write("{обрыв")
+            fb = os.path.join(d, "%s_%s.json" % (cands[1]["cik"], w.acc(cands[1])))
+            rec = _load(fb)
+            rec["sentences"] = "не список"
+            with open(fb, "w", encoding="utf-8") as f:
+                json.dump(rec, f)
+            g, calls = self._build(cands, texts, d)
+            self.assertEqual((g["cache"]["reports_from_cache"], g["cache"]["reports_from_network"]), (1, 2))
+            self.assertEqual(len(g["cache"]["warnings"]), 2)
+            self.assertTrue(all("кэша" in x for x in g["cache"]["warnings"]))
+            self.assertEqual(g["failures"], [])
+            self.assertIsNotNone(edge(g, "AAA", "BBB"))
+            g3, calls3 = self._build(cands, texts, d)           # файлы перезаписаны целыми
+            self.assertEqual(calls3, [])
+            self.assertEqual(g3["cache"]["warnings"], [])
+
+    def test_without_cache_dir_behaviour_is_unchanged_no_cache_key_no_files(self):
+        cands, texts = self._world()
+        g, _ = self._build(cands, texts, None)
+        self.assertNotIn("cache", g)
+
+    def test_main_refuses_cache_dir_inside_repo_with_named_reason_and_creates_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            inside = os.path.join(G.ROOT, "Reports", "_cache_must_not_exist")
+            self.assertFalse(os.path.exists(inside))
+            self.addCleanup(lambda: os.path.isdir(inside) and os.rmdir(inside))     # если мутация создаст каталог -- не оставляем мусор
+            m = os.path.join(d, "sic.json")
+            with open(m, "w", encoding="utf-8") as f:
+                json.dump(smap([cand("TTT", "Target Corp Inc", rev=10e9)]), f)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = G.main(["--as-of", AS_OF, "--sic-map", m, "--tickers", "TTT", "--out-dir", d, "--cache-dir", inside])
+            self.assertEqual(rc, 2)
+            self.assertIn("внутри дерева репозитория", out.getvalue())
+            self.assertFalse(os.path.exists(inside))
+            self.assertFalse(os.path.exists(os.path.join(d, "GRAPH_%s.json" % AS_OF)))
+
+    def test_main_reports_cache_counts_in_json_and_md_and_resumes(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as cd:
+            cands = [cand("TTT", "Target Corp Inc", rev=10e9, cik="0000000001"), cand("NAM", "Named Co", rev=11e9, cik="0000000003")]
+            m = os.path.join(d, "sic.json")
+            with open(m, "w", encoding="utf-8") as f:
+                json.dump(smap(cands), f)
+            al = os.path.join(d, "al.csv")
+            with open(al, "w", encoding="utf-8") as f:
+                f.write("alias,ticker\n")
+            w = World(cands, {"TTT": report("We compete with Named Co."), "NAM": report("Competition is intense.")})
+            args = ["--as-of", AS_OF, "--sic-map", m, "--aliases", al, "--tickers", "TTT", "--out-dir", d, "--corpus-min-revenue", "1e9",
+                    "--cache-dir", cd]
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(G.main(args, get=w.get, get_text=w.get_text), 0)
+                n_calls = len(w.text_calls)
+                self.assertEqual(G.main(args, get=w.get, get_text=w.get_text), 0)
+            self.assertEqual(len(w.text_calls), n_calls)
+            g = _load(os.path.join(d, "GRAPH_%s.json" % AS_OF))
+            self.assertEqual((g["cache"]["reports_from_cache"], g["cache"]["reports_from_network"]), (2, 0))
+            self.assertIn("из кэша: 2", _read(os.path.join(d, "GRAPH_%s.md" % AS_OF)))
+
+
 if __name__ == "__main__":
     unittest.main()
