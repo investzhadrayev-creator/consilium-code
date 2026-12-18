@@ -97,11 +97,35 @@ class TestEligibility(unittest.TestCase):
         r = run(c, ticker="GOOG")
         self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["EDGE", "OK1", "OK2"])
 
+    def test_company_given_by_its_second_class_does_not_get_its_own_main_ticker_as_a_peer(self):
+        co = cand("GOOGL", "7370", 1e9, cik="0000000001")
+        c = [co, cand("GOOG", "7370", 1e9, cik="0000000001"), cand("OK1", "7370", 1e9), cand("OK2", "7370", 1e9), cand("OK3", "7370", 1e9)]
+        self.assertEqual(sorted(p["ticker"] for p in run(c, ticker="GOOGL")["peers"]), ["OK1", "OK2", "OK3"])
+
     def test_two_share_classes_of_a_candidate_are_one_company(self):
         c = [cand("CO", "7370", 1e9), cand("BRKB", "7370", 1e9, cik="0000000099"), cand("BRKA", "7370", 1e9, cik="0000000099"),
              cand("X", "7370", 1e9), cand("Y", "7370", 1e9)]
         r = run(c)
         self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["BRKA", "X", "Y"])
+
+    def test_company_with_several_securities_layer1_takes_common_stock_not_the_odd_ticker(self):
+        # случай Block: BSQKZ стоит в company_tickers.json раньше -- берётся тикер без пятой буквы
+        bsq = dict(cand("BSQKZ", "7370", 1e9, cik="0000000077"), order=1)
+        xyz = dict(cand("XYZ", "7370", 1e9, cik="0000000077"), order=2)
+        r = run([cand("CO", "7370", 1e9), bsq, xyz])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["XYZ"])
+
+    def test_brk_b_stays_in_layer1(self):
+        odd = dict(cand("BRKZZ", "7370", 1e9, cik="0000000066"), order=1)       # пять букв -- не обыкновенная
+        brk = dict(cand("BRK-B", "7370", 1e9, cik="0000000066"), order=2)
+        r = run([cand("CO", "7370", 1e9), odd, brk])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["BRK-B"])
+
+    def test_non_common_suffixes_are_not_plain_but_class_letters_are(self):
+        for t in ("BAC-PL", "XYZ.PRA", "ABC-WT", "ABC-U", "ABC-R", "ABC.WS", "TOOLONG"):
+            self.assertFalse(P.is_plain_ticker(t), t)
+        for t in ("BRK-B", "BF.B", "AAPL", "GOOG"):
+            self.assertTrue(P.is_plain_ticker(t), t)
 
     def test_candidate_without_revenue_or_with_zero_revenue_is_not_taken(self):
         c = [cand("CO", "7370", 1e9), cand("NONE", "7370", None), cand("ZERO", "7370", 0), cand("A", "7370", 1e9)]

@@ -152,6 +152,18 @@ class TestKeysAndMatching(unittest.TestCase):
         self.assertEqual(found, [])
         self.assertIn("10-Q", ex[0]["reason"])
 
+    def test_company_with_several_securities_is_named_by_its_common_stock_not_the_odd_ticker(self):
+        # случай Block: BSQKZ стоит в company_tickers.json раньше -- берётся тикер без пятой буквы
+        bsq = cand("BSQKZ", "Block Systems Inc", order=1)
+        xyz = cand("XYZ", "Block Systems Inc", cik=bsq["cik"], order=2)
+        found, _, _ = self.find("Block Systems is a strong competitor. " + LONG, [bsq, xyz])
+        self.assertEqual([f["ticker"] for f in found], ["XYZ"])
+
+    def test_brk_b_stays_the_named_ticker(self):
+        brk = cand("BRK-B", "Berkshire Hathaway Inc")
+        found, _, _ = self.find("We compete with Berkshire Hathaway. " + LONG, [brk])
+        self.assertEqual([f["ticker"] for f in found], ["BRK-B"])
+
     def test_one_record_per_company_and_two_classes_are_one_company(self):
         a, b = cand("DLA", "Delta Corp Inc"), None
         b = cand("DLB", "Delta Corp Inc", cik=a["cik"], order=a["order"] + 1000)
@@ -392,10 +404,18 @@ class TestMerge(unittest.TestCase):
 class TestLayer1Defects(unittest.TestCase):
     def test_share_class_ticker_is_first_in_company_tickers_order_not_alphabetical(self):
         co = cand("CO", "Company One Inc", 1e9)
-        x = cand("XYZ", "Block Inc", 1e9, cik="0000099999", order=5)
-        bsq = cand("BSQKZ", "Block Inc", 1e9, cik="0000099999", order=900)
+        # оба тикера «простые» (правило основного тикера их не различает): решает только порядок company_tickers.json
+        x = cand("ZZZ", "Block Inc", 1e9, cik="0000099999", order=5)
+        bsq = cand("AAA", "Block Inc", 1e9, cik="0000099999", order=900)
         r = P.build_company("CO", smap([co, bsq, x]), 5, None)
-        self.assertEqual([p["ticker"] for p in r["peers"]], ["XYZ"])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["ZZZ"])
+
+    def test_two_plain_tickers_the_earlier_in_company_tickers_wins_not_the_alphabetical_first(self):
+        co = cand("CO", "Company One Inc", 1e9)
+        late = cand("AAA", "Two Inc", 1e9, cik="0000077777", order=9)
+        early = cand("ZZZ", "Two Inc", 1e9, cik="0000077777", order=1)
+        r = P.build_company("CO", smap([co, late, early]), 5, None)
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["ZZZ"])
 
     def test_old_map_without_order_falls_back_to_alphabet_and_says_so(self):
         co = cand("CO", "Company One Inc", 1e9)

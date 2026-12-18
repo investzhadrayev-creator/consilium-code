@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Слой 3 подбора конкурентов: граф «кто кого называет конкурентом» по годовым отчётам 10-K всех крупных компаний.
+
+    python3 tools/peers_graph.py --as-of YYYY-MM-DD --sic-map Reports/peers/SIC_MAP_<дата>.json
+                                 --watchlist config/watchlist.csv [--tickers A,B] [--aliases config/brand_aliases.csv]
+                                 [--corpus-min-revenue 1e9] [--common-word-docs 3] --out-dir Reports/peers
+
+Пишет GRAPH_<as-of>.json и .md. Инструмент только читает SEC и пишет файлы со списками; в оценки, вердикты и сообщения не
+подключён. Внешние модели (LLM) не вызываются. Сеть -- только через ту же ef._get / peers_named.fetch_text (те же паузы и
+User-Agent из SEC_USER_AGENT), что у слоя 2.
+
+ГЛАВНЫЙ ИНВАРИАНТ: Missing != zero != default. Нет 10-K, пустой текст, сбой запроса -- запись в список сбоев с причиной
+(узел остаётся в графе без рёбер «называет сам»), а не молчаливый ноль. Сбой одной компании не останавливает корпус.
+
+Правила разбора:
+  * из ВСЕГО текста отчёта берутся предложения со словом на compet (compete, competitor, competition, competitive...);
+  * в них ищутся названия компаний корпуса (ключ -- как в слое 2: peers_named.name_keys, целой фразой, с учётом регистра,
+    по границам слов) и марки из config/brand_aliases.csv (читаются как есть);
+  * фильтр обычных слов вместо ручного списка: однословный ключ отсекается, если его написание строчными буквами встречается
+    как обычное слово в отчётах не менее чем у --common-word-docs разных компаний корпуса. Марки фильтром не ограничены;
+    COMMON_WORD_KEYS слоя 2 остаётся дополнительным запретом. Отсечённые ключи пишутся в файл;
+  * ребро A->B: «в отчёте A в предложении о конкуренции названа B». Сама A и её классы акций (тот же CIK) не берутся.
+    На ребре: accession отчёта A, одно предложение-цитата (<= 300 знаков), число таких предложений.
+"""
+import argparse
+import csv
+import datetime as dt
+import json
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import peers_auto as P    # noqa: E402
+import peers_named as N   # noqa: E402
+
+ef = P.ef
+ROOT = P.ROOT
+QUOTE_MAX = N.QUOTE_MAX
+COMPET = re.compile(r"(?i)\bcompet")
+TOKEN = re.compile(r"[A-Za-z0-9]+")
+LOWER_WORD = re.compile(r"\b[a-z]+\b")
+_ABBREV = ("Inc", "Corp", "Co", "Ltd", "Cos", "No", "Nos", "vs", "Mr", "Ms", "Dr", "St", "U.S", "U.K", "L.P", "N.V", "S.A", "Jr", "Sr")
+_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z“\"(])")
+
+
+# ---------------------------------------------------------------- предложения
+
+def split_sentences(text):
+    """Предложения текста: по концам строк и по «. Заглавная»; после сокращений (Inc., Corp., U.S....) не режем."""
+    out = []
+    for line in text.split("\n"):
+        pieces = _SPLIT.split(line)
+        cur = ""
+        for p in pieces:
+            cur = (cur + " " + p).strip() if cur else p
+            if cur.endswith(tuple(a + "." for a in _ABBREV)):
+                continue
+            out.append(cur)
+            cur = ""
+        if cur:
+            out.append(cur)
+    return [re.sub(r"\s+", " ", s).strip() for s in out if s.strip()]
+
+
+def competition_sentences(text):
+    return [s for s in split_sentences(N._norm_text(text)) if COMPET.search(s)]
+
+
+def clip(sentence, pos, end):
+    """Цитата не длиннее QUOTE_MAX; если предложение длиннее -- окно вокруг совпадения (совпадение внутри окна)."""
+    if len(sentence) <= QUOTE_MAX:
+        return sentence
+    start = max(0, min(pos - (QUOTE_MAX - (end - pos)) // 2, len(sentence) - QUOTE_MAX))
+    return sentence[start:start + QUOTE_MAX]
+
+
+# ---------------------------------------------------------------- ключи
+
+def build_keys(corpus_reps, aliases, by_ticker, reps):
+    """Ключи поиска: [{"key", "kind": name|brand, "cik", "re", "first"}]. Название SEC -- peers_named.name_keys;
+    марка -- как есть, владелец по тикеру через основной тикер его CIK; пустой тикер -- без ключа (ребра нет), счётчик в notes."""
+    keys, no_owner, unresolved = [], [], []
+    for cik, c in corpus_reps.items():
+        for k in N.name_keys(c.get("name")):
+            keys.append({"key": k, "kind": "name", "cik": cik})
+    for alias, tkr in aliases:
+        if tkr is None:
+            no_owner.append(alias)
+            continue
+        owner = by_ticker.get(tkr)
+        if owner is None:
+            unresolved.append({"alias": alias, "ticker": tkr})
+            continue
+        keys.append({"key": alias, "kind": "brand", "cik": owner["cik"]})
+    for k in keys:
+        k["re"] = N._phrase_re(k["key"])
+        m = TOKEN.search(k["key"])
+        k["first"] = m.group(0) if m else k["key"]
+    return keys, no_owner, unresolved
+
+
+def index_by_first_token(keys):
+    idx = {}
+    for k in keys:
+        idx.setdefault(k["first"], []).append(k)
+    return idx
+
+
+def is_single_word(key):
+    return len(key.split()) == 1
+
+
+def common_word_filter(keys, doc_counts, threshold):
+    """(оставшиеся ключи, отсечённые {ключ: число документов}). Отсекаются ТОЛЬКО однословные ключи-названия; марки не трогаются."""
+    kept, dropped = [], {}
+    for k in keys:
+        if k["kind"] == "name" and is_single_word(k["key"]):
+            n_docs = doc_counts.get(k["key"].lower(), 0)
+            if n_docs >= threshold:
+                dropped[k["key"]] = n_docs
+                continue
+        kept.append(k)
+    return kept, dropped
+
+
+# ---------------------------------------------------------------- рёбра
+
+def find_edges(from_cik, sentences, index):
+    """{to_cik: {"sentences": N, "quote": str, "matched_by": {...}}}: в каждом предложении каждая компания считается один раз."""
+    found = {}
+    for sent in sentences:
+        toks = set(TOKEN.findall(sent))
+        hit = {}
+        for tok in toks:
+            for k in index.get(tok, ()):
+                if k["cik"] == from_cik or k["cik"] in hit:
+                    continue
+                m = k["re"].search(sent)
+                if m:
+                    hit[k["cik"]] = (m, k)
+        for cik, (m, k) in hit.items():
+            e = found.get(cik)
+            if e is None:
+                found[cik] = {"sentences": 1, "quote": clip(sent, m.start(), m.end()), "matched_by": {"kind": k["kind"], "key": k["key"]}}
+            else:
+                e["sentences"] += 1
+    return found
+
+
+# ---------------------------------------------------------------- корпус и чтение
+
+def build_corpus(smap, watchlist, min_revenue):
+    """(корпус {cik: кандидат-представитель}, причины {cik: почему вошёл}, сбои списка). Корпус: компании с 10-Q и выручкой >= порога
+    плюс все тикеры списка наблюдения; нет 10-K у них выяснится при чтении -- тогда это запись в сбоях, а не молчание."""
+    reps = P.representatives(smap["candidates"])
+    by_t = {c["ticker"]: c for c in smap["candidates"]}
+    corpus, why, failures = {}, {}, []
+    for cik, c in reps.items():
+        if c.get("has_10q") is True and P._valid_revenue(c) and c["revenue"] >= min_revenue:
+            corpus[cik], why[cik] = c, "revenue"
+    for t in watchlist:
+        c = by_t.get(t)
+        if c is None:
+            failures.append({"ticker": t, "reason": "тикера нет в круге кандидатов SIC_MAP: компания не в корпусе"})
+            continue
+        corpus.setdefault(c["cik"], reps[c["cik"]])
+        why[c["cik"]] = why.get(c["cik"], "watchlist")
+    return corpus, why, failures
+
+
+def read_company(c, as_of, get, get_text, lower_keys):
+    """{"filing", "sentences", "lower_hits"} либо {"refusal": причина}. Одна сетевая загрузка карточки и одна -- текста."""
+    try:
+        sub = get(P.SUBMISSIONS_URL % c["cik"])
+    except Exception as e:
+        return {"refusal": "карточка эмитента не получена: %s" % str(e)[:100]}
+    filing, why = N.latest_10k(sub, as_of)
+    if filing is None:
+        return {"refusal": why}
+    url = "https://www.sec.gov/Archives/edgar/data/%d/%s/%s" % (int(c["cik"]), filing["accession"].replace("-", ""),
+                                                                 filing["primary_document"])
+    try:
+        raw = get_text(url)
+    except Exception as e:
+        return {"refusal": "текст 10-K не получен: %s" % str(e)[:100], "filing": filing}
+    text = N.html_to_text(raw) if raw else ""
+    if not text.strip():
+        return {"refusal": "текст 10-K пуст", "filing": filing}
+    return {"filing": dict(filing, url=url), "sentences": competition_sentences(text),
+            "lower_hits": set(LOWER_WORD.findall(text)) & lower_keys, "chars": len(text)}
+
+
+def build_graph(smap, as_of, corpus, why, aliases, get, get_text, common_word_docs, progress=None):
+    reps = P.representatives(smap["candidates"])
+    by_t = {c["ticker"]: c for c in smap["candidates"]}
+    keys, no_owner, unresolved = build_keys(corpus, aliases, by_t, reps)
+    lower_keys = {k["key"].lower() for k in keys if k["kind"] == "name" and is_single_word(k["key"])}
+    read, failures = {}, []
+    order = sorted(corpus.values(), key=lambda c: c["ticker"])
+    for i, c in enumerate(order):
+        if progress and i % 25 == 0:
+            progress("отчёты: %d из %d" % (i, len(order)))
+        try:
+            r = read_company(c, as_of, get, get_text, lower_keys)
+        except Exception as e:      # сбой одной компании не останавливает корпус
+            r = {"refusal": "внутренняя ошибка: %s" % str(e)[:120]}
+        if "refusal" in r:
+            failures.append({"ticker": c["ticker"], "cik": c["cik"], "reason": r["refusal"]})
+        read[c["cik"]] = r
+    doc_counts = {}
+    for r in read.values():
+        for w in r.get("lower_hits") or ():
+            doc_counts[w] = doc_counts.get(w, 0) + 1
+    kept, dropped = common_word_filter(keys, doc_counts, common_word_docs)
+    index = index_by_first_token(kept)
+    edges, nodes = [], {}
+
+    def node(cik):
+        if cik not in nodes:
+            c = reps.get(cik) or {}
+            nodes[cik] = {"ticker": c.get("ticker"), "cik": cik, "name": c.get("name"), "revenue": c.get("revenue"),
+                          "revenue_year": c.get("revenue_year"), "has_10q": c.get("has_10q"), "in_corpus": cik in corpus,
+                          "corpus_reason": why.get(cik)}
+        return nodes[cik]
+
+    for cik, c in corpus.items():
+        n_ = node(cik)
+        r = read[cik]
+        if "refusal" in r:
+            n_["report"] = {"refusal": r["refusal"]}
+            continue
+        n_["report"] = {"accession": r["filing"]["accession"], "filed": r["filing"]["filed"], "chars": r["chars"],
+                        "competition_sentences": len(r["sentences"])}
+        for to_cik, e in sorted(find_edges(cik, r["sentences"], index).items()):
+            node(to_cik)
+            edges.append({"from": c["ticker"], "from_cik": cik, "to": reps[to_cik]["ticker"], "to_cik": to_cik,
+                          "accession": r["filing"]["accession"], "quote": e["quote"], "sentences": e["sentences"],
+                          "matched_by": e["matched_by"]})
+    read_ok = sum(1 for r in read.values() if "refusal" not in r)
+    return {"as_of": as_of, "corpus_size": len(corpus), "reports_read": read_ok, "common_word_docs": common_word_docs,
+            "nodes": sorted(nodes.values(), key=lambda n_: (n_["ticker"] or "", n_["cik"])), "edges": edges,
+            "failures": failures, "dropped_keys": [{"key": k, "docs": v} for k, v in sorted(dropped.items())],
+            "brands_without_owner": no_owner, "brands_unresolved": unresolved}
+
+
+# ---------------------------------------------------------------- вывод
+
+def graph_md(g):
+    named = {}
+    for e in g["edges"]:
+        d = named.setdefault(e["to"], {"by": set(), "sentences": 0})
+        d["by"].add(e["from"])
+        d["sentences"] += e["sentences"]
+    top = sorted(named.items(), key=lambda kv: (-len(kv[1]["by"]), -kv[1]["sentences"], kv[0]))[:20]
+    L = ["# Граф упоминаний конкурентов — на %s" % g["as_of"], "",
+         "Слой 3: в годовых отчётах крупных компаний взяты предложения о конкуренции и найдено, какие компании в них названы.", "",
+         "- Компаний в корпусе: %d; отчётов прочитано: %d; не прочитано: %d." % (g["corpus_size"], g["reports_read"], len(g["failures"])),
+         "- Рёбер («компания A называет компанию B конкурентом»): %d." % len(g["edges"]),
+         "- Названий отсечено фильтром обычных слов: %d." % len(g["dropped_keys"]), "",
+         "## 20 самых часто называемых компаний", ""]
+    if not top:
+        L.append("Рёбер нет — список пуст.")
+    for i, (t, d) in enumerate(top, 1):
+        L.append("%d. %s — названа в отчётах %d компаний (предложений: %d)" % (i, t, len(d["by"]), d["sentences"]))
+    if g["failures"]:
+        L += ["", "## Не прочитано", ""] + ["- %s: %s" % (f["ticker"], f["reason"]) for f in g["failures"]]
+    return "\n".join(L) + "\n"
+
+
+def _tickers(args):
+    out = [t.strip().upper() for t in (args.tickers or "").split(",") if t.strip()]
+    if args.watchlist:
+        with open(args.watchlist, encoding="utf-8") as f:
+            out += [r["ticker"].strip().upper() for r in csv.DictReader(f) if (r.get("ticker") or "").strip()]
+    return list(dict.fromkeys(out))
+
+
+def main(argv, get=None, get_text=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--as-of", required=True)
+    ap.add_argument("--tickers", default="")
+    ap.add_argument("--watchlist", default="")
+    ap.add_argument("--sic-map", required=True)
+    ap.add_argument("--aliases", default=os.path.join(ROOT, "config", "brand_aliases.csv"))
+    ap.add_argument("--corpus-min-revenue", type=float, default=1_000_000_000)
+    ap.add_argument("--common-word-docs", type=int, default=3)
+    ap.add_argument("--out-dir", required=True)
+    a = ap.parse_args(argv)
+    try:
+        dt.date.fromisoformat(a.as_of)
+    except ValueError:
+        print("as-of должна быть датой YYYY-MM-DD")
+        return 2
+    if a.corpus_min_revenue < 0 or a.common_word_docs < 1:
+        print("--corpus-min-revenue < 0 или --common-word-docs < 1")
+        return 2
+    aliases = N.read_aliases(a.aliases)
+    if aliases is None:
+        print("нет файла марок %s: без него граф неполон, остановка" % a.aliases)
+        return 2
+    with open(a.sic_map, encoding="utf-8") as f:
+        smap = json.load(f)
+    if get is None:
+        if not os.environ.get("SEC_USER_AGENT"):
+            print("SEC_USER_AGENT не задан: запросы в SEC без настоящего User-Agent не отправляем")
+            return 2
+        get = ef._get
+    get_text = get_text or N.fetch_text
+    corpus, why, pre_fail = build_corpus(smap, _tickers(a), a.corpus_min_revenue)
+    if not corpus:
+        print("корпус пуст: нет компаний с 10-Q и выручкой не ниже %s" % a.corpus_min_revenue)
+        return 4
+    g = build_graph(smap, a.as_of, corpus, why, aliases, get, get_text, a.common_word_docs, lambda m: print(m, file=sys.stderr, flush=True))
+    g["failures"] = pre_fail + g["failures"]
+    g.update(sic_map=a.sic_map, aliases_file=a.aliases, aliases_count=len(aliases), corpus_min_revenue=a.corpus_min_revenue)
+    os.makedirs(a.out_dir, exist_ok=True)
+    with open(os.path.join(a.out_dir, "GRAPH_%s.json" % a.as_of), "w", encoding="utf-8") as f:
+        json.dump(g, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(a.out_dir, "GRAPH_%s.md" % a.as_of), "w", encoding="utf-8") as f:
+        f.write(graph_md(g))
+    print("отчётов прочитано: %d из %d, рёбер: %d, сбоев: %d" % (g["reports_read"], g["corpus_size"], len(g["edges"]), len(g["failures"])))
+    return 0 if g["reports_read"] else 4
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
