@@ -241,10 +241,12 @@ class TestCommonWordFilter(unittest.TestCase):
         self.assertEqual(G.N.name_keys("Apple Inc"), [])
 
 
-def mk_graph(edges, nodes=None, as_of=AS_OF):
+def mk_graph(edges, nodes=None, as_of=AS_OF, weak=()):
+    """Граф из рёбер (from, from_cik, to, to_cik); пары (from, to) из weak -- слабые, остальные -- сильные."""
     return {"as_of": as_of, "nodes": nodes or [], "edges": [
         {"from": a, "from_cik": ca, "to": b, "to_cik": cb, "accession": "ACC-%s" % a, "quote": "%s names %s as competitor" % (a, b),
-         "sentences": 1, "matched_by": {"kind": "name", "key": b}} for a, ca, b, cb in edges]}
+         "sentences": 1, "strength": "weak" if (a, b) in weak else "strong", "matched_by": {"kind": "name", "key": b}}
+        for a, ca, b, cb in edges]}
 
 
 class TestMerge(unittest.TestCase):
@@ -256,8 +258,8 @@ class TestMerge(unittest.TestCase):
         self.cands = [self.t, self.mut, self.nam, self.cal]
         self.l1 = {"ticker": "TTT", "name": "x", "cik": self.t["cik"], "sic": "7370", "level": 4, "peers": []}
 
-    def merge(self, edges, cands=None, l1=None, n=5, verify=None, nodes=None):
-        return P.merge_graph_company("TTT", l1 or self.l1, mk_graph(edges, nodes), smap(cands or self.cands), n, verify)
+    def merge(self, edges, cands=None, l1=None, n=5, verify=None, nodes=None, weak=()):
+        return P.merge_graph_company("TTT", l1 or self.l1, mk_graph(edges, nodes, weak=weak), smap(cands or self.cands), n, verify)
 
     def test_groups_order_mutual_then_named_then_calls_even_if_calls_is_closer(self):
         r = self.merge([("TTT", "0000000001", "MUT", "0000000002"), ("MUT", "0000000002", "TTT", "0000000001"),
@@ -721,6 +723,322 @@ class TestCache(unittest.TestCase):
             g = _load(os.path.join(d, "GRAPH_%s.json" % AS_OF))
             self.assertEqual((g["cache"]["reports_from_cache"], g["cache"]["reports_from_network"]), (2, 0))
             self.assertIn("из кэша: 2", _read(os.path.join(d, "GRAPH_%s.md" % AS_OF)))
+
+
+def strength_of(sentence, name="Beta Dynamics"):
+    """(сила, ребро) для A -> B по одному предложению-абзацу."""
+    a, b = cand("AAA", "Alpha Systems"), cand("BBB", name)
+    g, _ = run_graph([a, b], {"AAA": report(sentence)})
+    e = edge(g, "AAA", "BBB")
+    return (e["strength"] if e else None), e
+
+
+class TestListContinuation(unittest.TestCase):
+    """Список после двоеточия: пункты не содержат корня compet, но принадлежат предложению о конкуренции."""
+
+    def test_marked_list_after_colon_gives_strong_edges_for_names_inside_the_items(self):
+        a, b, c = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics"), cand("CCC", "Gamma Works")
+        g, _ = run_graph([a, b, c], {"AAA": report("Our current competitors include:", "• suppliers of chips, such as Beta Dynamics;",
+                                                  "• cloud companies, such as Gamma Works.", "Unrelated closing sentence.")})
+        for to in ("BBB", "CCC"):
+            e = edge(g, "AAA", to)
+            self.assertTrue(e and e["strength"] == "strong", to)
+            self.assertLessEqual(len(e["quote"]), 300)
+        self.assertEqual(edge(g, "AAA", "BBB")["accession"], World([a], {}).acc(a))
+
+    def test_the_same_report_without_the_list_join_would_lose_the_names(self):
+        # свойство «пункт без корня compet не виден сам по себе»: тот же пункт отдельной строкой без головы даёт ноль рёбер
+        a, b = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics")
+        g, _ = run_graph([a, b], {"AAA": report("Our products are sold worldwide.", "• suppliers of chips, such as Beta Dynamics.")})
+        self.assertIsNone(edge(g, "AAA", "BBB"))
+
+    def test_semicolon_chain_without_markers_continues_but_a_plain_line_stops_it(self):
+        a, b, c, d, e_ = (cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics"), cand("CCC", "Gamma Works"),
+                          cand("DDD", "Delta Labs"), cand("EEE", "Epsilon Media"))
+        g, _ = run_graph([a, b, c, d, e_], {"AAA": report("We face competition from:", "• Beta Dynamics;", "Gamma Works; and", "Delta Labs",
+                                                         "Epsilon Media")})
+        self.assertEqual(sorted(x["to"] for x in g["edges"]), ["BBB", "CCC", "DDD"])       # Epsilon -- после строки без «;» -- не присоединён
+
+    def test_comma_and_or_endings_continue_a_list(self):
+        for end in (",", " and", " or", ";"):
+            got = G.competition_sentences("Our competitors include:\n• one%s\ntwo%s\nthree" % (end, end))
+            self.assertEqual(len(got), 1, end)
+            self.assertTrue(got[0]["text"].endswith("three"), end)
+
+    def test_marker_shapes(self):
+        for mk in ("•", "·", "◦", "▪", "-", "–", "—", "*", "1.", "2)", "(3)", "a.", "b)", "(c)"):
+            got = G.competition_sentences("Competitors include:\n%s item\nnot a list line" % mk)
+            self.assertTrue(got[0]["text"].endswith("item"), mk)
+            self.assertIsNotNone(got[0]["list_from"], mk)
+
+    def test_line_without_list_features_is_not_attached(self):
+        for follow in ("Beta Dynamics is a big firm.", "2025 revenue grew.", "U.S. markets", "-5% change", ""):
+            got = G.competition_sentences("Our competitors include:\n" + follow + "\n• bullet after")
+            self.assertEqual(got, [{"text": "Our competitors include:", "list_from": None}], follow)
+
+    def test_bare_marker_line_continues_to_the_next_line(self):
+        got = G.competition_sentences("Our competitors include:\n•\nBeta Dynamics\nplain")
+        self.assertTrue(got[0]["text"].endswith("Beta Dynamics"))
+        self.assertNotIn("plain", got[0]["text"])
+
+    def test_lead_ends_with_include_such_as_are_from_with_or_without_colon_and_not_with_a_full_stop(self):
+        for end in ("include:", "include", "includes", "including", "including:", "such as", "such as:", "are", "are:", "from", "from:", ":"):
+            got = G.competition_sentences("Our competitors %s\n• Beta Dynamics" % end)
+            self.assertIsNotNone(got[0]["list_from"], end)
+        for end in ("exist.", "include many.", "are", "are,"):
+            got = G.competition_sentences("Our competitors %s\n• Beta Dynamics" % end)
+            self.assertEqual(got[0]["list_from"] is not None, end == "are", end)
+
+    def test_sentence_without_compet_root_never_takes_a_list(self):
+        self.assertEqual(G.competition_sentences("Our suppliers include:\n• Beta Dynamics"), [])
+
+    def test_at_most_30_lines_are_attached(self):
+        text = "Our competitors include:\n" + "\n".join("• L%d" % i for i in range(1, 36))
+        got = G.competition_sentences(text)[0]["text"]
+        self.assertIn("L30", got)
+        self.assertNotIn("L31", got)
+
+    def test_at_most_4000_chars_are_attached_and_a_line_that_does_not_fit_is_left_out(self):
+        def attached(line_len):
+            items = ["• " + chr(97 + i) * (line_len - 2) for i in range(25)]
+            got = G.competition_sentences("Our competitors include:\n" + "\n".join(items))[0]
+            return len(got["text"]) - got["list_from"] + 1
+        # строка 199 знаков + разделитель = 200: ровно 20 строк = 4000 -- влезает; 21-я -- нет
+        self.assertEqual(attached(199), 20 * 200)
+        # строка 200 + разделитель = 201: 19 строк = 3819, 20-я дала бы 4020 > 4000 -- не присоединена
+        self.assertEqual(attached(200), 19 * 201)
+
+    def test_name_deep_in_a_long_list_is_found_and_its_quote_is_a_window_of_at_most_300(self):
+        a, b = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics")
+        items = ["• " + "filler text " * 12 for _ in range(12)] + ["• suppliers such as Beta Dynamics."]
+        g, _ = run_graph([a, b], {"AAA": report("Our competitors include:", *items)})
+        e = edge(g, "AAA", "BBB")
+        self.assertTrue(e and e["strength"] == "strong")
+        self.assertLessEqual(len(e["quote"]), 300)
+        self.assertIn("Beta Dynamics", e["quote"])
+
+    def test_name_inside_a_joined_list_is_strong_even_when_the_lead_connector_is_far_from_the_compet_word(self):
+        # связка «include:» дальше 80 знаков от слова compete -- по связке ребро было бы слабым; по правилу списка -- сильное
+        a, b = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics")
+        lead = "We compete " + "x" * 100 + " include:"
+        g_flat, _ = run_graph([a, b], {"AAA": report(lead + " Beta Dynamics.")})
+        self.assertEqual(edge(g_flat, "AAA", "BBB")["strength"], "weak")
+        g, _ = run_graph([a, b], {"AAA": report(lead, "• Beta Dynamics.")})
+        self.assertEqual(edge(g, "AAA", "BBB")["strength"], "strong")
+
+    def test_a_list_is_one_sentence_for_the_edge_count_and_report_node_counts_joined_lists(self):
+        a, b = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics")
+        g, _ = run_graph([a, b], {"AAA": report("Our competitors include:", "• Beta Dynamics;", "• Beta Dynamics again.")})
+        self.assertEqual(edge(g, "AAA", "BBB")["sentences"], 1)
+        rep = next(n for n in g["nodes"] if n["ticker"] == "AAA")["report"]
+        self.assertEqual((rep["competition_sentences"], rep["lists_joined"]), (1, 1))
+
+
+class TestStrength(unittest.TestCase):
+    def test_every_connector_after_the_compet_word_makes_the_edge_strong(self):
+        for conn in ("with", "against", "from", "include", "includes", "including", "such as", "like", "are", "is"):
+            self.assertEqual(strength_of("Our competition %s Beta Dynamics." % conn)[0], "strong", conn)
+        self.assertEqual(strength_of("Our competitors: Beta Dynamics.")[0], "strong")
+
+    def test_a_word_that_is_not_a_connector_gives_weak(self):
+        self.assertEqual(strength_of("Our competitors, namely Beta Dynamics, grow.")[0], "weak")
+
+    def test_name_before_the_compet_word_is_weak_even_with_a_connector_before_it(self):
+        self.assertEqual(strength_of("Beta Dynamics is one we compete.")[0], "weak")
+        self.assertEqual(strength_of("From Beta Dynamics, with our competitors, we learn.")[0], "weak")
+
+    def test_connector_must_stand_between_the_compet_word_and_the_name(self):
+        self.assertEqual(strength_of("Our competitors Beta Dynamics grew with sales.")[0], "weak")
+
+    def test_connector_reach_is_exactly_80_chars_after_the_compet_word(self):
+        def s(filler):
+            return "We compete %s with Beta Dynamics." % ("x" * filler)
+        # «compete» кончается; пробел + filler + пробел = filler + 2 знака до «with»
+        self.assertEqual(strength_of(s(78))[0], "strong")
+        self.assertEqual(strength_of(s(79))[0], "weak")
+
+    def test_strong_quote_is_kept_when_a_weak_sentence_comes_first_and_the_other_way(self):
+        weak, strong = "Beta Dynamics is a different business altogether, a competitor we respect.", "We compete with Beta Dynamics in cloud."
+        for order in ((weak, strong), (strong, weak)):
+            a, b = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics")
+            g, _ = run_graph([a, b], {"AAA": report(*order)})
+            e = edge(g, "AAA", "BBB")
+            self.assertEqual((e["strength"], e["sentences"], e["strong_sentences"]), ("strong", 2, 1))
+            self.assertIn("We compete with", e["quote"])
+
+    def test_pltr_style_cloud_supplier_sentence_gives_weak_edges(self):
+        a, b, c = cand("AAA", "Alpha Systems"), cand("BBB", "Azurite Cloud"), cand("CCC", "Nimbus Compute")
+        t = ("If Azurite Cloud, Nimbus Compute, or other third parties increase pricing terms, we may be unable to "
+             "establish more favorable relationships with our competitors.")
+        g, _ = run_graph([a, b, c], {"AAA": report(t)})
+        self.assertEqual({(e["to"], e["strength"]) for e in g["edges"]}, {("BBB", "weak"), ("CCC", "weak")})
+
+    def test_amd_style_direct_sentence_gives_strong_edges(self):
+        a, b, c = cand("AAA", "Alpha Systems"), cand("BBB", "Intelo Corporation"), cand("CCC", "Nvidia Works Corporation")
+        t = "We compete primarily against Intelo Corporation (Intelo) and Nvidia Works Corporation (Nvidia) in markets for processors."
+        g, _ = run_graph([a, b, c], {"AAA": report(t)})
+        self.assertEqual({(e["to"], e["strength"]) for e in g["edges"]}, {("BBB", "strong"), ("CCC", "strong")})
+
+    def test_every_edge_has_a_strength_and_the_md_counts_strong_and_weak(self):
+        a, b, c = cand("AAA", "Alpha Systems"), cand("BBB", "Beta Dynamics"), cand("CCC", "Gamma Works")
+        g, _ = run_graph([a, b, c], {"AAA": report("We compete with Beta Dynamics.", "Gamma Works sells things, a fact about competition.")})
+        self.assertEqual(sorted(e["strength"] for e in g["edges"]), ["strong", "weak"])
+        md = G.graph_md(g)
+        self.assertIn("сильных (прямое «конкурируем с…» или список конкурентов): 1", md)
+        self.assertIn("слабых (упомянуты рядом со словом о конкуренции): 1", md)
+
+    def test_a_sentence_is_matched_in_all_places_the_name_stands_not_only_the_first(self):
+        # первое упоминание -- до слова compet (слабое), второе -- после «with» (сильное)
+        self.assertEqual(strength_of("Beta Dynamics is large and we compete with Beta Dynamics.")[0], "strong")
+
+
+class TestMergeStrength(unittest.TestCase):
+    def setUp(self):
+        self.t = cand("TTT", "Target Corp Inc", rev=10e9, cik="0000000001")
+        self.cs = {k: cand(k, k.title() + " Co", rev=r, cik="00000000%02d" % i)
+                   for i, (k, r) in enumerate((("S1", 10.1e9), ("S2", 10.2e9), ("S3", 10.3e9), ("W1", 10.01e9), ("W2", 10.02e9),
+                                               ("W3", 10.03e9), ("W4", 10.04e9), ("HUGE", 300e9)), 2)}
+        self.cands = [self.t] + list(self.cs.values())
+        self.l1 = {"ticker": "TTT", "name": "x", "cik": self.t["cik"], "sic": "7370", "level": 4,
+                   "peers": [{"ticker": "L%d" % i, "name": "s", "revenue": 1e9} for i in range(4)]}
+
+    def merge(self, out=(), inc=(), weak=(), n=5, l1=None):
+        edges = [("TTT", "0000000001", k, self.cs[k]["cik"]) for k in out] + [(k, self.cs[k]["cik"], "TTT", "0000000001") for k in inc]
+        return P.merge_graph_company("TTT", l1 or self.l1, mk_graph(edges, weak=set(weak)), smap(self.cands), n)
+
+    def tickers(self, r):
+        return [p["ticker"] for p in r["peers"]]
+
+    def test_strong_edges_come_first_even_if_a_weak_one_is_closer_or_in_a_better_group(self):
+        r = self.merge(out=["W1", "S1", "S2", "S3"], weak=[("TTT", "W1")])
+        self.assertEqual(self.tickers(r), ["S1", "S2", "S3"])
+
+    def test_weak_edges_are_not_used_when_three_or_more_strong_are_found_up_to_n(self):
+        r = self.merge(out=["S1", "S2", "S3", "W1", "W2"], weak=[("TTT", "W1"), ("TTT", "W2")], n=5)
+        self.assertEqual(self.tickers(r), ["S1", "S2", "S3"])
+        self.assertTrue(all(p["source"]["strength"] == "strong" for p in r["peers"]))
+
+    def test_weak_edges_fill_up_to_three_only_in_group_order_then_layer1(self):
+        r = self.merge(out=["S1", "W1", "W2", "W3"], inc=["W4"], weak=[("TTT", "W1"), ("TTT", "W2"), ("TTT", "W3"), ("W4", "TTT")])
+        self.assertEqual(self.tickers(r), ["S1", "W1", "W2"])                      # слабых ровно столько, сколько не хватало до трёх
+        self.assertEqual([p["source"]["strength"] for p in r["peers"]], ["strong", "weak", "weak"])
+        self.assertTrue(any("слабых" in n for n in r["notes"]))
+
+    def test_weak_group_order_is_kept_mutual_then_named_then_calls(self):
+        r = self.merge(out=["W1", "W2"], inc=["W3", "W2"], weak=[("TTT", "W1"), ("TTT", "W2"), ("W3", "TTT"), ("W2", "TTT")])
+        self.assertEqual(self.tickers(r), ["W2", "W1", "W3"])
+
+    def test_layer1_tops_up_after_the_weak_ones_when_still_under_three(self):
+        r = self.merge(out=["W1"], weak=[("TTT", "W1")])
+        self.assertEqual(self.tickers(r), ["W1", "L0", "L1"])
+        self.assertEqual([p["source"]["type"] for p in r["peers"]], ["named", "sic", "sic"])
+
+    def test_mutual_pair_with_one_weak_edge_counts_as_weak_in_either_direction(self):
+        for weak in ([("TTT", "S1")], [("S1", "TTT")]):
+            r = self.merge(out=["S1", "S2", "S3"], inc=["S1"], weak=weak)
+            self.assertEqual(self.tickers(r), ["S2", "S3", "S1"], weak)                # S1 -- взаимная, но слабая: после сильных, до трёх
+            s1 = r["peers"][-1]["source"]
+            self.assertEqual((s1["type"], s1["strength"]), ("mutual", "weak"))
+        r = self.merge(out=["S1", "S2", "S3"], inc=["S1"])
+        self.assertEqual(self.tickers(r)[0], "S1")
+        self.assertEqual(r["peers"][0]["source"]["strength"], "strong")
+
+    def test_source_carries_strength_for_every_group_and_for_both_mutual_edges(self):
+        r = self.merge(out=["S1", "S2"], inc=["S1", "S3"], weak=[("S1", "TTT")])
+        src = {p["ticker"]: p["source"] for p in r["peers"]}
+        self.assertEqual((src["S2"]["strength"], src["S3"]["strength"]), ("strong", "strong"))
+        self.assertEqual((src["S1"]["own_strength"], src["S1"]["reverse"]["strength"], src["S1"]["strength"]), ("strong", "weak", "weak"))
+
+    def test_strong_out_of_range_is_taken_before_a_weak_in_range_one(self):
+        r = self.merge(out=["S1", "HUGE", "W1"], weak=[("TTT", "W1")])
+        self.assertEqual(self.tickers(r), ["S1", "HUGE", "W1"])
+        self.assertEqual([bool(p.get("out_of_range")) for p in r["peers"]], [False, True, False])
+
+    def test_weak_out_of_range_edge_is_used_after_weak_in_range_ones_and_before_layer1(self):
+        r = self.merge(out=["S1", "HUGE"], weak=[("TTT", "HUGE")])
+        self.assertEqual(self.tickers(r), ["S1", "HUGE", "L0"])
+        self.assertTrue(r["peers"][1].get("out_of_range"))
+        self.assertEqual(r["peers"][1]["source"]["strength"], "weak")
+
+    def test_edge_without_strength_is_not_defaulted_main_refuses_the_old_graph(self):
+        g = mk_graph([("TTT", "0000000001", "NAM", "0000000003")])
+        del g["edges"][0]["strength"]
+        self.assertEqual(len(P.bad_strength_edges(g)), 1)
+        g["edges"][0]["strength"] = "medium"
+        self.assertEqual(len(P.bad_strength_edges(g)), 1)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop("SEC_USER_AGENT", None)
+            cands = [cand("TTT", "Target Corp Inc", rev=10e9, cik="0000000001"), cand("NAM", "Named Co", rev=11e9, cik="0000000003")]
+            m = os.path.join(d, "sic.json")
+            with open(m, "w", encoding="utf-8") as f:
+                json.dump(smap(cands), f)
+            gp = os.path.join(d, "g.json")
+            with open(gp, "w", encoding="utf-8") as f:
+                json.dump(g, f)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                rc = P.main(["--as-of", AS_OF, "--tickers", "TTT", "--sic-map", m, "--override", os.path.join(d, "no.csv"),
+                             "--out-dir", d, "--graph", gp])
+            self.assertEqual(rc, 2)
+            self.assertIn("strength", out.getvalue())
+            self.assertNotIn("PEERS_%s_v3.json" % AS_OF, os.listdir(d))
+
+
+class TestCacheVersion2(unittest.TestCase):
+    def _world(self):
+        cands = [cand("AAA", "Alpha Systems", cik="0000000021"), cand("BBB", "Beta Dynamics", cik="0000000022"),
+                 cand("CCC", "Gamma Works", cik="0000000023")]
+        texts = {"AAA": report("Our competitors include:", "• Beta Dynamics;", "• Gamma Works."), "BBB": report("Nothing here."),
+                 "CCC": report("Nothing here either.")}
+        return cands, texts
+
+    def _build(self, cands, texts, d):
+        w = World(cands, texts)
+        sm = smap(cands)
+        corpus, why, _ = G.build_corpus(sm, [], 1e9)
+        return G.build_graph(sm, AS_OF, corpus, why, [], w.get, w.get_text, 3, cache_dir=d), w
+
+    def test_cache_version_is_2_and_a_list_survives_the_roundtrip_with_strength(self):
+        self.assertEqual(G.CACHE_VERSION, 2)
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            g1, _ = self._build(cands, texts, d)
+            g2, w2 = self._build(cands, texts, d)
+            self.assertEqual(w2.text_calls, [])
+            self.assertEqual(g2["cache"]["reports_from_cache"], 3)
+            self.assertEqual(g1["edges"], g2["edges"])
+            self.assertEqual({(e["to"], e["strength"]) for e in g2["edges"]}, {("BBB", "strong"), ("CCC", "strong")})
+
+    def test_old_version_cache_is_not_used_is_overwritten_and_one_warning_names_the_count(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            w0 = World(cands, texts)
+            for c in cands:     # кэш версии 1 той же формы (предложения -- строки), с ЛОЖНЫМ содержимым
+                rec = {"version": 1, "cik": c["cik"], "as_of": AS_OF, "lower_keys_sha256": G.keys_fingerprint(set()),
+                       "filing": {"accession": w0.acc(c), "filed": "2026-02-01", "form": "10-K", "primary_document": "a.htm"},
+                       "sentences": ["We compete with Gamma Works."], "lower_hits": [], "chars": 10}
+                with open(os.path.join(d, "%s_%s.json" % (c["cik"], w0.acc(c))), "w", encoding="utf-8") as f:
+                    json.dump(rec, f)
+            g, w = self._build(cands, texts, d)
+            self.assertEqual(g["cache"]["reports_from_cache"], 0)
+            self.assertEqual(len(w.text_calls), 3)
+            self.assertEqual(sorted((e["from"], e["to"]) for e in g["edges"]), [("AAA", "BBB"), ("AAA", "CCC")])      # не ложное BBB->CCC
+            self.assertEqual([x for x in g["cache"]["warnings"] if "другой версии" in x and ": 3 " in x][:1] != [], True)
+            self.assertEqual(len([x for x in g["cache"]["warnings"] if "другой версии" in x]), 1)
+            self.assertEqual(_load(os.path.join(d, "%s_%s.json" % (cands[0]["cik"], w.acc(cands[0]))))["version"], 2)
+
+    def test_version_2_file_with_old_string_sentences_is_corrupt_and_read_from_network(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            self._build(cands, texts, d)
+            fp = os.path.join(d, [f for f in os.listdir(d) if f.startswith(cands[0]["cik"])][0])
+            rec = _load(fp)
+            rec["sentences"] = ["We compete with Gamma Works."]
+            with open(fp, "w", encoding="utf-8") as f:
+                json.dump(rec, f)
+            g, w = self._build(cands, texts, d)
+            self.assertEqual(len(w.text_calls), 1)
+            self.assertTrue(any("повреждён" in x for x in g["cache"]["warnings"]))
 
 
 if __name__ == "__main__":

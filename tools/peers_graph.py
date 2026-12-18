@@ -21,6 +21,12 @@ User-Agent из SEC_USER_AGENT), что у слоя 2.
     COMMON_WORD_KEYS слоя 2 остаётся дополнительным запретом. Отсечённые ключи пишутся в файл;
   * ребро A->B: «в отчёте A в предложении о конкуренции названа B». Сама A и её классы акций (тот же CIK) не берутся.
     На ребре: accession отчёта A, одно предложение-цитата (<= 300 знаков), число таких предложений.
+  * продолжение списка: предложение с корнем compet, кончающееся двоеточием либо словами include/includes/including/such as/are/from,
+    читается вместе со следующими строками-пунктами (см. attach_list: маркер, либо предыдущая строка кончается на «;» «,» and or;
+    не больше 30 строк и 4000 знаков). Пункты списка сами корня compet не содержат -- раньше их отбрасывали;
+  * сила ребра (strength): strong -- название стоит ПОСЛЕ слова с корнем compet и после связки (with, against, from, include(s),
+    including, such as, like, are, is, двоеточие), которая идёт не дальше 80 знаков за этим словом, либо внутри присоединённого списка;
+    weak -- остальное. В ребре хранится цитата сильного совпадения, если оно есть.
 """
 import argparse
 import csv
@@ -66,8 +72,73 @@ def split_sentences(text):
     return [re.sub(r"\s+", " ", s).strip() for s in out if s.strip()]
 
 
+LIST_MAX_LINES = 30
+LIST_MAX_CHARS = 4000
+CONNECT_REACH = 80
+COMPET_WORD = re.compile(r"(?i)\bcompet\w*")
+CONNECT = re.compile(r"(?i)\b(?:with|against|from|includes?|including|such as|like|are|is)\b|:")
+LEAD_END = re.compile(r"(?i)(?::|\b(?:include|includes|including|such as|are|from)\s*:?)\s*$")
+_MARKER = re.compile(r"^(?:[•·◦▪]|(?:[-–—*]|\(?\d{1,3}[.)]|\(?[A-Za-z][.)])(?=\s|$))")
+_BARE_MARKER = re.compile(r"^[•·◦▪\-–—*]$")
+_CONT_END = re.compile(r"(?i)(?:[;,]|\s(?:and|or))\s*$")
+
+
+def attach_list(lines, i):
+    """(пункты, индекс первой не присоединённой строки). Со строки i подряд присоединяются строки, похожие на пункты списка:
+    начинаются с маркера (•, ·, ◦, ▪ -- с пробелом или без; -, –, —, * -- с пробелом; 1. 1) (1) a. a) (a) -- с пробелом) либо предыдущая
+    присоединённая строка кончается на «;», «,», « and», « or» либо состоит из одного маркера. Не больше LIST_MAX_LINES строк и
+    LIST_MAX_CHARS знаков (с пробелами-разделителями): строка, которая не влезла, не присоединяется. Пустая строка -- конец списка."""
+    got, chars, prev = [], 0, None
+    while i < len(lines) and len(got) < LIST_MAX_LINES:
+        ln = re.sub(r"\s+", " ", lines[i]).strip()
+        if not ln:
+            break
+        if not (_MARKER.match(ln) or (prev is not None and (_CONT_END.search(prev) or _BARE_MARKER.match(prev)))):
+            break
+        if chars + len(ln) + 1 > LIST_MAX_CHARS:
+            break
+        got.append(ln)
+        chars += len(ln) + 1
+        prev = ln
+        i += 1
+    return got, i
+
+
 def competition_sentences(text):
-    return [s for s in split_sentences(N._norm_text(text)) if COMPET.search(s)]
+    """[{"text", "list_from"}]: предложения с корнем compet. Если предложение кончает строку и кончается связкой списка (LEAD_END),
+    к нему присоединены пункты (attach_list): text = предложение + " " + пункты, list_from -- позиция начала пунктов; иначе None."""
+    lines = N._norm_text(text).split("\n")
+    out, i = [], 0
+    while i < len(lines):
+        sents = split_sentences(lines[i])
+        i += 1
+        for s in sents:
+            if not COMPET.search(s):
+                continue
+            rec = {"text": s, "list_from": None}
+            if LEAD_END.search(s):     # связка списка стоит в конце предложения; не-последнее предложение строки кончается на .!?, не на связку
+                items, j = attach_list(lines, i)
+                if items:
+                    rec = {"text": s + " " + " ".join(items), "list_from": len(s) + 1}
+                    i = j
+            out.append(rec)
+    return out
+
+
+def match_strength(text, list_from, pos):
+    """True (strong): название на позиции pos внутри присоединённого списка либо после слова с корнем compet и связки, начинающейся
+    не дальше CONNECT_REACH знаков от конца этого слова (название -- после связки)."""
+    if list_from is not None and pos >= list_from:
+        return True
+    for w in COMPET_WORD.finditer(text):
+        if w.start() >= pos:
+            break
+        for c in CONNECT.finditer(text, w.end()):
+            if c.start() > w.end() + CONNECT_REACH or c.start() >= pos:
+                break
+            if c.end() <= pos:
+                return True
+    return False
 
 
 def clip(sentence, pos, end):
@@ -130,24 +201,35 @@ def common_word_filter(keys, doc_counts, threshold):
 # ---------------------------------------------------------------- рёбра
 
 def find_edges(from_cik, sentences, index):
-    """{to_cik: {"sentences": N, "quote": str, "matched_by": {...}}}: в каждом предложении каждая компания считается один раз."""
+    """{to_cik: {"sentences", "strong_sentences", "strength", "quote", "matched_by"}}: в каждом предложении каждая компания считается
+    один раз; цитата -- лучшее совпадение (сильное раньше слабого, затем раньше по тексту), у ребра -- цитата первого сильного предложения."""
     found = {}
     for sent in sentences:
-        toks = set(TOKEN.findall(sent))
-        hit = {}
+        text, lf = (sent, None) if isinstance(sent, str) else (sent["text"], sent.get("list_from"))
+        toks = set(TOKEN.findall(text))
+        best = {}
         for tok in toks:
             for k in index.get(tok, ()):
-                if k["cik"] == from_cik or k["cik"] in hit:
+                if k["cik"] == from_cik:
                     continue
-                m = k["re"].search(sent)
-                if m:
-                    hit[k["cik"]] = (m, k)
-        for cik, (m, k) in hit.items():
+                for m in k["re"].finditer(text):
+                    strong = match_strength(text, lf, m.start())
+                    rank = (not strong, m.start(), k["key"])
+                    cur = best.get(k["cik"])
+                    if cur is None or rank < cur[0]:
+                        best[k["cik"]] = (rank, m, k, strong)
+        for cik, (_, m, k, strong) in best.items():
+            quote, by = clip(text, m.start(), m.end()), {"kind": k["kind"], "key": k["key"]}
             e = found.get(cik)
             if e is None:
-                found[cik] = {"sentences": 1, "quote": clip(sent, m.start(), m.end()), "matched_by": {"kind": k["kind"], "key": k["key"]}}
-            else:
-                e["sentences"] += 1
+                found[cik] = {"sentences": 1, "strong_sentences": 1 if strong else 0, "strength": "strong" if strong else "weak",
+                              "quote": quote, "matched_by": by}
+                continue
+            e["sentences"] += 1
+            if strong:
+                e["strong_sentences"] += 1
+                if e["strength"] == "weak":
+                    e.update(strength="strong", quote=quote, matched_by=by)
     return found
 
 
@@ -196,7 +278,7 @@ def read_company(c, as_of, get, get_text, lower_keys):
 
 # ---------------------------------------------------------------- дисковый кэш прочитанных отчётов (--cache-dir)
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2     # 2: предложения -- записи {text, list_from} с присоединёнными списками; кэш версии 1 недействителен
 
 
 def keys_fingerprint(lower_keys):
@@ -215,16 +297,22 @@ class ReportCache:
 
     def __init__(self, directory, as_of, lower_keys):
         self.dir, self.as_of, self.fp = directory, as_of, keys_fingerprint(lower_keys)
-        self.warnings, self.from_cache, self.from_network = [], 0, 0
+        self.warnings, self.from_cache, self.from_network, self.stale = [], 0, 0, 0
 
     def path(self, cik, accession):
         return os.path.join(self.dir, "%s_%s.json" % (cik, accession))
 
     @staticmethod
+    def _valid_sentence(x):
+        lf = x.get("list_from") if isinstance(x, dict) else 0
+        return (isinstance(x, dict) and isinstance(x.get("text"), str)
+                and (lf is None or (isinstance(lf, int) and not isinstance(lf, bool) and lf >= 0)))
+
+    @staticmethod
     def _valid(rec, cik, fname):
         f = rec.get("filing")
         return (isinstance(f, dict) and isinstance(f.get("accession"), str) and fname == "%s_%s.json" % (cik, f["accession"])
-                and isinstance(rec.get("sentences"), list) and all(isinstance(x, str) for x in rec["sentences"])
+                and isinstance(rec.get("sentences"), list) and all(ReportCache._valid_sentence(x) for x in rec["sentences"])
                 and isinstance(rec.get("lower_hits"), list) and all(isinstance(x, str) for x in rec["lower_hits"])
                 and isinstance(rec.get("chars"), int) and not isinstance(rec["chars"], bool) and rec.get("cik") == cik)
 
@@ -235,7 +323,10 @@ class ReportCache:
             try:
                 with open(fp, encoding="utf-8") as f:
                     rec = json.load(f)
-                if not isinstance(rec, dict) or rec.get("version") != CACHE_VERSION or not self._valid(rec, cik, fname):
+                if isinstance(rec, dict) and rec.get("version") != CACHE_VERSION:
+                    self.stale += 1         # файл другой версии формата: не берётся, компания читается заново (одно предупреждение на запуск)
+                    continue
+                if not isinstance(rec, dict) or not self._valid(rec, cik, fname):
                     raise ValueError("неверная структура")
             except (OSError, ValueError) as e:
                 self.warnings.append("файл кэша %s повреждён или нечитаем (%s): компания читается из сети" % (fname, str(e)[:80]))
@@ -284,6 +375,8 @@ def build_graph(smap, as_of, corpus, why, aliases, get, get_text, common_word_do
         if "refusal" in r:
             failures.append({"ticker": c["ticker"], "cik": c["cik"], "reason": r["refusal"]})
         read[c["cik"]] = r
+    if cache and cache.stale:
+        cache.warnings.append("файлов кэша другой версии формата: %d -- не использованы, эти компании прочитаны из сети заново" % cache.stale)
     doc_counts = {}
     for r in read.values():
         for w in r.get("lower_hits") or ():
@@ -307,12 +400,13 @@ def build_graph(smap, as_of, corpus, why, aliases, get, get_text, common_word_do
             n_["report"] = {"refusal": r["refusal"]}
             continue
         n_["report"] = {"accession": r["filing"]["accession"], "filed": r["filing"]["filed"], "chars": r["chars"],
-                        "competition_sentences": len(r["sentences"])}
+                        "competition_sentences": len(r["sentences"]),
+                        "lists_joined": sum(1 for x in r["sentences"] if x["list_from"] is not None)}
         for to_cik, e in sorted(find_edges(cik, r["sentences"], index).items()):
             node(to_cik)
             edges.append({"from": c["ticker"], "from_cik": cik, "to": reps[to_cik]["ticker"], "to_cik": to_cik,
                           "accession": r["filing"]["accession"], "quote": e["quote"], "sentences": e["sentences"],
-                          "matched_by": e["matched_by"]})
+                          "strength": e["strength"], "strong_sentences": e["strong_sentences"], "matched_by": e["matched_by"]})
     read_ok = sum(1 for r in read.values() if "refusal" not in r)
     g = {"as_of": as_of, "corpus_size": len(corpus), "reports_read": read_ok, "common_word_docs": common_word_docs,
          "nodes": sorted(nodes.values(), key=lambda n_: (n_["ticker"] or "", n_["cik"])), "edges": edges,
@@ -335,7 +429,9 @@ def graph_md(g):
     L = ["# Граф упоминаний конкурентов — на %s" % g["as_of"], "",
          "Слой 3: в годовых отчётах крупных компаний взяты предложения о конкуренции и найдено, какие компании в них названы.", "",
          "- Компаний в корпусе: %d; отчётов прочитано: %d; не прочитано: %d." % (g["corpus_size"], g["reports_read"], len(g["failures"])),
-         "- Рёбер («компания A называет компанию B конкурентом»): %d." % len(g["edges"]),
+         "- Рёбер («компания A называет компанию B конкурентом»): %d; из них сильных (прямое «конкурируем с…» или список конкурентов): %d, "
+         "слабых (упомянуты рядом со словом о конкуренции): %d." % (len(g["edges"]), sum(1 for e in g["edges"] if e["strength"] == "strong"),
+                                                                   sum(1 for e in g["edges"] if e["strength"] == "weak")),
          "- Названий отсечено фильтром обычных слов: %d." % len(g["dropped_keys"])]
     if "cache" in g:
         c_ = g["cache"]

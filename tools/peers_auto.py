@@ -584,19 +584,35 @@ def _edge_index(graph):
     return out, inc
 
 
+STRENGTHS = ("strong", "weak")
+STRENGTH_RU = {"strong": "сильное", "weak": "слабое"}
+
+
+def bad_strength_edges(graph):
+    """Рёбра без поля strength со значением strong/weak (граф старого формата): силу не подставляем -- вызывающий отказывается."""
+    return [e for e in (graph or {}).get("edges") or [] if e.get("strength") not in STRENGTHS]
+
+
+def _pair_strength(*edges):
+    """Сила кандидата: strong только если сильны ВСЕ рёбра пары; одно слабое -- считается по слабому."""
+    return "strong" if all(e["strength"] == "strong" for e in edges) else "weak"
+
+
 def graph_candidates(cik, graph):
     """{cik кандидата: (группа, источник)}: «mutual» -- оба ребра, «named» -- ребро T->B, «calls» -- ребро A->T.
-    Источник: у mutual -- {"own": ребро T->B, "reverse": ребро B->T}; у остальных -- {"edge": ребро}."""
+    Источник: у mutual -- {"own": ребро T->B, "reverse": ребро B->T, "strength"}; у остальных -- {"edge": ребро, "strength"}.
+    Сила (strength): у взаимной пары -- по слабому из двух рёбер."""
     out, inc = _edge_index(graph)
     res = {}
     for b, e in (out.get(cik) or {}).items():
         if b == cik:
             continue
         back = (inc.get(cik) or {}).get(b)
-        res[b] = ("mutual", {"own": e, "reverse": back}) if back else ("named", {"edge": e})
+        res[b] = ("mutual", {"own": e, "reverse": back, "strength": _pair_strength(e, back)}) if back else \
+            ("named", {"edge": e, "strength": _pair_strength(e)})
     for a, e in (inc.get(cik) or {}).items():
         if a != cik and a not in res:
-            res[a] = ("calls", {"edge": e})
+            res[a] = ("calls", {"edge": e, "strength": _pair_strength(e)})
     return res
 
 
@@ -607,15 +623,17 @@ def _closeness(c, comp_rev):
 def _graph_source(group, src):
     if group == "mutual":
         o, r = src["own"], src["reverse"]
-        return {"type": "mutual", "label": GROUP_SRC[group], "accession": o.get("accession"), "quote": o.get("quote"),
-                "reverse": {"accession": r.get("accession"), "quote": r.get("quote")}}
+        return {"type": "mutual", "label": GROUP_SRC[group], "strength": src["strength"], "accession": o.get("accession"),
+                "quote": o.get("quote"), "own_strength": o["strength"],
+                "reverse": {"accession": r.get("accession"), "quote": r.get("quote"), "strength": r["strength"]}}
     e = src["edge"]
-    return {"type": group, "label": GROUP_SRC[group], "accession": e.get("accession"), "quote": e.get("quote")}
+    return {"type": group, "label": GROUP_SRC[group], "strength": src["strength"], "accession": e.get("accession"), "quote": e.get("quote")}
 
 
 def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
     """Итог слоя 3 по компании T (правила -- в описании PR): кандидаты из рёбер графа, порядок «взаимные -> названные T -> называющие T»
-    с близостью выручки внутри группы, выручка вне 1/10..10 от выручки T -- после всех и только до трёх; без 10-Q не берутся;
+    с близостью выручки внутри группы, выручка вне 1/10..10 от выручки T -- после всех и только до трёх; без 10-Q не берутся.
+    Сначала сильные рёбра (в диапазоне, затем вне него до трёх); слабые -- только если сильных меньше трёх, в том же порядке, до трёх;
     меньше трёх -- добор из слоя 1; рёбер нет совсем -- слой 1 целиком (до n) с пометкой."""
     out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "notes": [], "peers": []}
     reps = representatives(smap["candidates"])
@@ -663,8 +681,11 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
         return sorted(rows, key=lambda r: (GROUPS.index(r[0]), _closeness(r[2], comp_rev), r[2]["ticker"]))
 
     # диапазон применим, только если известна выручка T; иначе все кандидаты -- одна корзина (порядок: группа, тикер)
-    near = order([r for r in usable if comp_rev is None or in_range(r[2])])
-    far = order([r for r in usable if comp_rev is not None and not in_range(r[2])])
+    def part(strength, inside):
+        return order([r for r in usable if r[1]["strength"] == strength and (inside == (comp_rev is None or in_range(r[2])))])
+
+    strong_near, strong_far = part("strong", True), part("strong", False)
+    weak_near, weak_far = part("weak", True), part("weak", False)
     peers, have = [], set()
 
     def take(rows, limit):
@@ -686,10 +707,16 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
             peers.append(row)
             have.add(c["ticker"])
 
-    take(near, n)
+    take(strong_near, n)
     graph_found = bool(usable)
     if len(peers) < min(MIN_NAMED, n):
-        take(far, min(MIN_NAMED, n))
+        take(strong_far, min(MIN_NAMED, n))
+    strong_taken = len(peers)
+    take(weak_near, min(MIN_NAMED, n))      # слабые -- только добор до трёх: лимит take не даёт взять их, если сильных уже три
+    take(weak_far, min(MIN_NAMED, n))
+    if len(peers) > strong_taken:
+        out["notes"].append("сильных рёбер набралось %d из %d: добавлено слабых (названия рядом со словом о конкуренции): %d"
+                            % (strong_taken, min(MIN_NAMED, n), len(peers) - strong_taken))
     if dropped:
         out["graph_dropped"] = dropped
     if not graph_found:
@@ -716,6 +743,7 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
 def graph_md(as_of, res, status, warnings=()):
     ok = [r for r in res if "refusal" not in r]
     L = ["# Конкуренты: граф упоминаний в годовых отчётах + отрасль SEC — на %s" % as_of, "",
+         "Сначала идут сильные связи (прямое «конкурируем с…» или список конкурентов); слабые — только если сильных меньше трёх. "
          "Порядок: сначала те, кто называет друг друга конкурентами, затем названные в отчёте самой компании, затем те, кто называет "
          "конкурентом её; внутри группы — ближайшие по выручке. Выручка вне диапазона 1/10…10 от выручки компании идёт после всех "
          "и берётся только чтобы набрать три. Меньше трёх — добор по отрасли SEC. Компаний со списком: %d из %d." % (len(ok), len(res)),
@@ -736,9 +764,10 @@ def graph_md(as_of, res, status, warnings=()):
             if src["type"] == "sic":
                 tail = "%s (код %s)" % (src["label"], src.get("sic"))
             else:
-                tail = "%s, отчёт %s: «%s»" % (src["label"], src.get("accession"), src.get("quote"))
+                tail = "%s (%s), отчёт %s: «%s»" % (src["label"], STRENGTH_RU[src["strength"]], src.get("accession"), src.get("quote"))
                 if src["type"] == "mutual":
-                    tail += "; обратно, отчёт %s: «%s»" % (src["reverse"].get("accession"), src["reverse"].get("quote"))
+                    tail += "; обратно (%s), отчёт %s: «%s»" % (STRENGTH_RU[src["reverse"]["strength"]], src["reverse"].get("accession"),
+                                                              src["reverse"].get("quote"))
             chk = p.get("revenue_check") or {}
             warn = "; выручка не сверена: %s" % chk["reason"] if chk.get("status") == "unverified" else ""
             rng = "; выручка вне диапазона 1/10…10" if p.get("out_of_range") else ""
@@ -868,6 +897,11 @@ def _graph_output(a, tickers, res, smap, map_src, verify, check_status, warnings
         return 0 if got else 4
     with open(a.graph, encoding="utf-8") as f:
         graph = json.load(f)
+    bad = bad_strength_edges(graph)
+    if bad:
+        print("граф %s старого формата: у %d рёбер нет поля strength (strong/weak); силу не подставляем -- пересоберите граф peers_graph.py"
+              % (a.graph, len(bad)))
+        return 2
     if graph.get("as_of") != a.as_of:
         w = "дата графа (%s) не совпадает с --as-of (%s)" % (graph.get("as_of") or "не указана", a.as_of)
         warnings.append(w)
