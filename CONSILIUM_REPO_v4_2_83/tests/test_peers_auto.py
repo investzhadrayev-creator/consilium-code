@@ -1,0 +1,276 @@
+"""tools/peers_auto.py -- подбор конкурентов по отрасли SEC и выручке. consumer-tests, БЕЗ сети, на синтетических данных.
+
+Пины проверяют СВОЙСТВА выхода: кто попал в список и в каком порядке; чего нет -- именованный отказ, а не пустой
+список; поправка оператора видна в файле; с готовым кругом сеть не вызывается.
+"""
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(REPO), "tools"))
+
+import peers_auto as P    # noqa: E402
+
+AS_OF = "2026-12-18"
+_cik = [0]
+
+
+def cand(ticker, sic, rev, has_10q=True, cik=None, name=None):
+    _cik[0] += 1
+    return {"ticker": ticker, "cik": cik or "%010d" % _cik[0], "name": name or ticker + " Inc", "sic": sic,
+            "sic_description": "Отрасль " + str(sic), "has_10q": has_10q, "revenue": rev, "revenue_year": 2025,
+            "revenue_tag": "Revenues", "revenue_accession": "0000000000-26-%06d" % _cik[0]}
+
+
+def smap(cands, min_revenue=300e6, **kw):
+    return dict({"as_of": AS_OF, "min_revenue": min_revenue, "revenue_year": 2025, "tickers_not_found": [],
+                 "fetch_failures": [], "candidates": cands}, **kw)
+
+
+def run(cands, ticker="CO", n=5, override=None, **kw):
+    return P.build_company(ticker, smap(cands, **kw), n, override)
+
+
+class TestSelection(unittest.TestCase):
+    def test_nearest_by_log_revenue_in_order_from_nearest(self):
+        co = cand("CO", "7372", 1000e6)
+        far = [cand("F%d" % i, "7372", r) for i, r in enumerate((1e9 * 50, 400e6, 9e9, 2500e6))]
+        near = [cand("N1", "7372", 1100e6), cand("N2", "7372", 800e6), cand("N3", "7372", 1500e6)]
+        r = run([co] + far + near, n=3)
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["N1", "N2", "N3"])
+        self.assertEqual(r["level"], 4)
+        self.assertAlmostEqual(r["peers"][0]["revenue_ratio"], 1.1)
+
+    def test_log_not_difference_and_ticker_breaks_ties(self):
+        co = cand("CO", "7372", 1000e6)
+        # 2000 (x2) ближе по логарифму, чем 400 (x0.4 -> |ln|=0.92 > 0.69), хотя по модулю разности 600 < 1000
+        a, b = cand("BIG", "7372", 2000e6), cand("SMALL", "7372", 400e6)
+        t1, t2, t3 = cand("ZZ", "7372", 1250e6), cand("AA", "7372", 800e6), cand("MM", "7372", 1000e6)
+        r = run([co, a, b, t1, t2, t3], n=5)
+        self.assertEqual([p["ticker"] for p in r["peers"]][0], "MM")
+        self.assertLess([p["ticker"] for p in r["peers"]].index("BIG"), [p["ticker"] for p in r["peers"]].index("SMALL"))
+        eq = run([co, cand("B2", "7372", 2000e6), cand("A2", "7372", 500e6), cand("C2", "7372", 1000e6)], n=2)
+        self.assertEqual([p["ticker"] for p in eq["peers"]], ["C2", "A2"])   # |ln2|=|ln0.5|: по алфавиту
+
+    def test_peer_row_carries_provenance(self):
+        r = run([cand("CO", "7372", 1000e6)] + [cand("P%d" % i, "7372", 900e6 + i) for i in range(3)])
+        for p in r["peers"]:
+            for k in ("ticker", "name", "revenue", "revenue_ratio", "sic", "revenue_accession"):
+                self.assertTrue(p[k], k)
+        self.assertEqual((r["sic"], r["revenue_year"], r["revenue_tag"]), ("7372", 2025, "Revenues"))
+
+
+class TestWidening(unittest.TestCase):
+    def test_fewer_than_three_at_4_digits_goes_to_3_digits(self):
+        c = [cand("CO", "7372", 1e9), cand("A", "7372", 1e9), cand("B", "7372", 1.1e9),
+             cand("C", "7371", 1e9), cand("D", "7379", 1e9), cand("X", "7100", 1e9)]
+        r = run(c)
+        self.assertEqual(r["level"], 3)
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["A", "B", "C", "D"])
+
+    def test_fewer_than_three_at_3_digits_goes_to_2_digits_and_two_is_the_floor(self):
+        c = [cand("CO", "7372", 1e9), cand("A", "7372", 1e9), cand("C", "7311", 1e9), cand("X", "8000", 1e9)]
+        r = run(c)
+        self.assertEqual(r["level"], 2)
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["A", "C"])   # 2 < 3, но больше расширять некуда
+
+    def test_three_at_4_digits_does_not_widen(self):
+        c = [cand("CO", "7372", 1e9)] + [cand("A%d" % i, "7372", 1e9) for i in range(3)] + [cand("W", "7371", 1e9)]
+        r = run(c)
+        self.assertEqual(r["level"], 4)
+        self.assertNotIn("W", [p["ticker"] for p in r["peers"]])
+
+
+class TestEligibility(unittest.TestCase):
+    def test_no_10q_below_threshold_self_and_second_share_class_are_not_taken(self):
+        co = cand("GOOG", "7370", 1e9, cik="0000000001")
+        c = [co, cand("GOOGL", "7370", 1e9, cik="0000000001"), cand("NOQ", "7370", 1e9, has_10q=False),
+             cand("SMALL", "7370", 299e6), cand("EDGE", "7370", 300e6), cand("OK1", "7370", 1e9), cand("OK2", "7370", 1e9)]
+        r = run(c, ticker="GOOG")
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["EDGE", "OK1", "OK2"])
+
+    def test_two_share_classes_of_a_candidate_are_one_company(self):
+        c = [cand("CO", "7370", 1e9), cand("BRKB", "7370", 1e9, cik="0000000099"), cand("BRKA", "7370", 1e9, cik="0000000099"),
+             cand("X", "7370", 1e9), cand("Y", "7370", 1e9)]
+        r = run(c)
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["BRKA", "X", "Y"])
+
+    def test_candidate_without_revenue_or_with_zero_revenue_is_not_taken(self):
+        c = [cand("CO", "7370", 1e9), cand("NONE", "7370", None), cand("ZERO", "7370", 0), cand("A", "7370", 1e9)]
+        self.assertEqual([p["ticker"] for p in run(c)["peers"]], ["A"])
+
+
+class TestRefusals(unittest.TestCase):
+    def test_no_sic_is_named_refusal_without_list(self):
+        r = run([cand("VOO", None, None), cand("A", "7370", 1e9)], ticker="VOO")
+        self.assertIn("не операционная компания", r["refusal"]["reason"])
+        self.assertNotIn("peers", r)
+
+    def test_ticker_not_in_sec_is_named_refusal(self):
+        r = run([cand("A", "7370", 1e9)], ticker="VOO", tickers_not_found=["VOO"])
+        self.assertIn("не операционная компания", r["refusal"]["reason"])
+        self.assertNotIn("peers", r)
+
+    def test_no_company_revenue_is_named_refusal_not_empty_list(self):
+        r = run([cand("CO", "7370", None), cand("A", "7370", 1e9), cand("B", "7370", 1e9), cand("C", "7370", 1e9)])
+        self.assertIn("нет выручки", r["refusal"]["reason"])
+        self.assertNotIn("peers", r)
+
+    def test_no_candidate_even_at_two_digits_is_named_refusal(self):
+        r = run([cand("CO", "7370", 1e9), cand("A", "2000", 1e9), cand("B", "7370", 1e6)])
+        self.assertIn("ни одного кандидата", r["refusal"]["reason"])
+        self.assertNotIn("peers", r)
+
+    def test_one_refusal_does_not_stop_the_rest(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = os.path.join(d, "m.json")
+            json.dump(smap([cand("CO", "7370", 1e9), cand("A", "7370", 1e9)]), open(m, "w"))
+            rc = P.main(["--as-of", AS_OF, "--tickers", "VOO,CO", "--sic-map", m, "--override", os.path.join(d, "no.csv"),
+                         "--out-dir", d])
+            doc = json.load(open(os.path.join(d, "PEERS_%s.json" % AS_OF)))
+        self.assertEqual(rc, 0)
+        self.assertIn("refusal", doc["companies"][0])
+        self.assertEqual([p["ticker"] for p in doc["companies"][1]["peers"]], ["A"])
+
+
+class TestOverride(unittest.TestCase):
+    CANDS = [cand("CO", "7370", 1e9), cand("A", "7370", 1e9), cand("B", "7370", 1.1e9), cand("C", "7370", 1.2e9),
+             cand("Z", "8000", 5e9)]
+
+    def test_add_adds_remove_removes_and_file_says_so(self):
+        r = run(self.CANDS, override={"CO": {"add": ["Z"], "remove": ["A", "NOPE"]}})
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["B", "C", "Z"])
+        mo = r["manual_override"]
+        self.assertEqual((mo["add"], mo["remove"], mo["remove_not_in_list"]), (["Z"], ["A"], ["NOPE"]))
+        self.assertTrue(mo["file"])
+
+    def test_added_ticker_unknown_to_circle_is_flagged_not_filled(self):
+        r = run(self.CANDS, override={"CO": {"add": ["GHOST"], "remove": []}})
+        g = [p for p in r["peers"] if p["ticker"] == "GHOST"][0]
+        self.assertTrue(g["manual_unverified"])
+        self.assertIsNone(g["revenue"])
+
+    def test_without_override_result_is_purely_automatic(self):
+        r = run(self.CANDS)
+        self.assertIsNone(r["manual_override"])
+        self.assertEqual(r, run(self.CANDS, override={"OTHER": {"add": ["Z"], "remove": []}}))
+
+    def test_override_reaches_md(self):
+        r = run(self.CANDS, override={"CO": {"add": ["Z"], "remove": ["A"]}})
+        self.assertIn("ручная поправка оператора", P.peers_md(AS_OF, [r]))
+
+    def test_override_csv_reader_and_missing_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(P.read_override(os.path.join(d, "none.csv")))
+            p = os.path.join(d, "o.csv")
+            open(p, "w").write("ticker,add,remove\nco,x;y,a\n")
+            self.assertEqual(P.read_override(p), {"CO": {"add": ["X", "Y"], "remove": ["A"]}})
+
+
+class TestSicMapNoNetwork(unittest.TestCase):
+    def test_with_sic_map_network_is_not_called(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            m = os.path.join(d, "m.json")
+            json.dump(smap([cand("CO", "7370", 1e9), cand("A", "7370", 1e9)]), open(m, "w"))
+            rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", os.path.join(d, "no.csv"),
+                         "--out-dir", d], get=lambda u: calls.append(u))
+            self.assertEqual(os.listdir(d).count("SIC_MAP_%s.json" % AS_OF), 0)
+        self.assertEqual((rc, calls), (0, []))
+
+    def test_map_with_higher_threshold_than_requested_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = os.path.join(d, "m.json")
+            json.dump(smap([cand("CO", "7370", 1e9)], min_revenue=300e6), open(m, "w"))
+            self.assertEqual(P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--min-revenue", "1",
+                                     "--out-dir", d]), 2)
+
+
+class TestMd(unittest.TestCase):
+    def test_md_has_a_row_per_company_including_refusals(self):
+        c = [cand("CO", "7370", 1e9), cand("A", "7370", 1e9), cand("VOO", None, None)]
+        res = [run(c, "CO"), run(c, "VOO"), run(c, "MISSING")]
+        md = P.peers_md(AS_OF, res)
+        for t in ("CO", "VOO", "MISSING"):
+            self.assertEqual(sum(1 for ln in md.splitlines() if ln.startswith("| %s |" % t)), 1, t)
+        self.assertIn("не операционная компания", md)
+
+
+class TestBuildSicMap(unittest.TestCase):
+    """Построение круга на поддельном ответе SEC: год среза, приоритет тегов, 10-Q по дате, отказ при сбое сети."""
+
+    def fake(self, frames, fail=None, fail_tag=None):
+        calls = []
+        tickers = {"0": {"cik_str": 1, "ticker": "CO", "title": "Co"}, "1": {"cik_str": 2, "ticker": "AA", "title": "Aa"},
+                   "2": {"cik_str": 3, "ticker": "SM", "title": "Small"}, "3": {"cik_str": 4, "ticker": "FOR", "title": "For"}}
+        sub = {1: ("7370", ["10-Q"], ["2026-05-01"]), 2: ("7370", ["10-K", "10-Q"], ["2026-02-01", "2026-12-30"]),
+               3: ("7370", ["10-Q"], ["2026-05-01"]), 4: ("7370", ["20-F"], ["2026-03-01"])}
+
+        def get(url):
+            calls.append(url)
+            if url == P.TICKERS_URL:
+                return tickers
+            if "/frames/" in url:
+                year = url.split("CY")[1][:4]
+                tag = url.split("/us-gaap/")[1].split("/")[0]
+                if fail and (fail_tag is None or tag == fail_tag):
+                    raise fail
+                if (tag, year) in frames:
+                    return {"data": frames[(tag, year)]}
+                e = Exception("404")
+                e.code = 404
+                raise e
+            cik = int(url.split("CIK")[1][:10])
+            s, f, d = sub[cik]
+            return {"name": "N%d" % cik, "sic": s, "sicDescription": "D", "filings": {"recent": {"form": f, "filingDate": d}}}
+        return get, calls
+
+    def test_latest_nonempty_year_tag_priority_and_10q_by_date(self):
+        R = "RevenueFromContractWithCustomerExcludingAssessedTax"
+        frames = {(R, "2025"): [{"cik": 1, "val": 1000e6, "accn": "A1"}, {"cik": 3, "val": 10e6, "accn": "A3"}],
+                  ("Revenues", "2025"): [{"cik": 1, "val": 5e9, "accn": "OTHER"}, {"cik": 2, "val": 900e6, "accn": "A2"},
+                                         {"cik": 4, "val": 900e6, "accn": "A4"}]}
+        get, calls = self.fake(frames)
+        m = P.build_sic_map(get, AS_OF, 300e6, {"CO"})
+        by = {c["ticker"]: c for c in m["candidates"]}
+        self.assertEqual(m["revenue_year"], 2025)
+        self.assertEqual((by["CO"]["revenue"], by["CO"]["revenue_tag"], by["CO"]["revenue_accession"]), (1000e6, R, "A1"))
+        self.assertTrue(by["CO"]["has_10q"])
+        self.assertFalse(by["AA"]["has_10q"])          # 10-Q подан после as-of
+        self.assertFalse(by["FOR"]["has_10q"])         # только 20-F
+        self.assertNotIn("SM", by)                     # ниже порога и не из списка: карточка не запрашивалась
+        self.assertFalse([u for u in calls if "CIK0000000003" in u])
+
+    def test_network_failure_is_a_stop_not_an_empty_circle(self):
+        get, _ = self.fake({}, fail=RuntimeError("timeout"))
+        with self.assertRaises(P.MapError):
+            P.build_sic_map(get, AS_OF, 300e6, {"CO"})
+
+    def test_failure_of_a_later_tag_is_a_stop_not_a_partial_circle(self):
+        R = "RevenueFromContractWithCustomerExcludingAssessedTax"
+        get, _ = self.fake({(R, "2025"): [{"cik": 1, "val": 1000e6, "accn": "A1"}]}, fail=RuntimeError("timeout"), fail_tag="Revenues")
+        with self.assertRaises(P.MapError):
+            P.build_sic_map(get, AS_OF, 300e6, {"CO"})
+
+    def test_all_years_empty_is_a_stop(self):
+        get, _ = self.fake({})
+        with self.assertRaises(P.MapError):
+            P.build_sic_map(get, AS_OF, 300e6, {"CO"})
+
+    def test_main_without_user_agent_does_not_touch_network(self):
+        old = os.environ.pop("SEC_USER_AGENT", None)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(P.main(["--as-of", AS_OF, "--tickers", "CO", "--out-dir", d]), 2)
+        finally:
+            if old is not None:
+                os.environ["SEC_USER_AGENT"] = old
+
+
+if __name__ == "__main__":
+    unittest.main()
