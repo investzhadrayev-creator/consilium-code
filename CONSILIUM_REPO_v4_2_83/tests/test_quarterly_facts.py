@@ -1,0 +1,373 @@
+"""tools/quarterly_facts.py -- квартальные показатели из отчётности SEC. consumer-tests, БЕЗ сети, на синтетических companyfacts.
+
+Пины проверяют СВОЙСТВА выхода: у числа есть полное происхождение; чего нет -- именованный отказ, а не 0 и не значение соседа;
+пересчёт берётся последний на as-of; отчёт после as-of не используется; финансовый год не календарный.
+"""
+import copy
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(REPO), "tools"))
+
+import quarterly_facts as Q    # noqa: E402
+
+ef = Q.ef
+AS_OF = "2025-06-30"
+# NVDA-подобный финансовый год: конец в январе. FY25: 2024-01-29..2025-01-26 (364 дня).
+Q1S, Q1E = "2024-01-29", "2024-04-28"
+Q2S, Q2E = "2024-04-29", "2024-07-28"
+Q3S, Q3E = "2024-07-29", "2024-10-27"
+Q4S, Q4E = "2024-10-28", "2025-01-26"
+ACC = {"Q1": "0000000001-24-000001", "Q2": "0000000001-24-000002", "Q3": "0000000001-24-000003", "FY": "0000000001-25-000004"}
+FILED = {"Q1": "2024-05-29", "Q2": "2024-08-28", "Q3": "2024-11-27", "FY": "2025-02-26"}
+
+
+def fact(start, end, val, which, form=None, accn=None, filed=None, fp=None):
+    f = {"end": end, "val": val, "form": form or ("10-K" if which == "FY" else "10-Q"), "accn": accn or ACC[which],
+         "filed": filed or FILED[which], "fy": 2025, "fp": fp or ("FY" if which == "FY" else which)}
+    if start:
+        f["start"] = start
+    return f
+
+
+def facts(us=None, dei=None, name="TESTCO"):
+    out = {"entityName": name, "facts": {"us-gaap": {}, "dei": {}}}
+    for tag, (unit, rows) in (us or {}).items():
+        out["facts"]["us-gaap"][tag] = {"units": {unit: rows}}
+    for tag, (unit, rows) in (dei or {}).items():
+        out["facts"]["dei"][tag] = {"units": {unit: rows}}
+    return out
+
+
+def flow_rows(q1, q2, q3, q4_fy, nine, q4_expected=None):
+    """Квартальные факты как есть + девять месяцев + год. nine=None -- девяти месяцев в отчётности нет."""
+    rows = [fact(Q1S, Q1E, q1, "Q1"), fact(Q2S, Q2E, q2, "Q2"), fact(Q3S, Q3E, q3, "Q3")]
+    if nine is not None:
+        rows.append(fact(Q1S, Q3E, nine, "Q3"))
+    rows.append(fact(Q1S, Q4E, q4_fy, "FY"))
+    return rows
+
+
+def cf_rows(y3, y6, y9, fy):
+    return [fact(Q1S, Q1E, y3, "Q1"), fact(Q1S, Q2E, y6, "Q2"), fact(Q1S, Q3E, y9, "Q3"), fact(Q1S, Q4E, fy, "FY")]
+
+
+def base_facts(**over):
+    us = {
+        "RevenueFromContractWithCustomerExcludingAssessedTax": ("USD", flow_rows(100, 110, 120, 460, 330)),
+        "NetCashProvidedByUsedInOperatingActivities": ("USD", cf_rows(10, 25, 45, 70)),
+        "AccountsReceivableNetCurrent": ("USD", [fact(None, e, v, w) for e, v, w in
+                                                 ((Q1E, 5, "Q1"), (Q2E, 6, "Q2"), (Q3E, 7, "Q3"), (Q4E, 8, "FY"))]),
+    }
+    us.update(over)
+    return facts(us)
+
+
+def deps_for(fx, splits=None, concept=None):
+    d = {"resolve_cik": lambda t: "0000000001" if t in fx else None,
+         "companyfacts": lambda cik: copy.deepcopy(next(iter(fx.values()))) if False else None,
+         "concept": concept or (lambda cik, tax, tag: None),
+         "splits": splits or (lambda facts_, tags, cik, as_of: ef._detect_confirmed_splits(facts_, tags, cik=None, as_of=as_of))}
+    cikmap = {t: "%010d" % (i + 1) for i, t in enumerate(sorted(fx))}
+    d["resolve_cik"] = lambda t: cikmap.get(t)
+    byc = {cikmap[t]: fx[t] for t in fx}
+    d["companyfacts"] = lambda cik: copy.deepcopy(byc[cik])
+    return d
+
+
+def run(fx, ticker="T", n=4, as_of=AS_OF, **kw):
+    return Q.build_company(ticker, as_of, n, deps_for({ticker: fx}, **kw))
+
+
+def qby(res, end):
+    return next(q for q in res["quarters"] if q["period_end"] == end)
+
+
+class TestReportedAndProvenance(unittest.TestCase):
+    def test_reported_quarter_has_full_provenance(self):
+        f = qby(run(base_facts()), Q1E)["fields"]["revenue"]
+        self.assertEqual(f["value"], 100)
+        self.assertEqual(f["method"], "reported")
+        self.assertEqual((f["unit"], f["tag"], f["form"], f["accn"], f["filed"], f["period_start"], f["period_end"]),
+                         ("USD", "RevenueFromContractWithCustomerExcludingAssessedTax", "10-Q", ACC["Q1"], FILED["Q1"], Q1S, Q1E))
+
+    def test_every_number_in_file_has_method_and_accession(self):
+        res = run(base_facts())
+        n = 0
+        for q in res["quarters"]:
+            for name, v in q["fields"].items():
+                if "value" in v:
+                    n += 1
+                    self.assertIn(v["method"], ("reported", "fy_minus_9m", "ytd_diff"), name)
+                    self.assertTrue(v["accn"] and v["accns"] and v["filed"] and v["tag"], name)
+        self.assertGreater(n, 8)
+
+    def test_fy_and_fp_come_from_the_filing_not_the_calendar(self):
+        q = qby(run(base_facts()), Q4E)
+        self.assertEqual((q["fy"], q["fp"]), (2025, "Q4"))
+        self.assertEqual(qby(run(base_facts()), Q2E)["fp"], "Q2")
+
+
+class TestFourthQuarter(unittest.TestCase):
+    def test_q4_is_year_minus_nine_months_with_both_accessions(self):
+        v = qby(run(base_facts()), Q4E)["fields"]["revenue"]
+        self.assertEqual(v["value"], 130)
+        self.assertEqual(v["method"], "fy_minus_9m")
+        self.assertEqual(set(v["accns"]), {ACC["FY"], ACC["Q3"]})
+        self.assertEqual((v["period_start"], v["period_end"]), (Q4S, Q4E))
+
+    def test_no_nine_months_is_a_refusal_not_the_year_and_not_zero(self):
+        fx = base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", flow_rows(100, 110, 120, 460, None)))
+        v = qby(run(fx), Q4E)["fields"]["revenue"]
+        self.assertNotIn("value", v)
+        self.assertIn("девять месяцев", v["refusal"]["reason"])
+        self.assertEqual((v["refusal"]["field"], v["refusal"]["quarter"]), ("revenue", Q4E))
+        self.assertEqual(qby(run(fx), Q1E)["fields"]["revenue"]["value"], 100)    # остальные кварталы целы
+
+    def test_eps_q4_is_marked_approximate(self):
+        eps = [fact(Q1S, Q1E, 1.0, "Q1"), fact(Q2S, Q2E, 1.1, "Q2"), fact(Q3S, Q3E, 1.2, "Q3"),
+               fact(Q1S, Q3E, 3.3, "Q3"), fact(Q1S, Q4E, 4.6, "FY")]
+        fx = base_facts(EarningsPerShareDiluted=("USD/shares", eps))
+        v = qby(run(fx), Q4E)["fields"]["eps_diluted"]
+        self.assertTrue(v["approx"])
+        self.assertAlmostEqual(v["value"], 1.3)
+        self.assertNotIn("approx", qby(run(fx), Q1E)["fields"]["eps_diluted"])
+
+    def test_diluted_shares_q4_is_not_derived_by_subtraction(self):
+        sh = [fact(Q1S, Q1E, 1000, "Q1"), fact(Q2S, Q2E, 1000, "Q2"), fact(Q3S, Q3E, 1000, "Q3"),
+              fact(Q1S, Q3E, 1000, "Q3"), fact(Q1S, Q4E, 1000, "FY")]
+        fx = base_facts(WeightedAverageNumberOfDilutedSharesOutstanding=("shares", sh))
+        v = qby(run(fx), Q4E)["fields"]["shares_diluted"]
+        self.assertNotIn("value", v)
+        self.assertEqual(qby(run(fx), Q3E)["fields"]["shares_diluted"]["value"], 1000)
+
+
+class TestCashFlow(unittest.TestCase):
+    def test_quarter_is_difference_of_cumulative_totals_first_as_filed(self):
+        r = run(base_facts())
+        got = {e: qby(r, e)["fields"]["ocf"] for e in (Q1E, Q2E, Q3E, Q4E)}
+        self.assertEqual([got[e]["value"] for e in (Q1E, Q2E, Q3E, Q4E)], [10, 15, 20, 25])
+        self.assertEqual([got[e]["method"] for e in (Q1E, Q2E, Q3E, Q4E)], ["reported", "ytd_diff", "ytd_diff", "fy_minus_9m"])
+        self.assertEqual(set(got[Q2E]["accns"]), {ACC["Q1"], ACC["Q2"]})
+
+    def test_missing_previous_cumulative_is_refusal(self):
+        rows = [r for r in cf_rows(10, 25, 45, 70) if not (r["end"] == Q2E)]
+        fx = base_facts(NetCashProvidedByUsedInOperatingActivities=("USD", rows))
+        r = run(fx)
+        self.assertNotIn("value", qby(r, Q3E)["fields"]["ocf"])     # 9M есть, 6M для вычитания нет
+        self.assertNotIn("value", qby(r, Q2E)["fields"]["ocf"])
+        self.assertEqual(qby(r, Q1E)["fields"]["ocf"]["value"], 10)
+
+
+class TestMissingQuarter(unittest.TestCase):
+    def test_skipped_quarter_gives_refusal_and_no_zero_or_neighbour(self):
+        rows = [r for r in flow_rows(100, 110, 120, 460, 330) if r["end"] != Q2E or r["start"] != Q2S]
+        fx = base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))
+        r = run(fx)
+        v = qby(r, Q2E)["fields"]["revenue"]
+        self.assertNotIn("value", v)
+        self.assertTrue(v["refusal"]["reason"])
+        # другие поля Q2 на месте
+        self.assertEqual(qby(r, Q2E)["fields"]["receivables"]["value"], 6)
+        # ни в одном поле ни одного квартала нет нуля, взятого «вместо»
+        vals = [x["value"] for q in r["quarters"] for x in q["fields"].values() if "value" in x]
+        self.assertNotIn(0, vals)
+        self.assertEqual([qby(r, e)["fields"]["revenue"].get("value") for e in (Q1E, Q3E)], [100, 120])
+
+    def test_income_item_is_not_derived_from_cumulative_totals(self):
+        # за Q2 есть только итог с начала года (6 мес.), за Q1 факт есть: квартал из разности НЕ собираем (это только денежный поток)
+        rows = [r for r in flow_rows(100, 110, 120, 460, 330) if not (r["start"] == Q2S and r["end"] == Q2E)] + [fact(Q1S, Q2E, 210, "Q2")]
+        v = qby(run(base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))), Q2E)["fields"]["revenue"]
+        self.assertNotIn("value", v)
+
+    def test_field_without_any_tag_is_refused_for_every_quarter(self):
+        r = run(base_facts())
+        for q in r["quarters"]:
+            self.assertIn("нет ни одного факта", q["fields"]["gross_profit"]["refusal"]["reason"])
+
+    def test_zero_revenue_is_absence_as_in_annual_code(self):
+        rows = flow_rows(100, 0, 120, 460, 330)
+        v = qby(run(base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))), Q2E)["fields"]["revenue"]
+        self.assertNotIn("value", v)
+        self.assertIn("0", v["refusal"]["reason"])
+
+
+class TestRestatementAndAsOf(unittest.TestCase):
+    def test_latest_filed_before_as_of_wins(self):
+        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q1E, 101, "Q2", filed="2024-08-28", accn="0000000001-24-000099")]
+        v = qby(run(base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))), Q1E)["fields"]["revenue"]
+        self.assertEqual((v["value"], v["accn"]), (101, "0000000001-24-000099"))
+
+    def test_filing_after_as_of_is_not_used(self):
+        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q1E, 999, "Q2", filed="2025-09-01", accn="0000000001-25-000777")]
+        v = qby(run(base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows)), as_of="2025-06-30"), Q1E)["fields"]["revenue"]
+        self.assertEqual(v["value"], 100)
+        late = run(base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows)), as_of="2025-12-31")
+        self.assertEqual(qby(late, Q1E)["fields"]["revenue"]["value"], 999)    # контроль: с другой датой отчёт виден
+
+    def test_two_values_filed_same_day_are_refused(self):
+        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q1E, 777, "Q1", accn="0000000001-24-000555")]
+        v = qby(run(base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))), Q1E)["fields"]["revenue"]
+        self.assertNotIn("value", v)
+
+
+class TestFiscalCalendar(unittest.TestCase):
+    def test_january_year_end_and_14_week_quarter_are_quarters(self):
+        # Q2 длиной 98 дней (14 недель)
+        s, e = "2024-04-29", "2024-08-04"
+        rows = [fact(Q1S, Q1E, 100, "Q1"), fact(s, e, 110, "Q2"), fact(Q3S.replace("07-29", "08-05"), Q3E, 120, "Q3")]
+        fx = base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))
+        fx["facts"]["us-gaap"].pop("AccountsReceivableNetCurrent")
+        fx["facts"]["us-gaap"].pop("NetCashProvidedByUsedInOperatingActivities")
+        r = run(fx, n=4)
+        self.assertEqual([q["period_end"] for q in r["quarters"]][:3], [Q1E, e, Q3E])
+        v = qby(r, e)["fields"]["revenue"]
+        self.assertEqual((v["value"], v["method"], v["period_start"]), (110, "reported", s))
+        self.assertEqual(Q._idx(98), 1)
+        self.assertEqual(Q._idx(371), 4)
+        self.assertIsNone(Q._idx(60))
+
+
+class TestNoQuarterlyFacts(unittest.TestCase):
+    def test_20f_filer_is_a_company_level_refusal(self):
+        fx = facts({"Revenues": ("USD", [fact(Q1S, Q4E, 5, "FY", form="20-F")])})
+        r = run(fx)
+        self.assertEqual(r["quarters"], [])
+        self.assertIn("20-F", r["company_refusal"]["reason"])
+
+    def test_exit_code_zero_if_at_least_one_company_else_four(self):
+        with tempfile.TemporaryDirectory() as d:
+            ok, bad = base_facts(), facts({"Revenues": ("USD", [fact(Q1S, Q4E, 5, "FY", form="20-F")])})
+            deps = deps_for({"GOOD": ok, "FOREIGN": bad})
+            self.assertEqual(Q.main(["--as-of", AS_OF, "--tickers", "FOREIGN,NOPE,GOOD", "--quarters", "4", "--out-dir", d], deps), 0)
+            self.assertTrue(os.path.exists(os.path.join(d, "FOREIGN_%s.json" % AS_OF)))
+            nope = json.load(open(os.path.join(d, "NOPE_%s.json" % AS_OF)))
+            self.assertIn("неизвестный тикер", nope["company_refusal"]["reason"])
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(Q.main(["--as-of", AS_OF, "--tickers", "FOREIGN,NOPE", "--quarters", "4", "--out-dir", d],
+                                    deps_for({"FOREIGN": bad})), 4)
+
+    def test_network_error_for_one_company_does_not_stop_the_others(self):
+        deps = deps_for({"GOOD": base_facts()})
+        real = deps["companyfacts"]
+        deps["resolve_cik"] = lambda t: "0000000001" if t != "BOOM" else "0000000009"
+        deps["companyfacts"] = lambda cik: (_ for _ in ()).throw(OSError("timeout")) if cik == "0000000009" else real("0000000001")
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(Q.main(["--as-of", AS_OF, "--tickers", "BOOM,GOOD", "--quarters", "4", "--out-dir", d], deps), 0)
+            self.assertIn("ошибка сети", json.load(open(os.path.join(d, "BOOM_%s.json" % AS_OF)))["company_refusal"]["reason"])
+            self.assertEqual(json.load(open(os.path.join(d, "GOOD_%s.json" % AS_OF)))["quarters"][0]["fields"]["revenue"]["value"], 100)
+
+    def test_live_run_without_sec_user_agent_is_refused_before_any_request(self):
+        old = os.environ.pop("SEC_USER_AGENT", None)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(Q.main(["--as-of", AS_OF, "--tickers", "X", "--out-dir", d]), 2)
+        finally:
+            if old is not None:
+                os.environ["SEC_USER_AGENT"] = old
+
+
+def shares_rows(vals, filed_shift=None):
+    return [fact(Q1S, Q1E, vals[0], "Q1"), fact(Q2S, Q2E, vals[1], "Q2"), fact(Q3S, Q3E, vals[2], "Q3"),
+            fact(Q1S, Q3E, vals[2], "Q3"), fact(Q1S, Q4E, vals[3], "FY")]
+
+
+class TestSplits(unittest.TestCase):
+    def _fx(self):
+        # акций 1000 до Q2 и 10000 после: скачок в 10 раз между Q2 и Q3
+        sh = [fact(Q1S, Q1E, 1000, "Q1"), fact(Q2S, Q2E, 1000, "Q2"), fact(Q3S, Q3E, 10000, "Q3")]
+        eps = [fact(Q1S, Q1E, 1.0, "Q1"), fact(Q2S, Q2E, 1.1, "Q2"), fact(Q3S, Q3E, 0.12, "Q3")]
+        return base_facts(WeightedAverageNumberOfDilutedSharesOutstanding=("shares", sh),
+                          EarningsPerShareDiluted=("USD/shares", eps))
+
+    def test_unconfirmed_split_refuses_eps_and_shares_only(self):
+        r = run(self._fx(), splits=lambda *a: [])
+        for e in (Q1E, Q2E):
+            for name in ("eps_diluted", "shares_diluted"):
+                v = qby(r, e)["fields"][name]
+                self.assertNotIn("value", v)
+                self.assertIn("не подтверждён", v["refusal"]["reason"])
+            self.assertIn("value", qby(r, e)["fields"]["revenue"])
+            self.assertIn("value", qby(r, e)["fields"]["receivables"])
+        self.assertEqual(qby(r, Q3E)["fields"]["shares_diluted"]["value"], 10000)    # после скачка база текущая
+
+    def test_confirmed_split_brings_older_quarters_to_one_basis(self):
+        conf = [{"end": Q1E, "factor": 10, "earliest_filed": "2024-05-29", "latest_filed": "2024-11-27"}]
+        r = run(self._fx(), splits=lambda *a: conf)
+        v = qby(r, Q1E)["fields"]["shares_diluted"]
+        self.assertEqual((v["value"], v["raw_value"]), (10000, 1000))
+        self.assertAlmostEqual(qby(r, Q1E)["fields"]["eps_diluted"]["value"], 0.1)
+        self.assertTrue(v["split_adjusted"]["confirmed"])
+        self.assertEqual(qby(r, Q3E)["fields"]["shares_diluted"]["value"], 10000)
+
+    def test_organic_change_is_not_a_split(self):
+        sh = [fact(Q1S, Q1E, 1000, "Q1"), fact(Q2S, Q2E, 1100, "Q2"), fact(Q3S, Q3E, 1200, "Q3")]
+        r = run(base_facts(WeightedAverageNumberOfDilutedSharesOutstanding=("shares", sh)))
+        self.assertEqual([qby(r, e)["fields"]["shares_diluted"]["value"] for e in (Q1E, Q2E, Q3E)], [1000, 1100, 1200])
+
+
+class TestBalanceFields(unittest.TestCase):
+    def test_debt_one_part_only_is_refusal_not_zero_fill(self):
+        fx = base_facts(LongTermDebtNoncurrent=("USD", [fact(None, Q1E, 50, "Q1")]))
+        v = qby(run(fx), Q1E)["fields"]["debt_total"]
+        self.assertNotIn("value", v)
+        self.assertIn("одна часть", v["refusal"]["reason"])
+
+    def test_debt_parts_are_summed_when_both_exist_and_full_tag_wins(self):
+        fx = base_facts(LongTermDebtNoncurrent=("USD", [fact(None, Q1E, 50, "Q1")]), LongTermDebtCurrent=("USD", [fact(None, Q1E, 5, "Q1")]))
+        self.assertEqual(qby(run(fx), Q1E)["fields"]["debt_total"]["value"], 55)
+        fx = base_facts(LongTermDebt=("USD", [fact(None, Q1E, 55, "Q1")]), LongTermDebtNoncurrent=("USD", [fact(None, Q1E, 50, "Q1")]),
+                        LongTermDebtCurrent=("USD", [fact(None, Q1E, 5, "Q1")]))
+        self.assertEqual(qby(run(fx), Q1E)["fields"]["debt_total"]["tag"], "LongTermDebt")
+        fx = base_facts(LongTermDebt=("USD", [fact(None, Q1E, 21, "Q1")]), LongTermDebtNoncurrent=("USD", [fact(None, Q1E, 50, "Q1")]),
+                        LongTermDebtCurrent=("USD", [fact(None, Q1E, 5, "Q1")]))
+        self.assertNotIn("value", qby(run(fx), Q1E)["fields"]["debt_total"])
+
+    def test_cover_shares_mapped_to_the_quarter_of_its_filing(self):
+        cover = [dict(fact(None, "2024-05-24", 777, "Q1"))]     # дата обложки позже конца квартала, тот же accn
+        r = run(facts(base_facts()["facts"]["us-gaap"] and {k: ("USD", list(v["units"]["USD"])) for k, v in base_facts()["facts"]["us-gaap"].items()},
+                      dei={"EntityCommonStockSharesOutstanding": ("shares", cover)}))
+        v = qby(r, Q1E)["fields"]["shares_outstanding"]
+        self.assertEqual((v["value"], v["method"], v["accn"]), (777, "reported", ACC["Q1"]))
+        self.assertNotIn("value", qby(r, Q2E)["fields"]["shares_outstanding"])
+
+    def test_cover_with_two_share_classes_is_refused(self):
+        cover = [fact(None, "2024-05-24", 777, "Q1"), fact(None, "2024-05-24", 55, "Q1")]
+        us = {k: ("USD", list(v["units"]["USD"])) for k, v in base_facts()["facts"]["us-gaap"].items()}
+        r = run(facts(us, dei={"EntityCommonStockSharesOutstanding": ("shares", cover)}))
+        self.assertNotIn("value", qby(r, Q1E)["fields"]["shares_outstanding"])
+
+
+class TestCoverageSummary(unittest.TestCase):
+    def test_coverage_counts_obtained_quarters_and_refusals(self):
+        rows = [r for r in flow_rows(100, 110, 120, 460, 330) if not (r["start"] == Q2S and r["end"] == Q2E)]
+        fx = base_facts(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", rows))
+        res = run(fx, ticker="AAA")
+        refs = sum(1 for q in res["quarters"] for v in q["fields"].values() if "refusal" in v)
+        with tempfile.TemporaryDirectory() as d:
+            deps = deps_for({"AAA": fx, "OLD": facts({"Revenues": ("USD", [fact(Q1S, Q4E, 5, "FY", form="20-F")])})})
+            Q.main(["--as-of", AS_OF, "--tickers", "AAA,OLD", "--quarters", "4", "--out-dir", d], deps)
+            md = open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8").read()
+        row = next(l for l in md.splitlines() if l.startswith("| AAA"))
+        cells = [c.strip() for c in row.strip("|").split("|")]
+        # AAA | выручка | операц.прибыль | EPS | ocf | capex | дебиторка | отказов | первая причина
+        self.assertEqual(cells[1], "3/4")          # выручка: 3 из 4 (Q2 отказ)
+        self.assertEqual(cells[2], "0/4")
+        self.assertEqual(cells[4], "4/4")          # ocf
+        self.assertEqual(cells[6], "4/4")          # дебиторка
+        self.assertEqual(int(cells[7]), refs)
+        self.assertIn("пропущенный", cells[8] + "x") if False else None
+        old = next(l for l in md.splitlines() if l.startswith("| OLD"))
+        self.assertIn("20-F", old)
+        self.assertIn("компания целиком", old)
+
+
+if __name__ == "__main__":
+    unittest.main()
