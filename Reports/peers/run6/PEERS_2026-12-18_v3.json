@@ -1,0 +1,4388 @@
+{
+ "as_of": "2026-12-18",
+ "n": 5,
+ "min_named": 3,
+ "sic_map": "Reports/peers/run6/SIC_MAP_2026-12-18.json",
+ "graph_file": "Reports/peers/run6/GRAPH_2026-12-18.json",
+ "warnings": [],
+ "revenue_check": "выполнена",
+ "companies": [
+  {
+   "ticker": "ADBE",
+   "name": "ADOBE INC.",
+   "cik": "0000796343",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "FIG",
+     "name": "Figma, Inc.",
+     "revenue": 1055788000,
+     "revenue_ratio": 0.04441869662165005,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 1055788000,
+      "own_revenue": 1055788000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-009228",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-009228",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0000796343-26-000003",
+      "quote": ", which was amended on February 23, 2024, alleges that certain public statements made by Adobe during the Class Period related to competition from Figma and the adequacy of Adobe's existing offerings to counter harms Adobe may have faced due to Figma's growing market position were materially false a"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "ORCL",
+     "name": "ORACLE CORP",
+     "revenue": 67357000000,
+     "revenue_ratio": 2.833817156800875,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 67357000000,
+      "own_revenue": 67357000000,
+      "own_period_end": "2026-05-31",
+      "own_accession": "0001193125-26-277521",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 67357000000,
+       "ttm_revenue": 77808000000,
+       "ttm_period": [
+        "2026-02-28",
+        "2026-11-30"
+       ],
+       "ratio": 1.1551583354365544,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-277521",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001193125-26-277521",
+      "quote": "are and hardware offerings compete directly with certain offerings from some of the largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microso"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "ADSK",
+     "name": "Autodesk, Inc.",
+     "revenue": 7206000000,
+     "revenue_ratio": 0.3031679919222517,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 7206000000,
+      "own_revenue": 7206000000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0000769397-26-000015",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000769397-26-000015",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000769397-26-000015",
+      "quote": "Our primary global competitors include Adobe Systems Incorporated, Bentley Systems, Inc., Dassault Systèmes S.A. and its subsidiary Dassault Systèmes SolidWorks Corp., Intergraph Corporation, a wholly owned subsidiary of Hexagon AB, MSC Software Corporation, Nemetschek AG, Oracle Corporation, Procor"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "DOCU",
+     "name": "DOCUSIGN, INC.",
+     "revenue": 3219500000,
+     "revenue_ratio": 0.1354495351087551,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 3219500000,
+      "own_revenue": 3219500000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001261333-26-000021",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001261333-26-000021",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001261333-26-000021",
+      "quote": "Our primary global competitor for eSignature is currently Adobe, which offers an electronic signature solution known as Adobe Acrobat Sign."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "DBX",
+     "name": "DROPBOX, INC.",
+     "revenue": 2521000000,
+     "revenue_ratio": 0.10606251840632756,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 2521000000,
+      "own_revenue": 2521000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001467623-26-000008",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001467623-26-000008",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001467623-26-000008",
+      "quote": "Certain features of our platform compete in the cloud storage market with products offered by Microsoft, Amazon, Apple, Google, and Adobe and in the content collaboration market with products offered by Microsoft, Atlassian, Slack (now part of Salesforce) and Google."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 9"
+  },
+  {
+   "ticker": "AMZN",
+   "name": "AMAZON COM INC",
+   "cik": "0001018724",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "W",
+     "name": "Wayfair Inc.",
+     "revenue": 12457000000,
+     "revenue_ratio": 0.017375621404779308,
+     "sic": "5961",
+     "revenue_check": {
+      "slice_revenue": 12457000000,
+      "own_revenue": 12457000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001616707-26-000027",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001616707-26-000027",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001616707-26-000027",
+      "quote": " LL Flooring, Restoration Hardware, Ferguson, Room & Board, Serena & Lily, TJX Companies and Williams Sonoma; • Online Retailers and Marketplaces: Amazon, Houzz, eBay, Etsy and Bed Bath & Beyond; • International: Argos, Canadian Tire, John Lewis, Leon's, and Next in addition to several of the compan"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "QVCG",
+     "name": "QVC Group, Inc.",
+     "revenue": 8293000000,
+     "revenue_ratio": 0.011567474376642434,
+     "sic": "5961",
+     "revenue_check": {
+      "slice_revenue": 8293000000,
+      "own_revenue": 8293000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001254699-26-000004",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001254699-26-000004",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001254699-26-000004",
+      "quote": "Some of our competitors, such as Amazon and Walmart, have a significantly greater web-presence."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "NXH",
+     "name": "NEIGHBORHOOD INTELLIGENCE, INC.",
+     "revenue": 1044616000,
+     "revenue_ratio": 0.0014570805273641278,
+     "sic": "5961",
+     "revenue_check": {
+      "slice_revenue": 1044616000,
+      "own_revenue": 1044616000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001130713-26-000018",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001130713-26-000018",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001130713-26-000018",
+      "quote": "We currently compete with numerous competitors, including: • online retailers with or without discount departments, including Amazon.com, AliExpress (part of the Alibaba Group), eBay, Temu, and Rakuten.com; • online shopping services, including Google Shopping, Facebook, Instagram, and TikTok; • onl"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "CVS",
+     "name": "CVS HEALTH Corp",
+     "revenue": 402067000000,
+     "revenue_ratio": 0.5608223465806697,
+     "sic": "5912",
+     "revenue_check": {
+      "slice_revenue": 402067000000,
+      "own_revenue": 402067000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000064803-26-000010",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 402067000000,
+       "ttm_revenue": 420614000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.0461291277324427,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000064803-26-000010",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000064803-26-000010",
+      "quote": "it serves, the Company competes with other drugstore chains (e.g., Walgreens), supermarkets, discount retailers (e.g., Walmart), independent pharmacies, restrictive pharmacy networks, online retailers (e.g., Amazon), membership clubs, infusion pharmacies, as well as mail order dispensing pharmacies."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "SBH",
+     "name": "Sally Beauty Holdings, Inc.",
+     "revenue": 3734567000,
+     "revenue_ratio": 0.005209153271476474,
+     "sic": "5990",
+     "revenue_check": {
+      "slice_revenue": 3734567000,
+      "own_revenue": 3734567000,
+      "own_period_end": "2026-09-30",
+      "own_accession": "0001368458-26-000020",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001368458-26-000020",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001368458-26-000020",
+      "quote": "Furthermore, our e-commerce businesses face significant competition from larger retailers with more established e-commerce platforms, as well as online retailers, including Amazon, and online store e-commerce platforms, such as Shopify."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2,
+     "out_of_range": true
+    }
+   ],
+   "layer3_status": "граф: кандидатов 82"
+  },
+  {
+   "ticker": "ASTS",
+   "name": "AST SpaceMobile, Inc.",
+   "cik": "0001780312",
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "выручка компании 71 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   },
+   "layer3_status": "граф: кандидатов 0",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: граф: кандидатов 0; слой 1: выручка компании 71 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   }
+  },
+  {
+   "ticker": "AVGO",
+   "name": "Broadcom Inc.",
+   "cik": "0001730168",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "INTC",
+     "name": "INTEL CORP",
+     "revenue": 52853000000,
+     "revenue_ratio": 0.4961278876571139,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 52853000000,
+      "own_revenue": 52853000000,
+      "own_period_end": "2025-12-27",
+      "own_accession": "0000050863-26-000011",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 52853000000,
+       "ttm_revenue": 59892000000,
+       "ttm_period": [
+        "2025-12-27",
+        "2026-09-26"
+       ],
+       "ratio": 1.133180708758254,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000050863-26-000011",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000050863-26-000011",
+      "quote": "We also compete with Broadcom in the custom ASICs development market."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "NVDA",
+     "name": "NVIDIA CORP",
+     "revenue": 215938000000,
+     "revenue_ratio": 2.0269968366015525,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 215938000000,
+      "own_revenue": 215938000000,
+      "own_period_end": "2026-01-25",
+      "own_accession": "0001045810-26-000021",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 215938000000,
+       "ttm_revenue": 361807000000,
+       "ttm_period": [
+        "2026-01-25",
+        "2026-10-25"
+       ],
+       "ratio": 1.6755133417925516,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001045810-26-000021",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001045810-26-000021",
+      "quote": "re for SoC products that are used in servers or embedded into automobiles, autonomous machines, and gaming devices, such as Ambarella, Inc., AMD, Broadcom, Intel, Qualcomm Incorporated, Renesas Electronics Corporation, and Samsung, or companies with internal teams designing SoC products for their ow"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "AMD",
+     "name": "ADVANCED MICRO DEVICES INC",
+     "revenue": 34639000000,
+     "revenue_ratio": 0.3251541804732895,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 34639000000,
+      "own_revenue": 34639000000,
+      "own_period_end": "2025-12-27",
+      "own_accession": "0000002488-26-000018",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000002488-26-000018",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000002488-26-000018",
+      "quote": "tion from our primary FPGA competitors such as Altera, Lattice Semiconductor Corporation and Microsemi Corporation, and from ASSP vendors such as Broadcom Corporation, Marvell Technology Group, Ltd., Analog Devices, Texas Instruments Incorporated, NXP Semiconductors N.V., Qualcomm Incorporated and N"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "NXPI",
+     "name": "NXP Semiconductors N.V.",
+     "revenue": 12269000000,
+     "revenue_ratio": 0.11516835475119919,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 12269000000,
+      "own_revenue": 12269000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001413447-26-000008",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001413447-26-000008",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001413447-26-000008",
+      "quote": "Our primary key public competitors in alphabetical order include, but are not limited to, Analog Devices Inc., Broadcom Inc., Infineon Technologies AG, Microchip Technology Inc., Qualcomm Inc., Renesas Electronics Corp., STMicroelectronics NV and Texas Instruments Inc."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "MRVL",
+     "name": "Marvell Technology, Inc.",
+     "revenue": 8194600000,
+     "revenue_ratio": 0.0769222104363988,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 8194600000,
+      "own_revenue": 8194600000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001835632-26-000011",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001835632-26-000011",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001835632-26-000011",
+      "quote": ", but are not limited to, Advanced Micro Devices, Inc. (“AMD”), Alchip Technologies (“Alchip”), Astera Labs, Inc., Ayar Labs, Inc. (“Ayar Labs”), Broadcom Inc. (“Broadcom”), Cisco Systems, Inc. (“Cisco”), Credo Technology Group Holding Ltd, Intel Corporation, Global Unichip Corporation (“GUC”), Ligh"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    }
+   ],
+   "layer3_status": "граф: кандидатов 17"
+  },
+  {
+   "ticker": "CBRS",
+   "name": "Cerebras Systems Inc.",
+   "cik": "0002021728",
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   },
+   "layer3_status": "отчёт компании не прочитан (10-K с датой подачи не позже 2026-12-18 не найден среди последних подач эмитента): известны только рёбра «называют её»",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: отчёт компании не прочитан (10-K с датой подачи не позже 2026-12-18 не найден среди последних подач эмитента): известны только рёбра «называют её»; слой 1: нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   }
+  },
+  {
+   "ticker": "CELH",
+   "name": "Celsius Holdings, Inc.",
+   "cik": "0001341766",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "MNST",
+     "name": "Monster Beverage Corp",
+     "revenue": 8294343000,
+     "revenue_ratio": 3.2975967977977705,
+     "sic": "2086",
+     "revenue_check": {
+      "slice_revenue": 8294343000,
+      "own_revenue": 8294343000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001104659-26-020831",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001104659-26-020831",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001341766-26-000024",
+      "quote": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "KDP",
+     "name": "Keurig Dr Pepper Inc.",
+     "revenue": 16603000000,
+     "revenue_ratio": 6.600884438205218,
+     "sic": "2080",
+     "revenue_check": {
+      "slice_revenue": 16603000000,
+      "own_revenue": 16603000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001418135-26-000016",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001418135-26-000016",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001341766-26-000024",
+      "quote": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1
+    },
+    {
+     "ticker": "KO",
+     "name": "COCA COLA CO",
+     "revenue": 47941000000,
+     "revenue_ratio": 19.059989209901605,
+     "sic": "2080",
+     "revenue_check": {
+      "slice_revenue": 47941000000,
+      "own_revenue": 47941000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-010047",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-010047",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001341766-26-000024",
+      "quote": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1,
+     "out_of_range": true
+    },
+    {
+     "ticker": "SBUX",
+     "name": "STARBUCKS CORP",
+     "revenue": 37910600000,
+     "revenue_ratio": 15.07218512214797,
+     "sic": "5810",
+     "revenue_check": {
+      "slice_revenue": 37910600000,
+      "own_revenue": 37910600000,
+      "own_period_end": "2026-09-27",
+      "own_accession": "0000829224-26-000162",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0000829224-26-000162",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001341766-26-000024",
+      "quote": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3,
+     "out_of_range": true
+    },
+    {
+     "ticker": "FIZZ",
+     "name": "NATIONAL BEVERAGE CORP",
+     "revenue": 1180552000,
+     "revenue_ratio": 0.46935417245630584,
+     "sic": "2086",
+     "revenue_check": {
+      "slice_revenue": 1180552000,
+      "own_revenue": 1180552000,
+      "own_period_end": "2026-05-02",
+      "own_accession": "0001437749-26-022315",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001437749-26-022315",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "2086",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 4"
+  },
+  {
+   "ticker": "DLO",
+   "name": "dLocal Ltd",
+   "cik": "0001846832",
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   },
+   "layer3_status": "отчёт компании не прочитан (годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)): известны только рёбра «называют её»",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: отчёт компании не прочитан (годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)): известны только рёбра «называют её»; слой 1: нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   }
+  },
+  {
+   "ticker": "EAT",
+   "name": "BRINKER INTERNATIONAL, INC",
+   "cik": "0000703351",
+   "notes": [
+    "граф не дал кандидатов: список целиком из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "TXRH",
+     "name": "Texas Roadhouse, Inc.",
+     "revenue": 5878075000,
+     "revenue_ratio": 1.0121698178186451,
+     "sic": "5812",
+     "revenue_check": {
+      "slice_revenue": 5878075000,
+      "own_revenue": 5878075000,
+      "own_period_end": "2025-12-30",
+      "own_accession": "0001104659-26-021292",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001104659-26-021292",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "5812",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "YUM",
+     "name": "YUM BRANDS INC",
+     "revenue": 8214000000,
+     "revenue_ratio": 1.4144023142886661,
+     "sic": "5812",
+     "revenue_check": {
+      "slice_revenue": 8214000000,
+      "own_revenue": 8214000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001041061-26-000084",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001041061-26-000084",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "5812",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "BLMN",
+     "name": "Bloomin' Brands, Inc.",
+     "revenue": 3955996000,
+     "revenue_ratio": 0.6811991596928058,
+     "sic": "5812",
+     "revenue_check": {
+      "slice_revenue": 3955996000,
+      "own_revenue": 3955996000,
+      "own_period_end": "2025-12-28",
+      "own_accession": "0001546417-26-000009",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001546417-26-000009",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "5812",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "CAKE",
+     "name": "CHEESECAKE FACTORY INC",
+     "revenue": 3751806000,
+     "revenue_ratio": 0.6460388469883253,
+     "sic": "5812",
+     "revenue_check": {
+      "slice_revenue": 3751806000,
+      "own_revenue": 3751806000,
+      "own_period_end": "2025-12-30",
+      "own_accession": "0001104659-26-018643",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001104659-26-018643",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "5812",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "QSP",
+     "name": "Restaurant Brands International Limited Partnership",
+     "revenue": 9434000000,
+     "revenue_ratio": 1.6244791128560112,
+     "sic": "5812",
+     "revenue_check": {
+      "slice_revenue": 9434000000,
+      "own_revenue": 9434000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001618755-26-000009",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001618755-26-000009",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "5812",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 0"
+  },
+  {
+   "ticker": "FOUR",
+   "name": "Shift4 Payments, Inc.",
+   "cik": "0001794669",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "GPN",
+     "name": "GLOBAL PAYMENTS INC",
+     "revenue": 7705878000,
+     "revenue_ratio": 1.8435114832535886,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 7705878000,
+      "own_revenue": 7705878000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001123360-26-000008",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001123360-26-000008",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001794669-26-000010",
+      "quote": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast)."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "FISV",
+     "name": "FISERV INC",
+     "revenue": 21193000000,
+     "revenue_ratio": 5.070095693779904,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 21193000000,
+      "own_revenue": 21193000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000798354-26-000009",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000798354-26-000009",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001794669-26-000010",
+      "quote": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast)."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "SHOP",
+     "name": "SHOPIFY INC.",
+     "revenue": 11556000000,
+     "revenue_ratio": 2.7645933014354065,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 11556000000,
+      "own_revenue": 11556000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001594805-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001594805-26-000007",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001794669-26-000010",
+      "quote": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast)."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "XYZ",
+     "name": "Block, Inc.",
+     "revenue": 24193683000,
+     "revenue_ratio": 5.787962440191388,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 24193683000,
+      "own_revenue": 24193683000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-012254",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-012254",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001794669-26-000010",
+      "quote": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast)."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "AKAM",
+     "name": "AKAMAI TECHNOLOGIES INC",
+     "revenue": 4208175000,
+     "revenue_ratio": 1.0067404306220096,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 4208175000,
+      "own_revenue": 4208175000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001086222-26-000022",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001086222-26-000022",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 4"
+  },
+  {
+   "ticker": "GOOG",
+   "name": "Alphabet Inc.",
+   "cik": "0001652044",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "SNAP",
+     "name": "Snap Inc",
+     "revenue": 5931447000,
+     "revenue_ratio": 0.014724222760627154,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 5931447000,
+      "own_revenue": 5931447000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001564408-26-000013",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001564408-26-000013",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001564408-26-000013",
+      "quote": "Our competitors range from smaller or newer companies to larger, more established companies such as Alphabet (including Google and YouTube), Apple, ByteDance ( TikTok and affiliated joint ventures), Kakao, LINE, Meta (including Facebook, Instagram, Threads, and WhatsApp), Naver (including Snow), Pin"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "ZM",
+     "name": "Zoom Communications, Inc.",
+     "revenue": 4868769000,
+     "revenue_ratio": 0.012086231121349631,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 4868769000,
+      "own_revenue": 4868769000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001585521-26-000030",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001585521-26-000030",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001585521-26-000030",
+      "quote": "ders, including Cisco Webex and GoTo, bundled productivity suite providers with communications offerings, including Microsoft 365 (with Teams) and Google Workspace (with Meet), and UCaaS and legacy web-based meeting providers, including Avaya, RingCentral, 8x8, and in our Contact Center offerings, F"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "PINS",
+     "name": "PINTEREST, INC.",
+     "revenue": 4221767000,
+     "revenue_ratio": 0.010480113495318194,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 4221767000,
+      "own_revenue": 4221767000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001506293-26-000021",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001506293-26-000021",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001506293-26-000021",
+      "quote": "Competitors such as Amazon, Meta (including Facebook, Instagram, Threads and MetaAI), Google (including Gemini, Lens and YouTube), OpenAI (including ChatGPT), Snap, Reddit, TikTok and X, many of which are larger and have significantly greater financial and human resources, offer users engaging conte"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "TTD",
+     "name": "Trade Desk, Inc.",
+     "revenue": 2896284000,
+     "revenue_ratio": 0.007189734780406915,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 2896284000,
+      "own_revenue": 2896284000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001671933-26-000014",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001671933-26-000014",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001671933-26-000014",
+      "quote": "We compete with other demand-side platform providers, some of which are smaller, privately held companies and others are divisions of large, well-established companies such as Google and Amazon."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "TBLA",
+     "name": "Taboola.com Ltd.",
+     "revenue": 1912040000,
+     "revenue_ratio": 0.00474644768590692,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 1912040000,
+      "own_revenue": 1912040000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001840502-26-000004",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001840502-26-000004",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001840502-26-000004",
+      "quote": "We compete for advertising dollars with the closed ecosystems of technology companies such as Google, Meta/Facebook and Amazon."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    }
+   ],
+   "layer3_status": "граф: кандидатов 79"
+  },
+  {
+   "ticker": "IONQ",
+   "name": "IonQ, Inc.",
+   "cik": "0001824920",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "MSFT",
+     "name": "MICROSOFT CORP",
+     "revenue": 331839000000,
+     "revenue_ratio": 2552.2935638690624,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 331839000000,
+      "own_revenue": 331839000000,
+      "own_period_end": "2026-06-30",
+      "own_accession": "0001193125-26-323660",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 331839000000,
+       "ttm_revenue": 346445000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.0440153206826202,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001193125-26-323660",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-071562",
+      "quote": "g others): • large, well-established technology companies that generally compete in all of our markets, including Amazon, Google, IBM, Intel and Microsoft; • countries such as China, Russia, Australia, Canada, the United Kingdom and certain countries in the European Union; • less-established public "
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1,
+     "out_of_range": true
+    },
+    {
+     "ticker": "GOOGL",
+     "name": "Alphabet Inc.",
+     "revenue": 402836000000,
+     "revenue_ratio": 3098.357125276889,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 402836000000,
+      "own_revenue": 402836000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001652044-26-000018",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 402836000000,
+       "ttm_revenue": 471098000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.1694535741592111,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001652044-26-000018",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-071562",
+      "quote": "competitors include (among others): • large, well-established technology companies that generally compete in all of our markets, including Amazon, Google, IBM, Intel and Microsoft; • countries such as China, Russia, Australia, Canada, the United Kingdom and certain countries in the European Union; •"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1,
+     "out_of_range": true
+    },
+    {
+     "ticker": "INTC",
+     "name": "INTEL CORP",
+     "revenue": 52853000000,
+     "revenue_ratio": 406.5115062761506,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 52853000000,
+      "own_revenue": 52853000000,
+      "own_period_end": "2025-12-27",
+      "own_accession": "0000050863-26-000011",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 52853000000,
+       "ttm_revenue": 59892000000,
+       "ttm_period": [
+        "2025-12-27",
+        "2026-09-26"
+       ],
+       "ratio": 1.133180708758254,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000050863-26-000011",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-071562",
+      "quote": "nclude (among others): • large, well-established technology companies that generally compete in all of our markets, including Amazon, Google, IBM, Intel and Microsoft; • countries such as China, Russia, Australia, Canada, the United Kingdom and certain countries in the European Union; • less-establi"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3,
+     "out_of_range": true
+    },
+    {
+     "ticker": "AMZN",
+     "name": "AMAZON COM INC",
+     "revenue": 716924000000,
+     "revenue_ratio": 5514.121338912134,
+     "sic": "5961",
+     "revenue_check": {
+      "slice_revenue": 716924000000,
+      "own_revenue": 716924000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001018724-26-000004",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 716924000000,
+       "ttm_revenue": 797455000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.1123285034396952,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001018724-26-000004",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-071562",
+      "quote": "current competitors include (among others): • large, well-established technology companies that generally compete in all of our markets, including Amazon, Google, IBM, Intel and Microsoft; • countries such as China, Russia, Australia, Canada, the United Kingdom and certain countries in the European "
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3,
+     "out_of_range": true
+    }
+   ],
+   "layer1_refusal": {
+    "reason": "выручка компании 130 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   },
+   "layer3_status": "граф: кандидатов 4"
+  },
+  {
+   "ticker": "ISRG",
+   "name": "INTUITIVE SURGICAL INC",
+   "cik": "0001035267",
+   "notes": [
+    "из графа набралось меньше 3: добрано из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "MDT",
+     "name": "Medtronic plc",
+     "revenue": 36364000000,
+     "revenue_ratio": 3.613023736425328,
+     "sic": "3845",
+     "revenue_check": {
+      "slice_revenue": 36364000000,
+      "own_revenue": 36364000000,
+      "own_period_end": "2026-04-24",
+      "own_accession": "0001628280-26-044354",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-044354",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001035267-26-000010",
+      "quote": "ontrolled products (e.g., da Vinci stapling and da Vinci energy products) that compete with product offerings traditionally within the domains of open surgery and/or conventional MIS, we face greater competition from larger and well-established companies, such as Johnson & Johnson and Medtronic plc."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1
+    },
+    {
+     "ticker": "JNJ",
+     "name": "JOHNSON & JOHNSON",
+     "revenue": 94193000000,
+     "revenue_ratio": 9.358748894651605,
+     "sic": "2834",
+     "revenue_check": {
+      "slice_revenue": 94193000000,
+      "own_revenue": 94193000000,
+      "own_period_end": "2025-12-28",
+      "own_accession": "0000200406-26-000016",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 94193000000,
+       "ttm_revenue": 99335000000,
+       "ttm_period": [
+        "2025-12-28",
+        "2026-09-27"
+       ],
+       "ratio": 1.0545900438461457,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000200406-26-000016",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001035267-26-000010",
+      "quote": "ontrolled products (e.g., da Vinci stapling and da Vinci energy products) that compete with product offerings traditionally within the domains of open surgery and/or conventional MIS, we face greater competition from larger and well-established companies, such as Johnson & Johnson and Medtronic plc."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3
+    },
+    {
+     "ticker": "ZBH",
+     "name": "ZIMMER BIOMET HOLDINGS, INC.",
+     "revenue": 8231500000,
+     "revenue_ratio": 0.817858455791032,
+     "sic": "3842",
+     "revenue_check": {
+      "slice_revenue": 8231500000,
+      "own_revenue": 8231500000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001193125-26-059853",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-059853",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "3842",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "EW",
+     "name": "Edwards Lifesciences Corp",
+     "revenue": 6067600000,
+     "revenue_ratio": 0.6028594990412034,
+     "sic": "3842",
+     "revenue_check": {
+      "slice_revenue": 6067600000,
+      "own_revenue": 6067600000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001099800-26-000009",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001099800-26-000009",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "3842",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "STE",
+     "name": "STERIS plc",
+     "revenue": 5935900000,
+     "revenue_ratio": 0.5897741611771836,
+     "sic": "3842",
+     "revenue_check": {
+      "slice_revenue": 5935900000,
+      "own_revenue": 5935900000,
+      "own_period_end": "2026-03-31",
+      "own_accession": "0001628280-26-039136",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-039136",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "3842",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 2"
+  },
+  {
+   "ticker": "LLY",
+   "name": "ELI LILLY & Co",
+   "cik": "0000059478",
+   "notes": [
+    "граф не дал кандидатов: список целиком из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "MRK",
+     "name": "Merck & Co., Inc.",
+     "revenue": 65011000000,
+     "revenue_ratio": 0.9974224827014836,
+     "sic": "2834",
+     "revenue_check": {
+      "slice_revenue": 65011000000,
+      "own_revenue": 65011000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000310158-26-000063",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 65011000000,
+       "ttm_revenue": 67378000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.03640922305456,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000310158-26-000063",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "2834",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "PFE",
+     "name": "PFIZER INC",
+     "revenue": 62579000000,
+     "revenue_ratio": 0.9601098513324844,
+     "sic": "2834",
+     "revenue_check": {
+      "slice_revenue": 62579000000,
+      "own_revenue": 62579000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000078003-26-000026",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 62579000000,
+       "ttm_revenue": 63625000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-27"
+       ],
+       "ratio": 1.0167148724012849,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000078003-26-000026",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "2834",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "ABBV",
+     "name": "AbbVie Inc.",
+     "revenue": 61160000000,
+     "revenue_ratio": 0.9383390355789442,
+     "sic": "2834",
+     "revenue_check": {
+      "slice_revenue": 61160000000,
+      "own_revenue": 61160000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001551152-26-000008",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 61160000000,
+       "ttm_revenue": 66014000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.0793655984303467,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001551152-26-000008",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "2834",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "BMY",
+     "name": "BRISTOL MYERS SQUIBB CO",
+     "revenue": 48194000000,
+     "revenue_ratio": 0.7394099326470183,
+     "sic": "2834",
+     "revenue_check": {
+      "slice_revenue": 48194000000,
+      "own_revenue": 48194000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000014272-26-000004",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000014272-26-000004",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "2834",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "JNJ",
+     "name": "JOHNSON & JOHNSON",
+     "revenue": 94193000000,
+     "revenue_ratio": 1.44514337439973,
+     "sic": "2834",
+     "revenue_check": {
+      "slice_revenue": 94193000000,
+      "own_revenue": 94193000000,
+      "own_period_end": "2025-12-28",
+      "own_accession": "0000200406-26-000016",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 94193000000,
+       "ttm_revenue": 99335000000,
+       "ttm_period": [
+        "2025-12-28",
+        "2026-09-27"
+       ],
+       "ratio": 1.0545900438461457,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000200406-26-000016",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "2834",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 0"
+  },
+  {
+   "ticker": "MA",
+   "name": "Mastercard Inc",
+   "cik": "0001141391",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "V",
+     "name": "VISA INC.",
+     "revenue": 45903000000,
+     "revenue_ratio": 1.3998658168399867,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 45903000000,
+      "own_revenue": 45903000000,
+      "own_period_end": "2026-09-30",
+      "own_accession": "0001403161-26-000134",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001403161-26-000134",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001141391-26-000013",
+      "quote": "all categories in which we provide services and solutions: • General Purpose Payments Networks. We compete worldwide with payments networks such as Visa, American Express, JCB, China UnionPay and Discover, among others. These competitors tend to offer a range of card-based payment products. Some com"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "TOST",
+     "name": "Toast, Inc.",
+     "revenue": 6153000000,
+     "revenue_ratio": 0.1876429508096734,
+     "sic": "7374",
+     "revenue_check": {
+      "slice_revenue": 6153000000,
+      "own_revenue": 6153000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001650164-26-000057",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001650164-26-000057",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001650164-26-000057",
+      "quote": "t compete with our platform and services; and • new services and technologies that we develop may be impacted by industry-wide solutions and standards related to migration to Europay, Mastercard, and Visa standards, including chip technology, tokenization, and other safety and security technologies."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "ACIW",
+     "name": "ACI WORLDWIDE, INC.",
+     "revenue": 1759782000,
+     "revenue_ratio": 0.05366661583971211,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 1759782000,
+      "own_revenue": 1759782000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000935036-26-000011",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000935036-26-000011",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000935036-26-000011",
+      "quote": "iring, and account-to-account payments solutions include Fidelity National Information Service, Inc. (\"FIS\"), Finastra, Fiserv, Inc. (\"Fiserv\"), Mastercard, NCR, OpenWay Group, Total System Services, Inc. (Global Payments), Volante, and Worldline as well as small, regionally-focused companies such a"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2,
+     "out_of_range": true
+    },
+    {
+     "ticker": "AXP",
+     "name": "AMERICAN EXPRESS CO",
+     "revenue": 41304000000,
+     "revenue_ratio": 1.2596139184532342,
+     "sic": "6199",
+     "revenue_check": {
+      "slice_revenue": 41304000000,
+      "own_revenue": 41304000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000004962-26-000080",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000004962-26-000080",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001141391-26-000013",
+      "quote": "es in which we provide services and solutions: • General Purpose Payments Networks. We compete worldwide with payments networks such as Visa, American Express, JCB, China UnionPay and Discover, among others. These competitors tend to offer a range of card-based payment products. Some competitors hav",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0000004962-26-000080",
+       "quote": "Our global card network competes in the global payments industry with other card networks, including, among others, Visa, China UnionPay, Mastercard, JCB, Discover and Diners Club International (the last two of which are owned by Capital One).",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 3
+    },
+    {
+     "ticker": "PYPL",
+     "name": "PayPal Holdings, Inc.",
+     "revenue": 33172000000,
+     "revenue_ratio": 1.0116190418102529,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 33172000000,
+      "own_revenue": 33172000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001633917-26-000024",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001633917-26-000024",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 6"
+  },
+  {
+   "ticker": "MELI",
+   "name": "MERCADOLIBRE INC",
+   "cik": "0001099590",
+   "notes": [
+    "граф не дал кандидатов: список целиком из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "FISV",
+     "name": "FISERV INC",
+     "revenue": 21193000000,
+     "revenue_ratio": 1.0421932628473076,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 21193000000,
+      "own_revenue": 21193000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000798354-26-000009",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000798354-26-000009",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "AMTM",
+     "name": "Amentum Holdings, Inc.",
+     "revenue": 13825000000,
+     "revenue_ratio": 0.6798623063683304,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 13825000000,
+      "own_revenue": 13825000000,
+      "own_period_end": "2026-10-02",
+      "own_accession": "0001628280-26-075740",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001628280-26-075740",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "DASH",
+     "name": "DoorDash, Inc.",
+     "revenue": 13717000000,
+     "revenue_ratio": 0.6745512662896483,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 13717000000,
+      "own_revenue": 13717000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001792789-26-000035",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001792789-26-000035",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "MA",
+     "name": "Mastercard Inc",
+     "revenue": 32791000000,
+     "revenue_ratio": 1.6125399557413327,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 32791000000,
+      "own_revenue": 32791000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001141391-26-000013",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001141391-26-000013",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "PYPL",
+     "name": "PayPal Holdings, Inc.",
+     "revenue": 33172000000,
+     "revenue_ratio": 1.6312761249077945,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 33172000000,
+      "own_revenue": 33172000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001633917-26-000024",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001633917-26-000024",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7389",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 0"
+  },
+  {
+   "ticker": "META",
+   "name": "Meta Platforms, Inc.",
+   "cik": "0001326801",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "SNAP",
+     "name": "Snap Inc",
+     "revenue": 5931447000,
+     "revenue_ratio": 0.029514679099947254,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 5931447000,
+      "own_revenue": 5931447000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001564408-26-000013",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001564408-26-000013",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001564408-26-000013",
+      "quote": "ies to larger, more established companies such as Alphabet (including Google and YouTube), Apple, ByteDance ( TikTok and affiliated joint ventures), Kakao, LINE, Meta (including Facebook, Instagram, Threads, and WhatsApp), Naver (including Snow), Pinterest, Reddit, Tencent, and X (formerly Twitter)."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "ZM",
+     "name": "Zoom Communications, Inc.",
+     "revenue": 4868769000,
+     "revenue_ratio": 0.024226829413930714,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 4868769000,
+      "own_revenue": 4868769000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001585521-26-000030",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001585521-26-000030",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001585521-26-000030",
+      "quote": "h Meet), and UCaaS and legacy web-based meeting providers, including Avaya, RingCentral, 8x8, and in our Contact Center offerings, Five9, Inc., Genesys, and NICE inContact, as well as consumer-facing platforms that can support small- or medium-sized businesses, including Amazon, Apple, and Facebook."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "PINS",
+     "name": "PINTEREST, INC.",
+     "revenue": 4221767000,
+     "revenue_ratio": 0.02100736940577013,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 4221767000,
+      "own_revenue": 4221767000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001506293-26-000021",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001506293-26-000021",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001506293-26-000021",
+      "quote": "Competitors such as Amazon, Meta (including Facebook, Instagram, Threads and MetaAI), Google (including Gemini, Lens and YouTube), OpenAI (including ChatGPT), Snap, Reddit, TikTok and X, many of which are larger and have significantly greater financial and human resources, offer users engaging conte"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "TBLA",
+     "name": "Taboola.com Ltd.",
+     "revenue": 1912040000,
+     "revenue_ratio": 0.009514246190897963,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 1912040000,
+      "own_revenue": 1912040000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001840502-26-000004",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001840502-26-000004",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001840502-26-000004",
+      "quote": "We compete for advertising dollars with the closed ecosystems of technology companies such as Google, Meta/Facebook and Amazon."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "TRIP",
+     "name": "TripAdvisor, Inc.",
+     "revenue": 1891000000,
+     "revenue_ratio": 0.009409551864494492,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 1891000000,
+      "own_revenue": 1891000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001193125-26-051281",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-051281",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001193125-26-051281",
+      "quote": "rivago, Kayak and Skyscanner; • Online search, social media, travel influencers, and marketplace platforms for advertising spend, such as Google, Facebook, X, Pinterest, and Snap; • Global and regional travel, experiences, and restaurant brands seeking to promote direct bookings; • Emerging online a"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    }
+   ],
+   "layer3_status": "граф: кандидатов 34"
+  },
+  {
+   "ticker": "MP",
+   "name": "MP Materials Corp. / DE",
+   "cik": "0001801368",
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "выручка компании 224 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   },
+   "layer3_status": "граф: кандидатов 0",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: граф: кандидатов 0; слой 1: выручка компании 224 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   }
+  },
+  {
+   "ticker": "MSFT",
+   "name": "MICROSOFT CORP",
+   "cik": "0000789019",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "ORCL",
+     "name": "ORACLE CORP",
+     "revenue": 67357000000,
+     "revenue_ratio": 0.20298096366008817,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 67357000000,
+      "own_revenue": 67357000000,
+      "own_period_end": "2026-05-31",
+      "own_accession": "0001193125-26-277521",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 67357000000,
+       "ttm_revenue": 77808000000,
+       "ttm_period": [
+        "2026-02-28",
+        "2026-11-30"
+       ],
+       "ratio": 1.1551583354365544,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-277521",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001193125-26-277521",
+      "quote": "dobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workday, Inc. In addition, due to the lo"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "NOW",
+     "name": "ServiceNow, Inc.",
+     "revenue": 13278000000,
+     "revenue_ratio": 0.04001337998246137,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 13278000000,
+      "own_revenue": 13278000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001373715-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001373715-26-000007",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001373715-26-000007",
+      "quote": "d range of solutions and alternative approaches, including: • enterprise application software vendors, both cloud-based and on-premises, such as Microsoft, Oracle, SAP, Salesforce and Workday; • new technologies and entrants, including point-solutions and platform solutions, particularly those relat"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "TTWO",
+     "name": "TAKE TWO INTERACTIVE SOFTWARE INC",
+     "revenue": 6656400000,
+     "revenue_ratio": 0.02005912505763337,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 6656400000,
+      "own_revenue": 6656400000,
+      "own_period_end": "2026-03-31",
+      "own_accession": "0001628280-26-037434",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-037434",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001628280-26-037434",
+      "quote": "petitors to enter the market and existing competitors to allocate more resources to develop and market competing games and applications. • Sony, Microsoft, and Nintendo for the sale of interactive entertainment software. Each of these competitors is a large developer and marketer of software for the"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "SSNC",
+     "name": "SS&C Technologies Holdings Inc",
+     "revenue": 6272200000,
+     "revenue_ratio": 0.018901334683385618,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 6272200000,
+      "own_revenue": 6272200000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001193125-26-076745",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-076745",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001193125-26-076745",
+      "quote": "SS&C competes with a range of technology providers including companies such as Microsoft, Pega, UiPath, Appian, and emerging agentic AI providers such as n8n and Lyzr."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "GEN",
+     "name": "Gen Digital Inc.",
+     "revenue": 5000000000,
+     "revenue_ratio": 0.015067547816862996,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 5000000000,
+      "own_revenue": 5000000000,
+      "own_period_end": "2026-04-03",
+      "own_accession": "0000849399-26-000017",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000849399-26-000017",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000849399-26-000017",
+      "quote": " range of companies, including software providers focusing on cyber safety solutions, platform and ecosystem providers such as Apple, Google and Microsoft, and 'pure play' companies that currently specialize in one or a few market segments, many of which are expanding their product portfolios into a"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    }
+   ],
+   "layer3_status": "граф: кандидатов 61"
+  },
+  {
+   "ticker": "NBIS",
+   "name": "Nebius Group N.V.",
+   "cik": "0001513845",
+   "notes": [
+    "граф не дал кандидатов: список целиком из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "ZIP",
+     "name": "ZIPRECRUITER, INC.",
+     "revenue": 448952000,
+     "revenue_ratio": 0.8473990184975463,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 448952000,
+      "own_revenue": 448952000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001617553-26-000016",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001617553-26-000016",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7370",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "GRND",
+     "name": "Grindr Inc.",
+     "revenue": 439898000,
+     "revenue_ratio": 0.8303095507738769,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 439898000,
+      "own_revenue": 439898000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001820144-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001820144-26-000007",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7370",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "EVER",
+     "name": "EverQuote, Inc.",
+     "revenue": 692521000,
+     "revenue_ratio": 1.3071366553416384,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 692521000,
+      "own_revenue": 692521000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001193125-26-066957",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-066957",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7370",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "MGNI",
+     "name": "MAGNITE, INC.",
+     "revenue": 713953000,
+     "revenue_ratio": 1.3475896564741412,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 713953000,
+      "own_revenue": 713953000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001595974-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001595974-26-000007",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7370",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "DSP",
+     "name": "Viant Technology Inc.",
+     "revenue": 344201000,
+     "revenue_ratio": 0.6496810117025292,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 344201000,
+      "own_revenue": 344201000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001828791-26-000019",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001828791-26-000019",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7370",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "отчёт компании не прочитан (годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)): известны только рёбра «называют её»"
+  },
+  {
+   "ticker": "NFLX",
+   "name": "NETFLIX INC",
+   "cik": "0001065280",
+   "notes": [
+    "из графа набралось меньше 3: добрано из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "AMZN",
+     "name": "AMAZON COM INC",
+     "revenue": 716924000000,
+     "revenue_ratio": 15.867105521638697,
+     "sic": "5961",
+     "revenue_check": {
+      "slice_revenue": 716924000000,
+      "own_revenue": 716924000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001018724-26-000004",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 716924000000,
+       "ttm_revenue": 797455000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.1123285034396952,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001018724-26-000004",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001065280-26-000034",
+      "quote": "While the retail side of Amazon competes with us, we do not believe that Amazon will use the AWS operation in a manner to gain competitive advantage against our service, although if it were to do so it could harm our business."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3,
+     "out_of_range": true
+    },
+    {
+     "ticker": "FUBO",
+     "name": "FuboTV Inc.",
+     "revenue": 6107378000,
+     "revenue_ratio": 0.13516971280991388,
+     "sic": "7812",
+     "revenue_check": {
+      "slice_revenue": 6107378000,
+      "own_revenue": 6107378000,
+      "own_period_end": "2026-09-30",
+      "own_accession": "0001628280-26-074590",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001628280-26-074590",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7841",
+      "level": 2
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 2
+    },
+    {
+     "ticker": "AMC",
+     "name": "AMC ENTERTAINMENT HOLDINGS, INC.",
+     "revenue": 4848900000,
+     "revenue_ratio": 0.10731682572193688,
+     "sic": "7830",
+     "revenue_check": {
+      "slice_revenue": 4848900000,
+      "own_revenue": 4848900000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001411579-26-000016",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001411579-26-000016",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7841",
+      "level": 2
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 2
+    },
+    {
+     "ticker": "CNK",
+     "name": "Cinemark Holdings, Inc.",
+     "revenue": 3115000000,
+     "revenue_ratio": 0.06894180373359594,
+     "sic": "7830",
+     "revenue_check": {
+      "slice_revenue": 3115000000,
+      "own_revenue": 3115000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001193125-26-056015",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-056015",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7841",
+      "level": 2
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 2
+    },
+    {
+     "ticker": "LION",
+     "name": "Lionsgate Studios Corp.",
+     "revenue": 2631800000,
+     "revenue_ratio": 0.05824752457980026,
+     "sic": "7812",
+     "revenue_check": {
+      "slice_revenue": 2631800000,
+      "own_revenue": 2631800000,
+      "own_period_end": "2026-03-31",
+      "own_accession": "0002052959-26-000049",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0002052959-26-000049",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7841",
+      "level": 2
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 2
+    }
+   ],
+   "layer3_status": "граф: кандидатов 13"
+  },
+  {
+   "ticker": "NVDA",
+   "name": "NVIDIA CORP",
+   "cik": "0001045810",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "INTC",
+     "name": "INTEL CORP",
+     "revenue": 52853000000,
+     "revenue_ratio": 0.24476007002009836,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 52853000000,
+      "own_revenue": 52853000000,
+      "own_period_end": "2025-12-27",
+      "own_accession": "0000050863-26-000011",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 52853000000,
+       "ttm_revenue": 59892000000,
+       "ttm_period": [
+        "2025-12-27",
+        "2026-09-26"
+       ],
+       "ratio": 1.133180708758254,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000050863-26-000011",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001045810-26-000021",
+      "quote": "omputing solutions, including solutions offered for AI, such as Advanced Micro Devices, Inc., or AMD, Huawei Technologies Co. Ltd., or Huawei, and Intel Corporation, or Intel; • large cloud services companies with internal teams designing hardware and software that incorporate accelerated or AI comp",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0000050863-26-000011",
+       "quote": "he x86 architecture and competes with us across the full spectrum of CPUs, GPUs, accelerators and other products; providers of GPU systems such as NVIDIA, whose GPU systems have experienced the highest demand in the market as AI workloads have become the dominant source of compute demand; companies ",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "AMD",
+     "name": "ADVANCED MICRO DEVICES INC",
+     "revenue": 34639000000,
+     "revenue_ratio": 0.16041178486417398,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 34639000000,
+      "own_revenue": 34639000000,
+      "own_period_end": "2025-12-27",
+      "own_accession": "0000002488-26-000018",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000002488-26-000018",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001045810-26-000021",
+      "quote": "ware for discrete and integrated GPUs, custom chips and other accelerated computing solutions, including solutions offered for AI, such as Advanced Micro Devices, Inc., or AMD, Huawei Technologies Co. Ltd., or Huawei, and Intel Corporation, or Intel; • large cloud services companies with internal te",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0000002488-26-000018",
+       "quote": "In the Data Center segment, we compete primarily against Intel Corporation (Intel) and Nvidia Corporation (Nvidia with our CPU, GPU DPU and AI NIC server products.",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "MRVL",
+     "name": "Marvell Technology, Inc.",
+     "revenue": 8194600000,
+     "revenue_ratio": 0.03794885569005919,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 8194600000,
+      "own_revenue": 8194600000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001835632-26-000011",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001835632-26-000011",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001045810-26-000021",
+      "quote": "and cable solutions (including optical modules) include such as AMD, Arista Networks, Broadcom, Cisco Systems, Inc., Hewlett Packard Enterprise Company, Huawei, Intel, Lumentum Holdings Inc., and Marvell Technology, Inc, as well as internal teams of system vendors and large cloud services companies.",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001835632-26-000011",
+       "quote": "GUC”), Lightmatter, Inc. (“Lightmatter”), MACOM Technology Solutions Holdings, Inc., MediaTek Inc., Microchip Technology Inc., Montage Technology, Nvidia Corporation, NXP Semiconductors N.V., Phison Electronics Corporation, Qualcomm Incorporated (“Qualcomm”), Rambus, Inc., Ranovus Inc. (“Ranovus”), ",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "AVGO",
+     "name": "Broadcom Inc.",
+     "revenue": 106531000000,
+     "revenue_ratio": 0.493340681121433,
+     "sic": "3674",
+     "revenue_check": {
+      "slice_revenue": 106531000000,
+      "own_revenue": 106531000000,
+      "own_period_end": "2026-11-01",
+      "own_accession": "0001730168-26-000094",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 106531000000,
+       "ttm_revenue": 106531000000,
+       "ttm_period": [
+        "2026-02-01",
+        "2026-11-01"
+       ],
+       "ratio": 1.0,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001730168-26-000094",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001045810-26-000021",
+      "quote": "re for SoC products that are used in servers or embedded into automobiles, autonomous machines, and gaming devices, such as Ambarella, Inc., AMD, Broadcom, Intel, Qualcomm Incorporated, Renesas Electronics Corporation, and Samsung, or companies with internal teams designing SoC products for their ow"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "QCOM",
+     "name": "QUALCOMM INC/DE",
+     "revenue": 43120000000,
+     "revenue_ratio": 0.19968694717928295,
+     "sic": "3663",
+     "revenue_check": {
+      "slice_revenue": 43120000000,
+      "own_revenue": 43120000000,
+      "own_period_end": "2026-09-27",
+      "own_accession": "0000804328-26-000128",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0000804328-26-000128",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001045810-26-000021",
+      "quote": "ts that are used in servers or embedded into automobiles, autonomous machines, and gaming devices, such as Ambarella, Inc., AMD, Broadcom, Intel, Qualcomm Incorporated, Renesas Electronics Corporation, and Samsung, or companies with internal teams designing SoC products for their own products and se"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 2
+    }
+   ],
+   "layer3_status": "граф: кандидатов 14"
+  },
+  {
+   "ticker": "NVO",
+   "name": "NOVO NORDISK A S",
+   "cik": "0000353278",
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   },
+   "layer3_status": "отчёт компании не прочитан (годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)): известны только рёбра «называют её»",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: отчёт компании не прочитан (годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)): известны только рёбра «называют её»; слой 1: нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   }
+  },
+  {
+   "ticker": "OKLO",
+   "name": "Oklo Inc.",
+   "cik": "0001849056",
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   },
+   "layer3_status": "граф: кандидатов 0",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: граф: кандидатов 0; слой 1: нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   }
+  },
+  {
+   "ticker": "ORCL",
+   "name": "ORACLE CORP",
+   "cik": "0001341439",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "CRM",
+     "name": "Salesforce, Inc.",
+     "revenue": 41525000000,
+     "revenue_ratio": 0.6164912332793919,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 41525000000,
+      "own_revenue": 41525000000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001108524-26-000060",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001108524-26-000060",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-277521",
+      "quote": "ed, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workday, Inc. In addition, due to the low barriers to entry in "
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "ADBE",
+     "name": "ADOBE INC.",
+     "revenue": 23769000000,
+     "revenue_ratio": 0.3528809180931455,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 23769000000,
+      "own_revenue": 23769000000,
+      "own_period_end": "2025-11-28",
+      "own_accession": "0000796343-26-000003",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000796343-26-000003",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-277521",
+      "quote": "are and hardware offerings compete directly with certain offerings from some of the largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microso"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "MSFT",
+     "name": "MICROSOFT CORP",
+     "revenue": 331839000000,
+     "revenue_ratio": 4.926570363882002,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 331839000000,
+      "own_revenue": 331839000000,
+      "own_period_end": "2026-06-30",
+      "own_accession": "0001193125-26-323660",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 331839000000,
+       "ttm_revenue": 346445000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.0440153206826202,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001193125-26-323660",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001193125-26-277521",
+      "quote": "dobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workday, Inc. In addition, due to the lo"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "NOW",
+     "name": "ServiceNow, Inc.",
+     "revenue": 13278000000,
+     "revenue_ratio": 0.19712873198034353,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 13278000000,
+      "own_revenue": 13278000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001373715-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001373715-26-000007",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001373715-26-000007",
+      "quote": "f solutions and alternative approaches, including: • enterprise application software vendors, both cloud-based and on-premises, such as Microsoft, Oracle, SAP, Salesforce and Workday; • new technologies and entrants, including point-solutions and platform solutions, particularly those related to AI;"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "ADSK",
+     "name": "Autodesk, Inc.",
+     "revenue": 7206000000,
+     "revenue_ratio": 0.10698219932597948,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 7206000000,
+      "own_revenue": 7206000000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0000769397-26-000015",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000769397-26-000015",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000769397-26-000015",
+      "quote": "nd its subsidiary Dassault Systèmes SolidWorks Corp., Intergraph Corporation, a wholly owned subsidiary of Hexagon AB, MSC Software Corporation, Nemetschek AG, Oracle Corporation, Procore Technologies, Inc., PTC Inc., 3D Systems Corporation, Siemens PLM, and Trimble Navigation Limited, among others."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 34"
+  },
+  {
+   "ticker": "OSCR",
+   "name": "Oscar Health, Inc.",
+   "cik": "0001568651",
+   "notes": [
+    "выручка самой компании не подтверждена (выручка из сводного среза (2.859e+07) отличается от выручки в собственных данных компании (1.17e+10, период до 2025-12-31) в 409.2 раза (порог 2)): близость и диапазон по выручке не применяются",
+    "порядок внутри групп не по близости выручки: выручка самой компании не определена"
+   ],
+   "peers": [
+    {
+     "ticker": "CLOV",
+     "name": "CLOVER HEALTH INVESTMENTS, CORP. /DE",
+     "revenue": 1924308000,
+     "revenue_ratio": null,
+     "sic": "6324",
+     "revenue_year": 2025,
+     "revenue_accession": "0001801170-26-000057",
+     "revenue_check": {
+      "slice_revenue": 1924308000,
+      "own_revenue": 1924308000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001801170-26-000057",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001801170-26-000057",
+      "quote": "ed Health, Aetna, Humana, Centene, and Elevance Health that provide MA plans, as well as regional-based companies or health plans that provide MA plans, including Blue Cross Blue Shield affiliates, Alignment Health, and Devoted Health, Oscar Health, hospital systems and provider-based organizations."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    }
+   ],
+   "layer1_refusal": {
+    "reason": "выручка компании 29 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   },
+   "layer3_status": "граф: кандидатов 1"
+  },
+  {
+   "ticker": "PLTR",
+   "name": "Palantir Technologies Inc.",
+   "cik": "0001321655",
+   "notes": [
+    "из графа набралось меньше 3: добрано из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "SNOW",
+     "name": "Snowflake Inc.",
+     "revenue": 4683946000,
+     "revenue_ratio": 1.04658753563332,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 4683946000,
+      "own_revenue": 4683946000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001640147-26-000008",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001640147-26-000008",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "CRWD",
+     "name": "CrowdStrike Holdings, Inc.",
+     "revenue": 4812005000,
+     "revenue_ratio": 1.075201220168895,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 4812005000,
+      "own_revenue": 4812005000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0001535527-26-000010",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001535527-26-000010",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "RBLX",
+     "name": "Roblox Corp",
+     "revenue": 4890551000,
+     "revenue_ratio": 1.0927516497797092,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 4890551000,
+      "own_revenue": 4890551000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001315098-26-000024",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001315098-26-000024",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "GEN",
+     "name": "Gen Digital Inc.",
+     "revenue": 5000000000,
+     "revenue_ratio": 1.1172070895280604,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 5000000000,
+      "own_revenue": 5000000000,
+      "own_period_end": "2026-04-03",
+      "own_accession": "0000849399-26-000017",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000849399-26-000017",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "TWLO",
+     "name": "TWILIO INC",
+     "revenue": 5067220000,
+     "revenue_ratio": 1.1322268216396756,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 5067220000,
+      "own_revenue": 5067220000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001447669-26-000021",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001447669-26-000021",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 2"
+  },
+  {
+   "ticker": "RDDT",
+   "name": "Reddit, Inc.",
+   "cik": "0001713445",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "PINS",
+     "name": "PINTEREST, INC.",
+     "revenue": 4221767000,
+     "revenue_ratio": 1.9168015887357401,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 4221767000,
+      "own_revenue": 4221767000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001506293-26-000021",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001506293-26-000021",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001713445-26-000022",
+      "quote": "c. • For Entertainment—Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch. • For Passions and Hobbies—Facebook Groups, Discord, X, and Pinterest. • For Peer-to-peer Commerce—Facebook Marketplace, Nextdoor, Craigslist, Poshmark, Etsy, and Roblox.",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001506293-26-000021",
+       "quote": "s Amazon, Meta (including Facebook, Instagram, Threads and MetaAI), Google (including Gemini, Lens and YouTube), OpenAI (including ChatGPT), Snap, Reddit, TikTok and X, many of which are larger and have significantly greater financial and human resources, offer users engaging content and commerce op",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 1
+    },
+    {
+     "ticker": "RBLX",
+     "name": "Roblox Corp",
+     "revenue": 4890551000,
+     "revenue_ratio": 2.220448434646716,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 4890551000,
+      "own_revenue": 4890551000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001315098-26-000024",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001315098-26-000024",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001713445-26-000022",
+      "quote": "Ms like ChatGPT, Gemini, and Anthropic. • For Entertainment—Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch. • For Passions and Hobbies—Facebook Groups, Discord, X, and Pinterest. • For Peer-to-peer Commerce—Facebook Marketplace, Nextdoor, Cr",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001315098-26-000024",
+       "quote": "anies such as Activision Blizzard (now owned by Microsoft), Electronic Arts, Take-Two, Epic Games, Krafton, NetEase, and Valve, online content platforms such as Netflix, Spotify, and YouTube, as well as platforms such as Facebook, TikTok, Instagram, WhatsApp, Pinterest, X, Reddit, Discord, and Snap.",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 1
+    },
+    {
+     "ticker": "SNAP",
+     "name": "Snap Inc",
+     "revenue": 5931447000,
+     "revenue_ratio": 2.6930446500486265,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 5931447000,
+      "own_revenue": 5931447000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001564408-26-000013",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001564408-26-000013",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001713445-26-000022",
+      "quote": "news sites, and LLMs like ChatGPT, Gemini, and Anthropic. • For Entertainment—Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch. • For Passions and Hobbies—Facebook Groups, Discord, X, and Pinterest. • For Peer-to-peer Commerce—Facebook Marketp",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001564408-26-000013",
+       "quote": "ies to larger, more established companies such as Alphabet (including Google and YouTube), Apple, ByteDance ( TikTok and affiliated joint ventures), Kakao, LINE, Meta (including Facebook, Instagram, Threads, and WhatsApp), Naver (including Snow), Pinterest, Reddit, Tencent, and X (formerly Twitter).",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 1
+    },
+    {
+     "ticker": "META",
+     "name": "Meta Platforms, Inc.",
+     "revenue": 200966000000,
+     "revenue_ratio": 91.24424632668423,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 200966000000,
+      "own_revenue": 200966000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-003942",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 200966000000,
+       "ttm_revenue": 241606000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.2022232616462487,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-003942",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001713445-26-000022",
+      "quote": " For Seeking Information—Google, Amazon, YouTube, Wikipedia, X, other news sites, and LLMs like ChatGPT, Gemini, and Anthropic. • For Entertainment—Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch. • For Passions and Hobbies—Facebook Groups, D"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1,
+     "out_of_range": true
+    },
+    {
+     "ticker": "GOOGL",
+     "name": "Alphabet Inc.",
+     "revenue": 402836000000,
+     "revenue_ratio": 182.89893421402712,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 402836000000,
+      "own_revenue": 402836000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001652044-26-000018",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 402836000000,
+       "ttm_revenue": 471098000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.1694535741592111,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001652044-26-000018",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001713445-26-000022",
+      "quote": "Examples of select competitors across several time spent categories include: • For Seeking Information—Google, Amazon, YouTube, Wikipedia, X, other news sites, and LLMs like ChatGPT, Gemini, and Anthropic. • For Entertainment—Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 1,
+     "out_of_range": true
+    }
+   ],
+   "layer3_status": "граф: кандидатов 8"
+  },
+  {
+   "ticker": "RKLB",
+   "name": "Rocket Lab Corp",
+   "cik": "0001819994",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "LMT",
+     "name": "LOCKHEED MARTIN CORP",
+     "revenue": 75048000000,
+     "revenue_ratio": 124.70608957475835,
+     "sic": "3760",
+     "revenue_check": {
+      "slice_revenue": 75048000000,
+      "own_revenue": 75048000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-004195",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 75048000000,
+       "ttm_revenue": 79116000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-27"
+       ],
+       "ratio": 1.0542053086024945,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-004195",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001819994-26-000013",
+      "quote": "c and custom planes/inclinations and altitude trajectories, such as Northrop Grumman, SpaceX, United Launch Alliance (a joint venture between Lockheed Martin Corporation and The Boeing Company), Firefly, Blue Origin, and established Russian, Indian, Chinese, European and Japanese launch providers; •"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "GD",
+     "name": "GENERAL DYNAMICS CORP",
+     "revenue": 52550000000,
+     "revenue_ratio": 87.32151432621191,
+     "sic": "3730",
+     "revenue_check": {
+      "slice_revenue": 52550000000,
+      "own_revenue": 52550000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000040533-26-000006",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 52550000000,
+       "ttm_revenue": 56520000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-10-04"
+       ],
+       "ratio": 1.0755470980019028,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000040533-26-000006",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001819994-26-000013",
+      "quote": "planes/inclinations and altitude trajectories; • companies providing spacecraft solutions, such as Airbus, Lockheed, Boeing, General Atomics, General Dynamics, Maxar Technology, Northrop Grumman, Raytheon Technologies, Thales Alenia Space, Astro Digital, York Space Systems and L3Harris; and • compan"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 2,
+     "out_of_range": true
+    },
+    {
+     "ticker": "BA",
+     "name": "BOEING CO",
+     "revenue": 89463000000,
+     "revenue_ratio": 148.65926995558317,
+     "sic": "3721",
+     "revenue_check": {
+      "slice_revenue": 89463000000,
+      "own_revenue": 89463000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-004357",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 89463000000,
+       "ttm_revenue": 94913000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.060919039155852,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-004357",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001819994-26-000013",
+      "quote": "s and altitude trajectories, such as Northrop Grumman, SpaceX, United Launch Alliance (a joint venture between Lockheed Martin Corporation and The Boeing Company), Firefly, Blue Origin, and established Russian, Indian, Chinese, European and Japanese launch providers; • companies that are reported to"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 2,
+     "out_of_range": true
+    },
+    {
+     "ticker": "NOC",
+     "name": "NORTHROP GRUMMAN CORP /DE/",
+     "revenue": 41954000000,
+     "revenue_ratio": 69.71430660403225,
+     "sic": "3812",
+     "revenue_check": {
+      "slice_revenue": 41954000000,
+      "own_revenue": 41954000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001133421-26-000003",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001133421-26-000003",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001819994-26-000013",
+      "quote": "ding dedicated and rideshare launch vehicles to deliver payloads to generic and custom planes/inclinations and altitude trajectories, such as Northrop Grumman, SpaceX, United Launch Alliance (a joint venture between Lockheed Martin Corporation and The Boeing Company), Firefly, Blue Origin, and estab"
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3,
+     "out_of_range": true
+    },
+    {
+     "ticker": "RDW",
+     "name": "Redwire Corp",
+     "revenue": 335381000,
+     "revenue_ratio": 0.5572973700521271,
+     "sic": "3760",
+     "revenue_check": {
+      "slice_revenue": 335381000,
+      "own_revenue": 335381000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001819810-26-000029",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001819810-26-000029",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "3760",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 4"
+  },
+  {
+   "ticker": "SHOP",
+   "name": "SHOPIFY INC.",
+   "cik": "0001594805",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "GDDY",
+     "name": "GoDaddy Inc.",
+     "revenue": 4951100000,
+     "revenue_ratio": 0.4284440983039114,
+     "sic": "7373",
+     "revenue_check": {
+      "slice_revenue": 4951100000,
+      "own_revenue": 4951100000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001609711-26-000010",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001609711-26-000010",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001609711-26-000010",
+      "quote": "ing to be a representative list of competitors we face in some of the major areas we operate in: • With respect to our A&C products and services: Shopify, Block, BigCommerce, Stripe, PayPal, Liquid Web, SiteGround, WP Engine, Zoho, Mindbody, Toast, Yelp, OpenTable, TikTok, Meta and WeChat; • With re"
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 1
+    },
+    {
+     "ticker": "GPN",
+     "name": "GLOBAL PAYMENTS INC",
+     "revenue": 7705878000,
+     "revenue_ratio": 0.6668291796469367,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 7705878000,
+      "own_revenue": 7705878000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001123360-26-000008",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001123360-26-000008",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001123360-26-000008",
+      "quote": "large number of providers, including but not limited to Fiserv, Inc. (\"Fiserv\"), Chase Paymentech Solutions, LLC, Elavon, Inc., a subsidiary of U.S. Bancorp, Bank of America Merchant Services, Wells Fargo Merchant Services, Toast, Inc., Stripe, Inc. (\"Stripe\"), Shopify Inc. and Block Inc. (\"Block\")."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "FOUR",
+     "name": "Shift4 Payments, Inc.",
+     "revenue": 4180000000,
+     "revenue_ratio": 0.36171685704395984,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 4180000000,
+      "own_revenue": 4180000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001794669-26-000010",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001794669-26-000010",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001794669-26-000010",
+      "quote": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast)."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "NOW",
+     "name": "ServiceNow, Inc.",
+     "revenue": 13278000000,
+     "revenue_ratio": 1.1490134994807892,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 13278000000,
+      "own_revenue": 13278000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001373715-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001373715-26-000007",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "SNPS",
+     "name": "SYNOPSYS INC",
+     "revenue": 9773958000,
+     "revenue_ratio": 0.8457907580477674,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 9773958000,
+      "own_revenue": 9773958000,
+      "own_period_end": "2026-10-31",
+      "own_accession": "0000883241-26-000027",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0000883241-26-000027",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 5"
+  },
+  {
+   "ticker": "SMR",
+   "name": "NUSCALE POWER Corp",
+   "cik": "0001822966",
+   "notes": [
+    "сильных связей набралось 0 из 3: добавлено слабых (названия рядом со словом о конкуренции): 1"
+   ],
+   "peers": [
+    {
+     "ticker": "FLR",
+     "name": "FLUOR CORP",
+     "revenue": 15503000000,
+     "revenue_ratio": 492.4870548619715,
+     "sic": "1600",
+     "revenue_check": {
+      "slice_revenue": 15503000000,
+      "own_revenue": 15503000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001124198-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001124198-26-000007",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "weak",
+      "accession": "0001822966-26-000018",
+      "quote": "certain rights to provide engineering, procurement and construction services in connection with NuScale's general plant design, project-specific designs and services typically performed by Fluor or its direct competitors."
+     },
+     "stage": 3,
+     "group": "named",
+     "strength": "weak",
+     "industry_level": 3,
+     "out_of_range": true
+    }
+   ],
+   "layer1_refusal": {
+    "reason": "выручка компании 31 млн $ ниже порога --min-revenue (300 млн $): подбор по размеру невозможен (малая компания или ошибка масштаба в данных SEC)"
+   },
+   "layer3_status": "граф: кандидатов 1"
+  },
+  {
+   "ticker": "SNPS",
+   "name": "SYNOPSYS INC",
+   "cik": "0000883241",
+   "notes": [
+    "из графа набралось меньше 3: добрано из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "CDNS",
+     "name": "CADENCE DESIGN SYSTEMS INC",
+     "revenue": 5296759000,
+     "revenue_ratio": 0.54192569683643,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 5296759000,
+      "own_revenue": 5296759000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000813672-26-000016",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000813672-26-000016",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0000813672-26-000016",
+      "quote": "Key competitors include Synopsys, Inc., Ansys, Inc. (acquired by Synopsys), Siemens EDA, and a variety of other tool providers, electronics device manufacturers with in-house EDA capabilities, technical and computational software companies, electronics design and consulting firms, and IP companies."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "SHOP",
+     "name": "SHOPIFY INC.",
+     "revenue": 11556000000,
+     "revenue_ratio": 1.1823255225774452,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 11556000000,
+      "own_revenue": 11556000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001594805-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001594805-26-000007",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "ADSK",
+     "name": "Autodesk, Inc.",
+     "revenue": 7206000000,
+     "revenue_ratio": 0.7372652921160496,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 7206000000,
+      "own_revenue": 7206000000,
+      "own_period_end": "2026-01-31",
+      "own_accession": "0000769397-26-000015",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000769397-26-000015",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "NOW",
+     "name": "ServiceNow, Inc.",
+     "revenue": 13278000000,
+     "revenue_ratio": 1.358507986222163,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 13278000000,
+      "own_revenue": 13278000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001373715-26-000007",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001373715-26-000007",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "TTWO",
+     "name": "TAKE TWO INTERACTIVE SOFTWARE INC",
+     "revenue": 6656400000,
+     "revenue_ratio": 0.6810342340329271,
+     "sic": "7372",
+     "revenue_check": {
+      "slice_revenue": 6656400000,
+      "own_revenue": 6656400000,
+      "own_period_end": "2026-03-31",
+      "own_accession": "0001628280-26-037434",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-037434",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7372",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 1"
+  },
+  {
+   "ticker": "SOFI",
+   "name": "SoFi Technologies, Inc.",
+   "cik": "0001818874",
+   "notes": [
+    "граф не дал кандидатов: список целиком из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "RIOT",
+     "name": "Riot Platforms, Inc.",
+     "revenue": 647435000,
+     "revenue_ratio": 1.045340863772356,
+     "sic": "6199",
+     "revenue_check": {
+      "slice_revenue": 647435000,
+      "own_revenue": 647435000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001104659-26-022322",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001104659-26-022322",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "6199",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "DAVE",
+     "name": "Dave Inc./DE",
+     "revenue": 554182000,
+     "revenue_ratio": 0.894775677198625,
+     "sic": "6199",
+     "revenue_check": {
+      "slice_revenue": 554182000,
+      "own_revenue": 554182000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001193125-26-085370",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-26-085370",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "6199",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "IREN",
+     "name": "IREN Ltd",
+     "revenue": 707007000,
+     "revenue_ratio": 1.1415251076526634,
+     "sic": "6199",
+     "revenue_check": {
+      "slice_revenue": 707007000,
+      "own_revenue": 707007000,
+      "own_period_end": "2026-06-30",
+      "own_accession": "0001878848-26-000052",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2026,
+     "revenue_accession": "0001878848-26-000052",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "6199",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "PWP",
+     "name": "Perella Weinberg Partners",
+     "revenue": 750903000,
+     "revenue_ratio": 1.2123990680597334,
+     "sic": "6199",
+     "revenue_check": {
+      "slice_revenue": 750903000,
+      "own_revenue": 750903000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001777835-26-000022",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001777835-26-000022",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "6199",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "CLSK",
+     "name": "CLEANSPARK, INC.",
+     "revenue": 766314000,
+     "revenue_ratio": 1.2372814856794105,
+     "sic": "6199",
+     "revenue_check": {
+      "slice_revenue": 766314000,
+      "own_revenue": 766314000,
+      "own_period_end": "2025-09-30",
+      "own_accession": "0001193125-25-297510",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001193125-25-297510",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "6199",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 0"
+  },
+  {
+   "ticker": "SPCX",
+   "name": "SPACE EXPLORATION TECHNOLOGIES CORP",
+   "cik": "0001181412",
+   "notes": [
+    "порядок внутри групп не по близости выручки: выручка самой компании не определена"
+   ],
+   "peers": [
+    {
+     "ticker": "ECHO",
+     "name": "EchoStar CORP",
+     "revenue": 15004989000,
+     "revenue_ratio": null,
+     "sic": "4899",
+     "revenue_year": 2025,
+     "revenue_accession": "0001104659-26-021817",
+     "revenue_check": {
+      "slice_revenue": 15004989000,
+      "own_revenue": 15004989000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001104659-26-021817",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001104659-26-021817",
+      "quote": "In the in-flight connectivity market, we compete against direct and indirect providers of in-flight WiFi services, such as ViaSat Communications, Inc., which is owned by ViaSat, Inc. (“ViaSat”) and Starlink Services LLC, which is owned by Space Exploration Technologies Corp. (“SpaceX”)."
+     },
+     "stage": 3,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 3
+    }
+   ],
+   "layer1_refusal": {
+    "reason": "нет выручки компании в сводных срезах SEC за CY2025 и CY2026 (ни по одному тегу)"
+   },
+   "layer3_status": "отчёт компании не прочитан (10-K с датой подачи не позже 2026-12-18 не найден среди последних подач эмитента): известны только рёбра «называют её»"
+  },
+  {
+   "ticker": "SPGI",
+   "name": "S&P Global Inc.",
+   "cik": "0000064040",
+   "notes": [
+    "из графа набралось меньше 3: добрано из слоя 1"
+   ],
+   "peers": [
+    {
+     "ticker": "MSCI",
+     "name": "MSCI Inc.",
+     "revenue": 3134459000,
+     "revenue_ratio": 0.20438569379238394,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 3134459000,
+      "own_revenue": 3134459000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001408198-26-000011",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001408198-26-000011",
+     "source": {
+      "type": "calls",
+      "label": "сам называет компанию конкурентом",
+      "strength": "strong",
+      "accession": "0001408198-26-000011",
+      "quote": "Among our Index competitors are S&P Dow Jones Indices LLC (a joint venture of S&P Global Inc. and CME Group Inc.); FTSE Russell, a subsidiary of the London Stock Exchange Group plc; Nasdaq Inc; Bloomberg Finance L.P. (“Bloomberg”); and Solactive AG."
+     },
+     "stage": 1,
+     "group": "calls",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "MCO",
+     "name": "MOODYS CORP /DE/",
+     "revenue": 7718000000,
+     "revenue_ratio": 0.5032603025560772,
+     "sic": "7320",
+     "revenue_check": {
+      "slice_revenue": 7718000000,
+      "own_revenue": 7718000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-009136",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-009136",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7320",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "EFX",
+     "name": "EQUIFAX INC",
+     "revenue": 6074500000,
+     "revenue_ratio": 0.3960941575378195,
+     "sic": "7320",
+     "revenue_check": {
+      "slice_revenue": 6074500000,
+      "own_revenue": 6074500000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0000033185-26-000010",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0000033185-26-000010",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7320",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    },
+    {
+     "ticker": "TRU",
+     "name": "TransUnion",
+     "revenue": 4576300000,
+     "revenue_ratio": 0.29840245174752217,
+     "sic": "7320",
+     "revenue_check": {
+      "slice_revenue": 4576300000,
+      "own_revenue": 4576300000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001552033-26-000012",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001552033-26-000012",
+     "source": {
+      "type": "sic",
+      "label": "та же отрасль SEC, близкая выручка",
+      "sic": "7320",
+      "level": 4
+     },
+     "stage": 2,
+     "group": "sic",
+     "strength": null,
+     "industry_level": 0
+    }
+   ],
+   "layer3_status": "граф: кандидатов 4"
+  },
+  {
+   "ticker": "UBER",
+   "name": "Uber Technologies, Inc",
+   "cik": "0001543151",
+   "notes": [],
+   "peers": [
+    {
+     "ticker": "DASH",
+     "name": "DoorDash, Inc.",
+     "revenue": 13717000000,
+     "revenue_ratio": 0.2637022511871119,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 13717000000,
+      "own_revenue": 13717000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001792789-26-000035",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001792789-26-000035",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001543151-26-000015",
+      "quote": "Our Delivery offering competes with numerous companies in the meal, grocery and other delivery space in various regions for Drivers, consumers, and merchants, including DoorDash, Instacart, Gopuff, Rappi, Delivery Hero, Just Eat Takeaway, and Amazon.",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001792789-26-000013",
+       "quote": "Globally, we compete with other local on-demand delivery companies, including Amazon, Uber Eats, Prosus, Delivery Hero, and other local incumbents.",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "LYFT",
+     "name": "Lyft, Inc.",
+     "revenue": 5895475000,
+     "revenue_ratio": 0.11333746659745852,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 5895475000,
+      "own_revenue": 5895475000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-006960",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-006960",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001543151-26-000015",
+      "quote": "We also compete with other ridesharing companies for Drivers and Riders, including Bolt, Didi, Lyft, and Ola.",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001628280-26-006960",
+       "quote": "Our main ridesharing competitor is Uber and our main competitors for app-based intermediation services for taxi and private hire vehicles are Uber and Bolt, though we also compete with other TNCs, taxi cab and livery companies as well as traditional automotive manufacturers and technology companies.",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 0
+    },
+    {
+     "ticker": "CART",
+     "name": "Maplebear Inc.",
+     "revenue": 3742000000,
+     "revenue_ratio": 0.07193802026260646,
+     "sic": "7389",
+     "revenue_check": {
+      "slice_revenue": 3742000000,
+      "own_revenue": 3742000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001579091-26-000018",
+      "ratio": 1.0,
+      "status": "ok"
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001579091-26-000018",
+     "source": {
+      "type": "mutual",
+      "label": "называют друг друга конкурентами",
+      "strength": "strong",
+      "accession": "0001543151-26-000015",
+      "quote": "Our Delivery offering competes with numerous companies in the meal, grocery and other delivery space in various regions for Drivers, consumers, and merchants, including DoorDash, Instacart, Gopuff, Rappi, Delivery Hero, Just Eat Takeaway, and Amazon.",
+      "own_strength": "strong",
+      "reverse": {
+       "accession": "0001579091-26-000018",
+       "quote": "merce and fulfillment services for third parties, including retailers, whether online or offline, such as DoorDash, Shipt (acquired by Target), and Uber Eats, (iv) digital-first platforms entering the grocery market by owning inventory, including DashMart (owned by DoorDash), Fresh Direct (owned by ",
+       "strength": "strong"
+      }
+     },
+     "stage": 1,
+     "group": "mutual",
+     "strength": "strong",
+     "industry_level": 0,
+     "out_of_range": true
+    },
+    {
+     "ticker": "GOOGL",
+     "name": "Alphabet Inc.",
+     "revenue": 402836000000,
+     "revenue_ratio": 7.744314358767326,
+     "sic": "7370",
+     "revenue_check": {
+      "slice_revenue": 402836000000,
+      "own_revenue": 402836000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001652044-26-000018",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 402836000000,
+       "ttm_revenue": 471098000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.1694535741592111,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001652044-26-000018",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001543151-26-000015",
+      "quote": "There are also a number of companies developing and introducing autonomous vehicles and technologies that either are competing with us or may compete with us in the future, including Alphabet (Waymo), Amazon (Zoox), and Tesla."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 2
+    },
+    {
+     "ticker": "TSLA",
+     "name": "Tesla, Inc.",
+     "revenue": 94827000000,
+     "revenue_ratio": 1.8230001730203587,
+     "sic": "3711",
+     "revenue_check": {
+      "slice_revenue": 94827000000,
+      "own_revenue": 94827000000,
+      "own_period_end": "2025-12-31",
+      "own_accession": "0001628280-26-003952",
+      "ratio": 1.0,
+      "status": "ok",
+      "plausibility": {
+       "slice_revenue": 94827000000,
+       "ttm_revenue": 103570000000,
+       "ttm_period": [
+        "2025-12-31",
+        "2026-09-30"
+       ],
+       "ratio": 1.092199479051325,
+       "status": "ok"
+      }
+     },
+     "revenue_year": 2025,
+     "revenue_accession": "0001628280-26-003952",
+     "source": {
+      "type": "named",
+      "label": "назван в годовом отчёте компании",
+      "strength": "strong",
+      "accession": "0001543151-26-000015",
+      "quote": "There are also a number of companies developing and introducing autonomous vehicles and technologies that either are competing with us or may compete with us in the future, including Alphabet (Waymo), Amazon (Zoox), and Tesla."
+     },
+     "stage": 1,
+     "group": "named",
+     "strength": "strong",
+     "industry_level": 3
+    }
+   ],
+   "layer3_status": "граф: кандидатов 6"
+  },
+  {
+   "ticker": "VOO",
+   "name": null,
+   "cik": null,
+   "notes": [
+    "граф не дал кандидатов, и слой 1 пуст"
+   ],
+   "peers": [],
+   "layer1_refusal": {
+    "reason": "тикер не найден в company_tickers.json SEC: не операционная компания (у эмитента нет кода SIC)"
+   },
+   "layer3_status": "тикера нет в круге кандидатов SIC_MAP",
+   "refusal": {
+    "reason": "ни граф, ни слой 1 не дали конкурентов: тикера нет в круге кандидатов SIC_MAP; слой 1: тикер не найден в company_tickers.json SEC: не операционная компания (у эмитента нет кода SIC)"
+   }
+  }
+ ]
+}
