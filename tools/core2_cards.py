@@ -30,10 +30,13 @@ FILE_RE = re.compile(r"^(?P<t>.+)_(?P<d>\d{4}-\d{2}-\d{2})\.json$")
 MONEY = ("revenue", "operating_income", "net_income", "ocf", "capex", "receivables", "cash",
          "short_term_investments", "debt_total", "gross_profit", "inventory")
 
-# пороги правила отбора (одни и те же в отборе и в «вехах»)
-REV_GROWTH_MIN = 0.10      # рост выручки г/г не ниже
-DISC_MAX = -0.20           # cap_oi минимум на 20 % ниже медианы конкурентов
-FCF_NI_MIN = 0.70          # веха: свободные деньги не ниже 70 % чистой прибыли
+# пороги правила отбора (одни и те же в отборе и в «вехах»); сравнение -- по неокруглённым числам
+REV_GROWTH_MIN = 0.10      # выручка за 4 квартала к предыдущим 4 кварталам: рост не ниже
+MARGIN_DROP_MAX = 0.01     # операционная маржа за 4 квартала упала не больше чем на 1,0 п.п.
+DISC_MAX = -0.20           # показатель цены минимум на 20 % ниже медианы конкурентов
+FCF_NI_MIN = 0.80          # НЕ условие отбора: ниже -- предупреждение «прибыль слабо подтверждена деньгами»
+TOL = 1e-12                # допуск на двоичную арифметику: ровно на пороге -- проходит
+BASIS_DEBT, BASIS_NODEBT = "с долгом", "без долга"
 SCENARIO_YEARS = 2
 OI_PATHS = (("−⅓", 2.0 / 3.0), ("без изменений", 1.0), ("+15 % в год", 1.15 ** SCENARIO_YEARS), ("+30 % в год", 1.30 ** SCENARIO_YEARS))
 
@@ -178,6 +181,9 @@ def metrics(j, price, price_src, sp_10y=None):
     oi4, oi4w, oi4a = grab(qs, "operating_income", 4)
     oi4p, oi4pw, oi4pa = grab(qs[:-4], "operating_income", 4) if len(qs) >= 8 else (None, "в файле меньше 8 кварталов", [])
     put("rev_ttm", sum(r4) if r4 else None, r4w, r4a)
+    put("rev_ttm_prev", sum(r4p) if r4p else None, r4pw, r4pa)
+    put("rev_growth_ttm", (sum(r4) / sum(r4p) - 1) if (r4 and r4p and sum(r4p) > 0) else None,
+        r4w or r4pw or "выручка за предыдущие 4 квартала не положительна", sorted(set(r4a + r4pa)))
     put("oi_ttm", sum(oi4) if oi4 else None, oi4w, oi4a)
     put("opm_ttm", (sum(oi4) / sum(r4)) if (oi4 and r4 and sum(r4) > 0) else None, oi4w or r4w or "выручка за 4 квартала не положительна", sorted(set(oi4a + r4a)))
     put("opm_ttm_prev", (sum(oi4p) / sum(r4p)) if (oi4p and r4p and sum(r4p) > 0) else None, oi4pw or r4pw or "выручка за предыдущие 4 квартала не положительна", sorted(set(oi4pa + r4pa)))
@@ -261,10 +267,22 @@ def metrics(j, price, price_src, sp_10y=None):
         W.get("cap") if not m["cap"] else (W.get("oi_ttm") or "операционная прибыль за 4 квартала не положительна"),
         m["sources"].get("cap", []) + m["sources"].get("oi_ttm", []))
     oi_run = oq * 4 if oq is not None else None
+    # цена с учётом долга: (капитализация + чистый долг) / операционная прибыль. Нет любого слагаемого -- не определена, не ноль.
+    ev = (m["cap"] + m["net_debt"]) if (m["cap"] and m["net_debt"] is not None) else None
+    put("ev", ev, W.get("cap") if not m["cap"] else ("нет чистого долга: " + W.get("net_debt", "причина не записана")),
+        m["sources"].get("cap", []) + m["sources"].get("net_debt", []))
+    put("ev_oi", (ev / m["oi_ttm"]) if (ev is not None and ev > 0 and m["oi_ttm"] and m["oi_ttm"] > 0) else None,
+        W.get("ev") if ev is None else ("стоимость предприятия (капитализация + чистый долг) не положительна" if ev <= 0 else (W.get("oi_ttm") or "операционная прибыль за 4 квартала не положительна")),
+        m["sources"].get("ev", []) + m["sources"].get("oi_ttm", []))
     put("cap_oi_run", (m["cap"] / oi_run) if (m["cap"] and oi_run and oi_run > 0) else None, "нет капитализации или операционная прибыль квартала не положительна")
     put("fcf_to_cap", (m["fcf_ttm"] / m["cap"]) if (m["fcf_ttm"] is not None and m["cap"]) else None,
         W.get("fcf_ttm") if m["fcf_ttm"] is None else W.get("cap", "нет капитализации"),
         sorted(set(m["sources"].get("fcf_ttm", []) + m["sources"].get("cap", []))))
+    # НЕ условие отбора: прибыль слабо подтверждена деньгами
+    r = m["fcf_to_ni"]
+    m["cash_weak"] = None if r is None else (r < FCF_NI_MIN)
+    if r is not None and r < FCF_NI_MIN:
+        m["notes"].append("прибыль слабо подтверждена деньгами: %s" % f(r, 1, True))
     # вне ядра: нет операционной прибыли за 4 квартала
     profit_ok = (m["eps_ttm"] is not None and m["eps_ttm"] > 0) or (m["ni_ttm"] is not None and m["ni_ttm"] > 0)
     loss = (m["oi_ttm"] is not None and m["oi_ttm"] <= 0) or (m["ni_ttm"] is not None and m["ni_ttm"] <= 0)
@@ -308,13 +326,13 @@ def med(xs):
 
 
 # ------------------------------------------------------------------ конкуренты, отбор
-def peer_drop_reason(pm, file_reason=None):
-    """Почему конкурент не вошёл в медиану cap_oi; None -- вошёл."""
+def peer_drop_reason(pm, file_reason=None, key="cap_oi"):
+    """Почему конкурент не вошёл в медиану показателя key (cap_oi или ev_oi); None -- вошёл."""
     if pm is None:
         return "нет файла: %s" % (file_reason or "квартальных данных нет")
     if pm.get("refusal"):
         return "нет файла: в нём отказ (%s)" % pm["refusal"]
-    if pm.get("cap_oi") is not None:
+    if pm.get(key) is not None:
         return None
     if pm.get("loss"):
         return "убыток за 4 квартала"
@@ -324,43 +342,70 @@ def peer_drop_reason(pm, file_reason=None):
         return "нет цены: " + pm["why"].get("price", "")
     if pm.get("shares") is None:
         return "нет числа акций: " + pm["why"].get("shares", "")
-    return "операционная прибыль не положительна или нет данных: " + pm["why"].get("cap_oi", "")
+    if key == "ev_oi" and pm.get("cap_oi") is not None:
+        return "нет цены с учётом долга: " + pm["why"].get("ev_oi", "")
+    return "операционная прибыль не положительна или нет данных: " + pm["why"].get(key, "")
+
+
+def split_peers(names, peer_ms, peer_missing, key):
+    used, dropped = [], []
+    for p in names:
+        r = peer_drop_reason(peer_ms.get(p), peer_missing.get(p), key)
+        (dropped if r else used).append({"ticker": p, "reason": r} if r else p)
+    return used, dropped
 
 
 def attach_peers(m, peer_ms, peer_missing, source):
-    """peer_ms: {тикер: метрики}; peer_missing: {тикер: причина отсутствия файла}. Пишет медианы в m."""
+    """peer_ms: {тикер: метрики}; peer_missing: {тикер: причина отсутствия файла}. Пишет в m базис, выборку и медианы.
+
+    Базис один на компанию и всех её конкурентов. «С долгом» -- если ev_oi есть у компании и минимум у двух конкурентов;
+    иначе «без долга» (cap_oi) с причиной. Все медианы (цена, рост, маржа, цена к прибыли) -- по одной выборке `used`."""
     t = m["ticker"]
     names = [p for p in list(peer_ms) + list(peer_missing) if p != t]
-    used, dropped = [], []
-    for p in names:
-        pm = peer_ms.get(p)
-        r = peer_drop_reason(pm, peer_missing.get(p))
-        (dropped if r else used).append({"ticker": p, "reason": r} if r else p)
-    cap_oi_list = [peer_ms[p]["cap_oi"] for p in used]
+    ev_used, ev_dropped = split_peers(names, peer_ms, peer_missing, "ev_oi")
+    if m.get("ev_oi") is not None and len(ev_used) >= 2:
+        basis, key, used, dropped, own = BASIS_DEBT, "ev_oi", ev_used, ev_dropped, m["ev_oi"]
+        m["basis_note"] = None
+    else:
+        used, dropped = split_peers(names, peer_ms, peer_missing, "cap_oi")
+        basis, key, own = BASIS_NODEBT, "cap_oi", m.get("cap_oi")
+        if m.get("ev_oi") is None:
+            why_nodebt = "у компании нет цены с учётом долга: %s" % (m["why"].get("ev_oi") or "причина не записана")
+        else:
+            why_nodebt = "цена с учётом долга есть у %d конкурентов из %d, нужно минимум два" % (len(ev_used), len(names))
+        m["basis_note"] = "сравнение без учёта долга: " + why_nodebt
+    m["basis"] = basis
+    m["basis_key"] = key
+    m["own_mult"] = own
     m["peer_names"] = used
     m["peer_dropped"] = dropped
     m["peer_source"] = source
-    m["peer_cap_oi"] = med(cap_oi_list)
-    all_p = [peer_ms[p] for p in peer_ms if p != t and not peer_ms[p].get("refusal")]
-    m["peer_pe"] = med([p.get("pe_ttm") for p in all_p])
-    m["peer_growth"] = med([p.get("rev_yoy") for p in all_p])
-    m["peer_margin"] = med([p.get("opm_ttm") for p in all_p])
+    m["peer_mult"] = med([peer_ms[p].get(key) for p in used])
+    m["peer_cap_oi"] = med([peer_ms[p].get("cap_oi") for p in used])
+    m["peer_ev_oi"] = med([peer_ms[p].get("ev_oi") for p in used]) if key == "ev_oi" else None
+    # медианы роста, маржи и цены к прибыли -- по ТОЙ ЖЕ выборке used; у кого нет значения, тот назван
+    m["peer_growth"] = med([peer_ms[p].get("rev_yoy") for p in used])
+    m["peer_margin"] = med([peer_ms[p].get("opm_ttm") for p in used])
+    m["peer_pe"] = med([peer_ms[p].get("pe_ttm") for p in used])
+    m["peer_median_missing"] = {
+        k: [p for p in used if peer_ms[p].get(src) is None]
+        for k, src in (("peer_growth", "rev_yoy"), ("peer_margin", "opm_ttm"), ("peer_pe", "pe_ttm"))}
     m["peer_count_in_calc"] = len(used)
-    m["disc_peer"] = (m["cap_oi"] / m["peer_cap_oi"] - 1) if (m.get("cap_oi") and m["peer_cap_oi"]) else None
+    m["disc_peer"] = (own / m["peer_mult"] - 1) if (own and m["peer_mult"]) else None
     if m.get("disc_peer") is None:
-        m["why"]["disc_peer"] = (m["why"].get("cap_oi") if not m.get("cap_oi") else
+        m["why"]["disc_peer"] = ((m["why"].get(key) or m["why"].get("cap_oi") or "нет показателя цены") if not own else
                                  ("нет конкурентов в расчёте: " + ("; ".join("%s: %s" % (d["ticker"], d["reason"]) for d in dropped) or "список конкурентов пуст")))
     if len(used) < 2:
         m["notes"].append("в расчёте меньше двух конкурентов (%d): «дешевле каждого» не определено" % len(used))
-    # «дешевле каждого конкурента»: cap_oi меньше минимального среди конкурентов в расчёте
-    if m.get("cap_oi") is None:
+    # «дешевле каждого конкурента»: показатель на базисе меньше минимального среди конкурентов в расчёте
+    if not own:
         m["cheaper_than_all"] = None
-        m["why"]["cheaper_than_all"] = m["why"].get("cap_oi", "нет cap_oi")
+        m["why"]["cheaper_than_all"] = m["why"].get("disc_peer", "нет показателя цены")
     elif len(used) < 2:
         m["cheaper_than_all"] = None
         m["why"]["cheaper_than_all"] = "не определено: в расчёте меньше двух конкурентов (%d)" % len(used)
     else:
-        m["cheaper_than_all"] = m["cap_oi"] < min(cap_oi_list)
+        m["cheaper_than_all"] = own < min(peer_ms[p][key] for p in used)
     m["selection"] = select(m)
 
 
@@ -368,30 +413,48 @@ def tri(x):
     return "да" if x is True else ("нет" if x is False else "нет данных")
 
 
+COND_NAMES = (("profitable", "прибыльная (в ядре)"),
+              ("rev_growth", "выручка за 4 квартала выросла не меньше чем на 10 % к предыдущим 4 кварталам"),
+              ("margin_drop_ok", "операционная маржа за 4 квартала упала не больше чем на 1,0 п.п."),
+              ("fcf_positive", "свободные деньги за 4 квартала больше нуля"),
+              ("cheaper_20", "показатель цены минимум на 20 % ниже медианы конкурентов"))
+
+
+def margin_delta(m):
+    """Изменение операционной маржи за 4 квартала к предыдущим 4 кварталам, доли (−0,01 = −1,0 п.п.); None -- нет данных."""
+    if m.get("opm_ttm") is None or m.get("opm_ttm_prev") is None:
+        return None
+    return m["opm_ttm"] - m["opm_ttm_prev"]
+
+
 def select(m):
-    """Правило отбора: четыре условия, каждое да / нет / None (нет данных). Итог: проходит / не проходит / не определено."""
+    """Правило отбора: пять условий, каждое да / нет / None (нет данных). Итог: проходит / не проходит / не определено."""
     if m.get("refusal"):
         return {"result": "не определено (нет данных: %s)" % m["refusal"], "conditions": {}, "missing": [m["refusal"]]}
     W = m["why"]
     c = {}
     c["profitable"] = True if m["core_state"] == "да" else (False if m["core_state"] == "нет" else None)
-    c["rev_growth"] = (m["rev_yoy"] >= REV_GROWTH_MIN) if m.get("rev_yoy") is not None else None
-    c["margin_not_lower"] = (m["opm_ttm"] >= m["opm_ttm_prev"]) if (m.get("opm_ttm") is not None and m.get("opm_ttm_prev") is not None) else None
-    c["cheaper_20"] = (m["disc_peer"] <= DISC_MAX) if m.get("disc_peer") is not None else None
+    c["rev_growth"] = (m["rev_growth_ttm"] >= REV_GROWTH_MIN - TOL) if m.get("rev_growth_ttm") is not None else None
+    d = margin_delta(m)
+    c["margin_drop_ok"] = (d >= -MARGIN_DROP_MAX - TOL) if d is not None else None
+    c["fcf_positive"] = (m["fcf_ttm"] > 0) if m.get("fcf_ttm") is not None else None
+    c["cheaper_20"] = (m["disc_peer"] <= DISC_MAX + TOL) if m.get("disc_peer") is not None else None
     reasons = {
         "profitable": W.get("eps_ttm") or "нет данных о прибыли за 4 квартала",
-        "rev_growth": W.get("rev_yoy"),
-        "margin_not_lower": W.get("opm_ttm") or W.get("opm_ttm_prev"),
+        "rev_growth": W.get("rev_growth_ttm"),
+        "margin_drop_ok": W.get("opm_ttm") or W.get("opm_ttm_prev"),
+        "fcf_positive": W.get("fcf_ttm"),
         "cheaper_20": W.get("disc_peer"),
     }
     missing = ["%s: %s" % (k, reasons[k]) for k, v in c.items() if v is None]
-    if any(v is False for v in c.values()):
+    failed = [k for k, v in c.items() if v is False]
+    if failed:
         result = "не проходит"
     elif missing:
         result = "не определено (нет данных: %s)" % "; ".join(missing)
     else:
         result = "проходит"
-    return {"result": result, "conditions": c, "missing": missing}
+    return {"result": result, "conditions": c, "missing": missing, "failed": failed}
 
 
 def group_of(m):
@@ -491,17 +554,20 @@ def what_is_seen(m):
 
 
 def scenarios(m):
-    """Таблица «что если» (не прогноз). Возвращает (строки | None, причина | None)."""
-    if m.get("cap_oi") is None:
-        return None, "нет данных: нет cap_oi (%s)" % why_of(m, "cap_oi")
+    """Таблица «что если» (не прогноз) на том же базисе, что и сравнение с конкурентами.
+    «С долгом»: цена акции = (множитель × операционная прибыль − чистый долг) ÷ число акций; «без долга»: множитель × прибыль ÷ акции."""
+    own = m.get("own_mult")
+    if own is None:
+        return None, "нет данных: нет показателя цены на базисе сравнения (%s)" % why_of(m, "disc_peer" if m.get("basis") else "cap_oi")
     if not m.get("price"):
         return None, "нет данных: нет цены"
+    nd = m["net_debt"] if m.get("basis") == BASIS_DEBT else 0.0
     rows = []
     for label, k in OI_PATHS:
         oi2 = m["oi_ttm"] * k
-        own = m["cap_oi"] * oi2 / m["shares"]
-        peer = (m["peer_cap_oi"] * oi2 / m["shares"]) if m.get("peer_cap_oi") else None
-        rows.append({"path": label, "oi2": oi2, "own": own, "own_pct": own / m["price"] - 1,
+        own_p = (own * oi2 - nd) / m["shares"]
+        peer = ((m["peer_mult"] * oi2 - nd) / m["shares"]) if m.get("peer_mult") else None
+        rows.append({"path": label, "oi2": oi2, "own": own_p, "own_pct": own_p / m["price"] - 1,
                      "peer": peer, "peer_pct": (peer / m["price"] - 1) if peer is not None else None})
     return rows, None
 
@@ -509,15 +575,26 @@ def scenarios(m):
 def milestones(m):
     W = m["why"]
     L = []
-    L.append("Рост выручки г/г — не ниже %s (порог отбора); сейчас %s." % (f(REV_GROWTH_MIN, 0, True), fw(m, "rev_yoy", 1, True, True)))
-    L.append("Операционная маржа за 4 квартала — не ниже %s; это уровень за последние 4 квартала." % fw(m, "opm_ttm", 1, True))
+    L.append("Выручка за 4 квартала — рост к предыдущим 4 кварталам не ниже %s (порог отбора); сейчас %s; последний квартал г/г: %s." % (
+        f(REV_GROWTH_MIN, 1, True), fw(m, "rev_growth_ttm", 1, True, True), fw(m, "rev_yoy", 1, True, True)))
+    d = margin_delta(m)
+    L.append("Операционная маржа за 4 квартала — упала не больше чем на %s п.п. к предыдущим 4 кварталам; сейчас изменение %s п.п. (маржа %s)." % (
+        f(MARGIN_DROP_MAX * 100, 1), f(d * 100, 1, False, True) if d is not None else "нет данных: " + (W.get("opm_ttm") or W.get("opm_ttm_prev") or "причина не записана"),
+        fw(m, "opm_ttm", 1, True)))
+    fc = m.get("fcf_ttm")
+    if fc is None:
+        L.append("Свободные деньги за 4 квартала — больше нуля: нет данных: %s" % W.get("fcf_ttm", "причина не записана"))
+    elif fc > 0:
+        L.append("Свободные деньги за 4 квартала — оставаться больше нуля; сейчас %s млн USD." % fm(fc))
+    else:
+        L.append("Свободные деньги за 4 квартала — выйти выше нуля; сейчас %s млн USD." % fm(fc))
     r = m.get("fcf_to_ni")
     if r is None:
         L.append("Свободные деньги к чистой прибыли — нет данных: %s" % W.get("fcf_to_ni", "причина не записана"))
     elif r >= FCF_NI_MIN:
-        L.append("Свободные деньги — не ниже %s чистой прибыли; сейчас %s." % (f(FCF_NI_MIN, 0, True), f(r, 0, True)))
+        L.append("Свободные деньги — не ниже %s чистой прибыли; сейчас %s." % (f(FCF_NI_MIN, 0, True), f(r, 1, True)))
     else:
-        L.append("Свободные деньги — выйти выше %s чистой прибыли; сейчас %s." % (f(FCF_NI_MIN, 0, True), f(r, 0, True)))
+        L.append("Свободные деньги — выйти выше %s чистой прибыли; сейчас %s." % (f(FCF_NI_MIN, 0, True), f(r, 1, True)))
     L.append("Срок оплаты — не выше %s дн. (текущий)." % f(m["dso"], 0) if m.get("dso") is not None
              else "Срок оплаты — нет данных: %s" % W.get("dso", "причина не записана"))
     L.append("Число акций — не растёт (за год сейчас: %s)." % fw(m, "shares_yoy", 1, True, True) if m.get("shares_yoy") is not None
@@ -534,6 +611,26 @@ def sec_docs(m):
     return sorted(out)
 
 
+def cond_lines(m):
+    """[(название, «да / нет / нет данных» + числа)] по пяти условиям; числа с одним знаком после запятой."""
+    c = m["selection"]["conditions"]
+    W = m["why"]
+    d = margin_delta(m)
+    basis = m.get("basis")
+    num_ = {
+        "profitable": ("чистая прибыль за 4 квартала %s млн USD" % fm(m.get("ni_ttm"))) if m.get("ni_ttm") is not None else "чистая прибыль: " + why_of(m, "ni_ttm"),
+        "rev_growth": ("рост за 4 квартала %s; рядом, не в правиле: последний квартал г/г %s" % (f(m["rev_growth_ttm"], 1, True, True), fw(m, "rev_yoy", 1, True, True)))
+        if m.get("rev_growth_ttm") is not None else "%s; рядом, не в правиле: последний квартал г/г %s" % (why_of(m, "rev_growth_ttm"), fw(m, "rev_yoy", 1, True, True)),
+        "margin_drop_ok": ("изменение %s п.п.: %s → %s" % (f(d * 100, 1, False, True), f(m["opm_ttm_prev"], 1, True), f(m["opm_ttm"], 1, True)))
+        if d is not None else (W.get("opm_ttm") or W.get("opm_ttm_prev") or "причина не записана"),
+        "fcf_positive": ("свободные деньги за 4 квартала %s млн USD" % fm(m["fcf_ttm"])) if m.get("fcf_ttm") is not None else why_of(m, "fcf_ttm"),
+        "cheaper_20": ("разница %s; базис «%s»: у компании %s, медиана конкурентов %s" % (
+            f(m["disc_peer"], 1, True, True), basis, f(m["own_mult"]), f(m["peer_mult"]))) if m.get("disc_peer") is not None
+        else why_of(m, "disc_peer") + ((" (базис «%s»)" % basis) if basis else ""),
+    }
+    return [(name, "%s (%s)" % (tri(c.get(k)), num_[k])) for k, name in COND_NAMES]
+
+
 def card(m, as_of, peers_in, sp):
     t = m["ticker"]
     L = ["# %s — карточка на %s" % (t, as_of), ""]
@@ -544,10 +641,10 @@ def card(m, as_of, peers_in, sp):
         L += ["### Предупреждения", "", "- %s" % m["refusal"], "", "### Документы SEC", "", "нет данных: %s" % m["refusal"], ""]
         return "\n".join(L)
     L += ["Отбор: **%s**." % m["selection"]["result"], ""]
-    c = m["selection"]["conditions"]
-    for k, name in (("profitable", "прибыльная (в ядре)"), ("rev_growth", "рост выручки г/г ≥ 10 %"), ("margin_not_lower", "маржа за 4 квартала не ниже, чем годом раньше"),
-                    ("cheaper_20", "капитализация ÷ операционная прибыль минимум на 20 % ниже медианы конкурентов")):
-        L.append("- %s: %s" % (name, tri(c.get(k))))
+    for w in [n for n in m["notes"] if n.startswith("прибыль слабо подтверждена деньгами")]:
+        L += ["**ПРЕДУПРЕЖДЕНИЕ: %s** (не условие отбора).\n" % w]
+    L += ["Условия отбора (пороги сравниваются по неокруглённым числам):", ""]
+    L += ["- %s: %s" % (name, line) for name, line in cond_lines(m)]
     L.append("")
     # 1
     L += [SECTIONS[0], "",
@@ -559,20 +656,31 @@ def card(m, as_of, peers_in, sp):
             fm(r["fcf"]), f(r["dso"], 0), fm(r["sh"])))
     L += ["", "Что видно:"] + ["- " + s for s in what_is_seen(m)] + [""]
     # 2
-    L += [SECTIONS[1], "", "| Компания | Рост выручки | Маржа за 4 кв. | Капитализация ÷ опер. прибыль | Цена ÷ прибыль |", "|---|---|---|---|---|"]
-    L.append("| **%s** | %s | %s | %s | %s |" % (t, fw(m, "rev_yoy", 1, True, True), fw(m, "opm_ttm", 1, True), fw(m, "cap_oi"), fw(m, "pe_ttm")))
+    L += [SECTIONS[1], "", "| Компания | Рост выручки г/г (последний квартал) | Маржа за 4 кв. | Капитализация ÷ опер. прибыль | (Капитализация + чистый долг) ÷ опер. прибыль | Цена ÷ прибыль |", "|---|---|---|---|---|---|"]
+    L.append("| **%s** | %s | %s | %s | %s | %s |" % (t, fw(m, "rev_yoy", 1, True, True), fw(m, "opm_ttm", 1, True), fw(m, "cap_oi"), fw(m, "ev_oi"), fw(m, "pe_ttm")))
     for p in m.get("peer_names") or []:
         pm = peers_in[p]
-        L.append("| %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True), f(pm.get("opm_ttm"), 1, True), f(pm.get("cap_oi")), f(pm.get("pe_ttm"))))
-    L.append("| медиана конкурентов в расчёте | %s | %s | %s | %s |" % (f(m.get("peer_growth"), 1, True, True), f(m.get("peer_margin"), 1, True), f(m.get("peer_cap_oi")), f(m.get("peer_pe"))))
+        L.append("| %s | %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True), f(pm.get("opm_ttm"), 1, True), f(pm.get("cap_oi")), f(pm.get("ev_oi")), f(pm.get("pe_ttm"))))
+    L.append("| медиана конкурентов (выборка: %s) | %s | %s | %s | %s | %s |" % (
+        ", ".join(m.get("peer_names") or []) or "пусто", f(m.get("peer_growth"), 1, True, True), f(m.get("peer_margin"), 1, True), f(m.get("peer_cap_oi")),
+        f(m.get("peer_ev_oi")) if m.get("basis") == BASIS_DEBT else "не считается: базис «без долга»", f(m.get("peer_pe"))))
     if sp.get("ok_fwd") or sp.get("ok_10y"):
-        L.append("| S&P 500 (цена ÷ прибыль вперёд на 12 мес.): сейчас %s, среднее за 10 лет %s | нет данных | нет данных | нет данных | — |" % (
+        L.append("| S&P 500 (цена ÷ прибыль вперёд на 12 мес.): сейчас %s, среднее за 10 лет %s | нет данных | нет данных | нет данных | нет данных | — |" % (
             f(sp["fwd"]) if sp["ok_fwd"] else "нет данных: " + sp["why_fwd"], f(sp["ten"]) if sp["ok_10y"] else "нет данных: " + sp["why_10y"]))
     else:
-        L.append("| S&P 500 | нет данных: %s | | | |" % sp["why_fwd"])
+        L.append("| S&P 500 | нет данных: %s | | | | |" % sp["why_fwd"])
+    L += ["", "Базис сравнения с конкурентами: **%s** (%s)." % (m.get("basis", "нет данных"),
+          "показатель — (капитализация + чистый долг) ÷ операционная прибыль" if m.get("basis") == BASIS_DEBT else "показатель — капитализация ÷ операционная прибыль")]
+    if m.get("basis_note"):
+        L.append("**%s.**" % (m["basis_note"][0].upper() + m["basis_note"][1:]))
+    L += ["Все медианы в строке выше считаны по одной выборке конкурентов (%d)." % len(m.get("peer_names") or [])]
+    for k, nm in (("peer_growth", "рост выручки"), ("peer_margin", "маржа"), ("peer_pe", "цена ÷ прибыль")):
+        mis = (m.get("peer_median_missing") or {}).get(k) or []
+        if mis:
+            L.append("- медиана «%s» считана без значений: %s (у них нет этого числа)" % (nm, ", ".join(mis)))
     L += ["", "Источник списка конкурентов: %s." % (m.get("peer_source") or "нет данных: список конкурентов не получен"), ""]
     if m.get("peer_dropped"):
-        L.append("Выпали из медианы капитализации ÷ операционная прибыль:")
+        L.append("Выпали из выборки (базис «%s»):" % m.get("basis", "нет данных"))
         L += ["- %s: %s" % (d["ticker"], d["reason"]) for d in m["peer_dropped"]]
     else:
         L.append("Из медианы никто не выпал." if m.get("peer_names") else "Конкурентов в расчёте нет.")
@@ -580,7 +688,10 @@ def card(m, as_of, peers_in, sp):
     if sp.get("ok_10y") or sp.get("ok_fwd"):
         L += ["Источник S&P 500: %s." % sp["source"], ""]
     # 3
-    L += [SECTIONS[2], "", "- Цена ÷ прибыль за 4 квартала: %s." % fw(m, "pe_ttm")]
+    L += [SECTIONS[2], "", "- Цена акции: %s USD (источник: %s)." % (f(m.get("price"), 2), m.get("price_source") or "нет данных: " + why_of(m, "price")),
+          "- Цена ÷ прибыль за 4 квартала: %s." % fw(m, "pe_ttm"),
+          "- Капитализация ÷ операционная прибыль: %s; (капитализация + чистый долг) ÷ операционная прибыль: %s." % (fw(m, "cap_oi"), fw(m, "ev_oi")),
+          "- Чистый долг (полный долг − деньги − краткосрочные вложения), млн USD: %s." % (fm(m["net_debt"]) if m.get("net_debt") is not None else "нет данных: " + why_of(m, "net_debt"))]
     if m.get("implied_vs_ttm") is not None:
         d = m["implied_vs_ttm"]
         L.append("- При среднем за 10 лет множителе S&P 500 (%s) цене %s USD соответствует прибыль на акцию %s USD; это на %s %s фактической за 4 квартала (%s USD)." % (
@@ -589,12 +700,15 @@ def card(m, as_of, peers_in, sp):
         L.append("- Какой прибыли соответствует цена при среднем множителе рынка: нет данных: %s." % why_of(m, "implied_vs_ttm"))
     L += ["- Оговорка: множитель рынка считан «вперёд» (на прибыль следующих 12 месяцев), а прибыль компании — прошлая, за 4 квартала; сравнение приблизительное.", ""]
     # 4
-    L += [SECTIONS[3], "", "Не прогноз, а таблица «что если», одинаковая для всех компаний. Число акций — последнее известное (%s)." % (f(m.get("shares") / 1e6, 1) + " млн" if m.get("shares") else "нет данных"), ""]
+    L += [SECTIONS[3], "", "Не прогноз, а таблица «что если», одинаковая для всех компаний. Число акций — последнее известное (%s). Базис: %s." % (
+        f(m.get("shares") / 1e6, 1) + " млн" if m.get("shares") else "нет данных",
+        ("«с долгом»: цена акции = (множитель × операционная прибыль − чистый долг) ÷ число акций" if m.get("basis") == BASIS_DEBT else
+         "«без долга»: цена акции = множитель × операционная прибыль ÷ число акций") if m.get("basis") else "нет данных"), ""]
     rows, why_s = scenarios(m)
     if rows is None:
         L.append("Отказ: %s" % why_s)
     else:
-        L += ["| Операционная прибыль через 2 года | Млн USD | Цена при нынешнем собственном множителе, USD | К текущей | Цена при медиане конкурентов, USD | К текущей |", "|---|---|---|---|---|---|"]
+        L += ["| Операционная прибыль через 2 года | Млн USD | Цена при нынешнем собственном множителе (%s), USD | К текущей | Цена при медиане конкурентов (%s), USD | К текущей |" % (m["basis"], m["basis"]), "|---|---|---|---|---|---|"]
         for r in rows:
             L.append("| %s | %s | %s | %s | %s | %s |" % (r["path"], fm(r["oi2"]), f(r["own"], 2), f(r["own_pct"], 0, True, True),
                                                            f(r["peer"], 2) if r["peer"] is not None else "нет данных: нет медианы конкурентов",
@@ -609,6 +723,12 @@ def card(m, as_of, peers_in, sp):
 
 
 # ------------------------------------------------------------------ сводка
+def short_conds(m):
+    """а/б/в/г/д -- пять условий отбора в порядке правила, «да / нет / нет данных»."""
+    c = m["selection"]["conditions"]
+    return " / ".join(tri(c.get(k)) for k, _ in COND_NAMES)
+
+
 def summary(rows, as_of, px_date, sp, warnings):
     cnt = {"проходит": 0, "не проходит": 0, "не определено": 0}
     for m in rows:
@@ -617,24 +737,28 @@ def summary(rows, as_of, px_date, sp, warnings):
     out_core = sum(1 for m in rows if group_of(m) >= 2)
     L = ["# Новое ядро — сводная таблица на %s" % as_of, "",
          "## ДЛЯ ОПЕРАТОРА",
-         "- Что это: отчёт по %d компаниям списка — рост, маржа, цена против конкурентов; это не вердикт." % len(rows),
+         "- Что это: отчёт по %d компаниям списка — рост, маржа, свободные деньги, цена с учётом долга против конкурентов; это не вердикт." % len(rows),
          "- Итог отбора: проходит %d, не проходит %d, не определено %d; вне ядра или отказ: %d." % (cnt["проходит"], cnt["не проходит"], cnt["не определено"], out_core),
          "- Основа: цены на %s, множитель S&P 500 — %s; уведомлений не шлёт." % (px_date or "дата не указана", "задан" if sp["ok_10y"] else "нет данных"), ""]
     for w in warnings:
         L.append("ПРЕДУПРЕЖДЕНИЕ: " + w)
     if warnings:
         L.append("")
-    L += ["| Компания | Рост выручки | Маржа: год назад → сейчас | Капитализация ÷ опер. прибыль | Медиана конкурентов | Разница | Дешевле каждого конкурента | Цена ÷ прибыль | Свободные деньги к капитализации | Отбор |",
-          "|" + "---|" * 10]
+    L += ["Условия отбора по порядку: (а) прибыльна / (б) выручка 4 кв. ≥ +10,0 % / (в) маржа упала не больше чем на 1,0 п.п. / (г) свободные деньги > 0 / (д) показатель цены ≥ 20 % ниже медианы конкурентов.", ""]
+    L += ["| Компания | Рост выручки за 4 кв. (последний кв. г/г) | Маржа за 4 кв.: год назад → сейчас | Свободные деньги за 4 кв., млн USD | Базис сравнения | Показатель цены | Медиана конкурентов | Разница | Дешевле каждого конкурента | Цена ÷ прибыль | Предупреждение | Условия а / б / в / г / д | Отбор |",
+          "|" + "---|" * 13]
     for m in sorted(rows, key=sort_key):
         if m.get("refusal"):
-            L.append("| %s | нет данных: %s |||||||| %s |" % (m["ticker"], cell(m["refusal"]), cell(m["selection"]["result"])))
+            L.append("| %s | нет данных: %s%s %s |" % (m["ticker"], cell(m["refusal"]), "|" * 11, cell(m["selection"]["result"])))
             continue
-        L.append("| %s | %s | %s → %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            m["ticker"], f(m.get("rev_yoy"), 0, True, True), f(m.get("opm_ttm_prev"), 0, True), f(m.get("opm_ttm"), 0, True),
-            f(m.get("cap_oi")), f(m.get("peer_cap_oi")), f(m.get("disc_peer"), 0, True, True),
+        warn = [n for n in m["notes"] if n.startswith("прибыль слабо подтверждена деньгами")]
+        basis = (m.get("basis") or "нет данных") + ((" (" + cell(m["basis_note"]) + ")") if m.get("basis_note") else "")
+        L.append("| %s | %s (%s) | %s → %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            m["ticker"], f(m.get("rev_growth_ttm"), 1, True, True), f(m.get("rev_yoy"), 1, True, True),
+            f(m.get("opm_ttm_prev"), 1, True), f(m.get("opm_ttm"), 1, True), fm(m.get("fcf_ttm")), basis,
+            f(m.get("own_mult")), f(m.get("peer_mult")), f(m.get("disc_peer"), 1, True, True),
             tri(m.get("cheaper_than_all")) if m.get("cheaper_than_all") is not None else "не определено",
-            f(m.get("pe_ttm")), f(m.get("fcf_to_cap"), 1, True), cell(m["selection"]["result"])))
+            f(m.get("pe_ttm")), cell(warn[0]) if warn else "нет", short_conds(m), cell(m["selection"]["result"])))
     return "\n".join(L) + "\n"
 
 
@@ -753,7 +877,8 @@ def write_all(a):
     meta = {"as_of": as_of, "prices_date": px.get("date"), "sp500": {"fwd_pe_now": sp["fwd"] if sp["ok_fwd"] else None, "fwd_pe_10y_avg": sp["ten"] if sp["ok_10y"] else None,
             "source": a.sp_source if (sp["ok_fwd"] or sp["ok_10y"]) else None,
             "why": {k: sp["why_" + k] for k in ("fwd", "10y") if sp["why_" + k]}}, "warnings": warnings,
-            "thresholds": {"rev_growth_min": REV_GROWTH_MIN, "cap_oi_discount_max": DISC_MAX, "fcf_to_ni_milestone": FCF_NI_MIN}}
+            "thresholds": {"rev_growth_ttm_min": REV_GROWTH_MIN, "margin_drop_max_pp": MARGIN_DROP_MAX * 100, "price_multiple_discount_max": DISC_MAX,
+                           "fcf_to_ni_warning_below": FCF_NI_MIN}}
     peers_only = {}
     for p in used_peers:
         m = cache.get(p, (None, None))[0]

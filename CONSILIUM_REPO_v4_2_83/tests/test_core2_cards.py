@@ -41,7 +41,7 @@ def fld(v, unit="USD", accn="0000000001-26-000001"):
 
 
 def build(ticker, price=None, rev=None, oi=None, ni=None, eps=None, sh=None, ocf=None, capex=None, ar=None,
-          drop=(), refuse=(), no_sti=True):
+          drop=(), refuse=(), no_sti=True, debt=100, cash=300, sti=50):
     """12 кварталов. drop = {(индекс, поле)} -- поля нет совсем; refuse = {(индекс, поле)} -- именованный отказ."""
     rev = rev or [1000] * 8 + [1200] * 4
     oi = oi or [100] * 8 + [144] * 4
@@ -58,9 +58,9 @@ def build(ticker, price=None, rev=None, oi=None, ni=None, eps=None, sh=None, ocf
             "revenue": fld(rev[i] * M, accn=a), "operating_income": fld(oi[i] * M, accn=a), "net_income": fld(ni[i] * M, accn=a),
             "eps_diluted": fld(eps[i], "USD/shares", a), "shares_diluted": fld(sh[i] * M, "shares", a),
             "ocf": fld(ocf[i] * M, accn=a), "capex": fld(capex[i] * M, accn=a), "receivables": fld(ar[i] * M, accn=a),
-            "cash": fld(300 * M, accn=a), "debt_total": fld(100 * M, accn=a)}
+            "cash": fld(cash * M, accn=a), "debt_total": fld(debt * M, accn=a)}
         if not no_sti:
-            fields["short_term_investments"] = fld(50 * M, accn=a)
+            fields["short_term_investments"] = fld(sti * M, accn=a)
         for (k, f_) in list(drop):
             if k == i:
                 fields.pop(f_, None)
@@ -345,7 +345,7 @@ class TestPeerMedianAndDrops(unittest.TestCase):
         e.peers = {"A": ["P1", "P2", "PL"]}
         rc, out = e.run(["A"])
         text = open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read()
-        self.assertIn("Выпали из медианы", text)
+        self.assertIn("Выпали из выборки", text)
         self.assertIn("PL: убыток", text)
 
 
@@ -384,10 +384,10 @@ class TestSelectionRule(unittest.TestCase):
     def sel(self, e):
         return metrics_of(e)[0]["A"]["selection"]
 
-    def test_all_four_conditions_met_passes(self):
+    def test_all_five_conditions_met_passes(self):
         s = self.sel(standard(self))
         self.assertEqual(s["result"], "проходит")
-        self.assertEqual(s["conditions"], {"profitable": True, "rev_growth": True, "margin_not_lower": True, "cheaper_20": True})
+        self.assertEqual(s["conditions"], {"profitable": True, "rev_growth": True, "margin_drop_ok": True, "fcf_positive": True, "cheaper_20": True})
 
     def test_loss_alone_fails(self):
         e = standard(self)
@@ -398,27 +398,93 @@ class TestSelectionRule(unittest.TestCase):
 
     def test_growth_below_ten_percent_alone_fails(self):
         e = standard(self)
-        e.add(build("A", rev=[1000] * 8 + [1090] * 4), 20)       # +9 %
+        e.add(build("A", rev=[1000] * 8 + [1090] * 4), 20)       # 4 кв.: 4360 против 4000 = +9 %
         s = self.sel(e)
         self.assertIs(s["conditions"]["rev_growth"], False)
         self.assertEqual(s["result"], "не проходит")
+        self.assertEqual(s["failed"], ["rev_growth"])
 
     def test_growth_of_exactly_ten_percent_passes_the_threshold(self):
         e = standard(self)
         e.add(build("A", rev=[1000] * 8 + [1100] * 4, oi=[100] * 8 + [132] * 4), 20)
         self.assertIs(self.sel(e)["conditions"]["rev_growth"], True)
 
-    def test_margin_lower_than_a_year_ago_alone_fails(self):
+    def test_growth_rule_is_four_quarters_not_the_last_quarter(self):
         e = standard(self)
-        e.add(build("A", oi=[100] * 8 + [100] * 4), 20)           # 100/1200 = 8,3 % против 10 %
+        # последний квартал +20 % г/г, но сумма 4 кв. = 4000 + 3*0 + 200 = +5 %: правило смотрит на 4 квартала
+        e.add(build("A", rev=[1000] * 8 + [1000, 1000, 1000, 1200], oi=[100] * 8 + [100, 100, 100, 120]), 20)
+        m = metrics_of(e)[0]["A"]
+        self.assertAlmostEqual(m["rev_yoy"], 0.2)
+        self.assertAlmostEqual(m["rev_growth_ttm"], 0.05)
+        self.assertIs(m["selection"]["conditions"]["rev_growth"], False)
+        # и наоборот: последний квартал +0 %, а за 4 кв. +15 %
+        e.add(build("A", rev=[1000] * 8 + [1200, 1200, 1200, 1000], oi=[100] * 8 + [120, 120, 120, 100]), 20)
+        m = metrics_of(e)[0]["A"]
+        self.assertAlmostEqual(m["rev_yoy"], 0.0)
+        self.assertIs(m["selection"]["conditions"]["rev_growth"], True)
+
+    def test_margin_drop_of_more_than_one_point_alone_fails(self):
+        e = standard(self)
+        e.add(build("A", oi=[100] * 8 + [100] * 4), 20)           # 100/1200 = 8,3 % против 10 %: −1,7 п.п.
         s = self.sel(e)
-        self.assertIs(s["conditions"]["margin_not_lower"], False)
+        self.assertIs(s["conditions"]["margin_drop_ok"], False)
         self.assertEqual(s["result"], "не проходит")
 
-    def test_equal_margin_is_not_lower(self):
+    def test_margin_drop_of_exactly_one_point_passes_and_a_bit_more_fails(self):
         e = standard(self)
-        e.add(build("A", oi=[100] * 8 + [120] * 4), 20)           # 120/1200 = 10 % = 10 %
-        self.assertIs(self.sel(e)["conditions"]["margin_not_lower"], True)
+        e.add(build("A", oi=[100] * 8 + [108] * 4), 20)           # 108/1200 = 9,0 % против 10,0 %: ровно −1,0 п.п.
+        self.assertIs(self.sel(e)["conditions"]["margin_drop_ok"], True)
+        e.add(build("A", oi=[100] * 8 + [107] * 4), 20)           # 8,9 %: −1,08 п.п.
+        self.assertIs(self.sel(e)["conditions"]["margin_drop_ok"], False)
+
+    def test_a_small_margin_drop_is_allowed_and_equal_margin_too(self):
+        e = standard(self)
+        e.add(build("A", oi=[100] * 8 + [114] * 4), 20)           # 9,5 % против 10 %: −0,5 п.п.
+        self.assertIs(self.sel(e)["conditions"]["margin_drop_ok"], True)
+        e.add(build("A", oi=[100] * 8 + [120] * 4), 20)           # 10 % = 10 %
+        self.assertIs(self.sel(e)["conditions"]["margin_drop_ok"], True)
+
+    def test_free_cash_not_above_zero_alone_fails(self):
+        e = standard(self)
+        e.add(build("A", ocf=[30] * 12, capex=[-30] * 12), 20)    # 0 -- не «больше нуля»
+        s = self.sel(e)
+        self.assertIs(s["conditions"]["fcf_positive"], False)
+        self.assertEqual(s["failed"], ["fcf_positive"])
+        self.assertEqual(s["result"], "не проходит")
+        e.add(build("A", ocf=[31] * 12, capex=[-30] * 12), 20)    # 4 млн USD: больше нуля, хотя 1 % прибыли -- это только предупреждение
+        s = self.sel(e)
+        self.assertIs(s["conditions"]["fcf_positive"], True)
+        self.assertEqual(s["result"], "проходит")
+
+    def test_free_cash_missing_is_undefined_not_a_pass(self):
+        e = standard(self)
+        e.add(build("A", drop={(9, "ocf")}), 20)
+        s = self.sel(e)
+        self.assertIsNone(s["conditions"]["fcf_positive"])
+        self.assertTrue(s["result"].startswith("не определено"))
+        self.assertIn("ocf", s["result"])
+
+    def test_weak_cash_is_a_warning_not_a_condition(self):
+        e = standard(self)
+        e.add(build("A", ocf=[110] * 12), 20)                     # 4 * 80 = 320 при прибыли 400: ровно 80 % -- без предупреждения
+        m = metrics_of(e)[0]["A"]
+        self.assertFalse(any("слабо подтверждена" in n for n in m["notes"]))
+        self.assertIs(m["cash_weak"], False)
+        e.add(build("A", ocf=[105] * 12), 20)                     # 300 / 400 = 75,0 %
+        m = metrics_of(e)[0]["A"]
+        self.assertIs(m["cash_weak"], True)
+        self.assertIn("прибыль слабо подтверждена деньгами: 75,0 %", m["notes"])
+        self.assertEqual(m["selection"]["result"], "проходит")    # на отбор не влияет
+        rc, out = e.run(["A"])
+        self.assertIn("прибыль слабо подтверждена деньгами: 75,0 %", open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read())
+        self.assertIn("прибыль слабо подтверждена деньгами: 75,0 %", open(os.path.join(out, "SUMMARY.md"), encoding="utf-8").read())
+
+    def test_no_warning_when_net_income_is_not_positive(self):
+        e = standard(self)
+        e.add(build("A", ni=[-1] * 12), 20)
+        m = metrics_of(e)[0]["A"]
+        self.assertIsNone(m["cash_weak"])
+        self.assertFalse(any("слабо подтверждена" in n for n in m["notes"]))
 
     def test_discount_smaller_than_twenty_percent_alone_fails(self):
         e = standard(self)
@@ -452,6 +518,172 @@ class TestSelectionRule(unittest.TestCase):
         s = self.sel(e)
         self.assertIsNone(s["conditions"]["cheaper_20"])
         self.assertTrue(s["result"].startswith("не определено"))
+
+
+def debt_env(tc, debt=1000):
+    """A (цена 20) и конкуренты P1 (40), P2 (60), у всех: долг `debt`, деньги 300, вложения 50 -> чистый долг debt-350 млн USD."""
+    e = Env(tc)
+    for t, px in (("A", 20), ("P1", 40), ("P2", 60)):
+        e.add(build(t, no_sti=False, debt=debt), px)
+    e.peers = {"A": ["P1", "P2"]}
+    return e
+
+
+class TestPriceWithDebtBasis(unittest.TestCase):
+    """cap_oi и ev_oi; сравнение на одном базисе; причина падения на «без долга»."""
+
+    def test_both_multiples_and_net_debt_formula(self):
+        m = metrics_of(debt_env(self))[0]["A"]
+        self.assertAlmostEqual(m["net_debt"], 650 * M)                     # 1000 - (300 + 50)
+        self.assertAlmostEqual(m["cap_oi"], 1900 / 576)
+        self.assertAlmostEqual(m["ev"], 2550 * M)
+        self.assertAlmostEqual(m["ev_oi"], 2550 / 576)
+
+    def test_with_debt_basis_when_company_and_two_peers_have_ev_oi(self):
+        m = metrics_of(debt_env(self))[0]["A"]
+        self.assertEqual(m["basis"], "с долгом")
+        self.assertIsNone(m["basis_note"])
+        self.assertAlmostEqual(m["own_mult"], 2550 / 576)
+        self.assertAlmostEqual(m["peer_mult"], (4450 / 576 + 6350 / 576) / 2)
+        self.assertAlmostEqual(m["peer_ev_oi"], m["peer_mult"])
+        self.assertAlmostEqual(m["disc_peer"], 2550 / ((4450 + 6350) / 2) - 1)
+
+    def test_comparison_follows_the_debt_basis_not_cap_oi(self):
+        # большой долг у A: по капитализации A на 60 % дешевле медианы, с долгом -- нет
+        e = Env(self)
+        e.add(build("A", no_sti=False, debt=5000), 20)
+        e.add(build("P1", no_sti=False, debt=0), 40)
+        e.add(build("P2", no_sti=False, debt=0), 60)
+        e.peers = {"A": ["P1", "P2"]}
+        m = metrics_of(e)[0]["A"]
+        self.assertEqual(m["basis"], "с долгом")
+        self.assertLess(m["cap_oi"] / m["peer_cap_oi"] - 1, -0.20)          # без долга было бы «да»
+        self.assertGreater(m["disc_peer"], -0.20)
+        self.assertIs(m["selection"]["conditions"]["cheaper_20"], False)
+
+    def test_peer_without_ev_oi_drops_with_reason_and_stays_out_of_every_median(self):
+        e = debt_env(self)
+        e.add(build("P3"), 10)                                              # нет краткосрочных вложений -> нет ev_oi
+        e.peers = {"A": ["P1", "P2", "P3"]}
+        m = metrics_of(e)[0]["A"]
+        self.assertEqual(m["basis"], "с долгом")
+        self.assertEqual(sorted(m["peer_names"]), ["P1", "P2"])
+        r = {d["ticker"]: d["reason"] for d in m["peer_dropped"]}
+        self.assertIn("нет цены с учётом долга", r["P3"])
+        self.assertIn("краткосрочных вложений", r["P3"])
+        self.assertTrue(m["cheaper_than_all"])                              # P3 с ценой 10 не вошёл в минимум
+
+    def test_falls_back_to_no_debt_basis_when_the_company_has_no_ev_oi(self):
+        e = debt_env(self)
+        e.add(build("A"), 20)                                               # у A нет вложений -> нет ev_oi
+        m = metrics_of(e)[0]["A"]
+        self.assertEqual(m["basis"], "без долга")
+        self.assertIsNone(m["ev_oi"])
+        self.assertIn("сравнение без учёта долга", m["basis_note"])
+        self.assertIn("краткосрочных вложений", m["basis_note"])
+        self.assertAlmostEqual(m["own_mult"], 1900 / 576)
+        self.assertEqual(sorted(m["peer_names"]), ["P1", "P2"])              # на базисе «без долга» конкуренты возвращаются
+        self.assertAlmostEqual(m["peer_mult"], (3800 / 576 + 5700 / 576) / 2)
+
+    def test_falls_back_when_fewer_than_two_peers_have_ev_oi(self):
+        e = debt_env(self)
+        e.add(build("P2"), 60)                                              # у P2 нет ev_oi: остался один
+        m = metrics_of(e)[0]["A"]
+        self.assertEqual(m["basis"], "без долга")
+        self.assertIn("минимум два", m["basis_note"])
+        self.assertEqual(sorted(m["peer_names"]), ["P1", "P2"])
+
+    def test_one_basis_for_the_company_and_all_peers_in_the_cheaper_than_all_check(self):
+        e = debt_env(self)
+        e.add(build("P3", no_sti=False, debt=0), 25)                        # cap_oi P3 = 25*95/576 = 4,12 > A 3,30, но ev_oi P3 = 3,52 < A 4,43
+        e.peers = {"A": ["P1", "P2", "P3"]}
+        m = metrics_of(e)[0]["A"]
+        self.assertEqual(m["basis"], "с долгом")
+        self.assertLess(m["cap_oi"], 25 * 95 / 576)
+        self.assertGreater(m["ev_oi"], (25 * 95 - 350) / 576)               # ev_oi P3 = 2025/576 = 3,52 < ev_oi A = 4,43
+        self.assertIs(m["cheaper_than_all"], False)                         # на долговом базисе A дороже P3
+
+    def test_non_positive_enterprise_value_is_not_a_number(self):
+        e = Env(self)
+        e.add(build("A", no_sti=False, debt=0, cash=5000), 20)             # капитализация 1900 < денег 5050
+        m = metrics_of(e, peers={})[0]["A"]
+        self.assertIsNone(m["ev_oi"])
+        self.assertIn("не положительна", m["why"]["ev_oi"])
+        self.assertEqual(m["basis"], "без долга")
+
+    def test_card_and_summary_carry_the_basis_next_to_the_numbers(self):
+        e = debt_env(self)
+        e.add(build("B"), 20)
+        e.peers = {"A": ["P1", "P2"], "B": ["P1", "P2"]}
+        rc, out = e.run(["A", "B"])
+        a = open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read()
+        b = open(os.path.join(out, "CARD_B.md"), encoding="utf-8").read()
+        self.assertIn("базис «с долгом»", a)
+        self.assertIn("Базис сравнения с конкурентами: **с долгом**", a)
+        self.assertIn("базис «без долга»", b)
+        self.assertIn("Сравнение без учёта долга:", b)
+        rows = {l.split(" | ")[0].lstrip("| "): l for l in open(os.path.join(out, "SUMMARY.md"), encoding="utf-8").read().splitlines() if l.startswith("| ")}
+        self.assertIn(" с долгом ", rows["A"])
+        self.assertIn("без долга (сравнение без учёта долга:", rows["B"])
+
+
+class TestOneSamplePerSignature(unittest.TestCase):
+    """Замечание аудита PR #1161, п. 7: медианы роста, маржи, цены к прибыли -- по той же выборке, что и медиана показателя цены."""
+
+    def setUp(self):
+        e = standard(self)
+        e.add(build("P2", rev=[1000] * 8 + [1400] * 4, oi=[100] * 8 + [168] * 4), 60)                     # рост +40 %, маржа 12 %
+        e.add(build("PL", rev=[1000] * 8 + [2000] * 4, oi=[-5] * 12, ni=[-9] * 12, eps=[-0.1] * 12), 30)   # убыток, рост +100 %
+        e.add(build("PE", eps=[-0.1] * 12), 30)                                                           # в выборке, но цены к прибыли нет
+        e.peers = {"A": ["P1", "P2", "PL", "PE"]}
+        self.e = e
+        self.m = metrics_of(e)[0]["A"]
+
+    def test_a_dropped_peer_is_out_of_the_growth_margin_and_pe_medians_too(self):
+        m = self.m
+        self.assertEqual(sorted(m["peer_names"]), ["P1", "P2", "PE"])
+        self.assertNotIn("PL", m["peer_names"])
+        self.assertAlmostEqual(m["peer_growth"], 0.2)                       # по P1, P2, PE: 20 %, 40 %, 20 %; с PL (+100 %) было бы 30 %
+        self.assertAlmostEqual(m["peer_margin"], 0.12)
+
+    def test_a_peer_without_a_value_in_a_median_is_named(self):
+        m = self.m
+        self.assertEqual(m["peer_median_missing"]["peer_pe"], ["PE"])
+        self.assertEqual(m["peer_median_missing"]["peer_growth"], [])
+        self.assertAlmostEqual(m["peer_pe"], (10.0 + 15.0) / 2)
+        rc, out = self.e.run(["A"])
+        text = open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read()
+        self.assertIn("медиана «цена ÷ прибыль» считана без значений: PE", text)
+        self.assertIn("(выборка: P1, P2, PE)", text)
+
+
+class TestScenariosOnTheBasis(unittest.TestCase):
+    def test_with_debt_price_is_multiple_times_profit_minus_net_debt_over_shares(self):
+        m = metrics_of(debt_env(self))[0]["A"]
+        rows, why_ = C.scenarios(m)
+        self.assertIsNone(why_)
+        by = {r["path"]: r for r in rows}
+        nd, sh = 650.0, 95.0
+        ev_oi, peer = 2550 / 576, (4450 / 576 + 6350 / 576) / 2
+        for path, k in (("−⅓", 2 / 3), ("без изменений", 1.0), ("+15 % в год", 1.15 ** 2), ("+30 % в год", 1.3 ** 2)):
+            oi2 = 576 * k
+            self.assertAlmostEqual(by[path]["own"], (ev_oi * oi2 - nd) / sh, places=6)
+            self.assertAlmostEqual(by[path]["peer"], (peer * oi2 - nd) / sh, places=6)
+        self.assertAlmostEqual(by["без изменений"]["own"], 20.0, places=6)    # без изменений -> нынешняя цена
+        self.assertAlmostEqual(by["−⅓"]["own"], (2550 / 576 * 384 - 650) / 95, places=6)
+
+    def test_no_debt_basis_keeps_the_plain_formula_and_is_labelled(self):
+        e = debt_env(self)
+        e.add(build("A"), 20)
+        rc, out = e.run(["A"])
+        text = open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read()
+        sec = text[text.index(C.SECTIONS[3]):text.index(C.SECTIONS[4])]
+        self.assertIn("«без долга»", sec)
+        self.assertIn("множитель × операционная прибыль ÷ число акций", sec)
+        rc, out = debt_env(self).run(["A"])
+        sec = open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read()
+        sec = sec[sec.index(C.SECTIONS[3]):sec.index(C.SECTIONS[4])]
+        self.assertIn("− чистый долг) ÷ число акций", sec)
 
 
 class TestLatestFileNotAfterAsOf(unittest.TestCase):
@@ -544,7 +776,7 @@ class TestScenarios(unittest.TestCase):
         m = metrics_of(e)[0]["A"]
         rows, why_ = C.scenarios(m)
         self.assertIsNone(rows)
-        self.assertIn("нет cap_oi", why_)
+        self.assertIn("нет показателя цены", why_)
         self.assertIn("нет цены", why_)
 
     def test_no_peer_median_refuses_only_the_peer_column(self):
@@ -627,18 +859,19 @@ class TestCardAndOutputs(unittest.TestCase):
     def test_milestones_thresholds(self):
         m = metrics_of(standard(self))[0]["A"]
         text = "\n".join(C.milestones(m))
-        self.assertIn("не ниже 10 %", text)
-        self.assertIn("не ниже 12,0 %", text)
-        self.assertIn("не ниже 70 % чистой прибыли", text)      # сейчас 120 %
+        self.assertIn("не ниже 10,0 % (порог отбора); сейчас +20,0 %", text)
+        self.assertIn("упала не больше чем на 1,0 п.п.", text)
+        self.assertIn("оставаться больше нуля; сейчас 480 млн USD", text)
+        self.assertIn("не ниже 80 % чистой прибыли", text)      # сейчас 120 %
         self.assertIn("не выше 46 дн.", text)
         self.assertIn("не растёт", text)
         self.assertIn("Дата следующего отчёта: в данных нет.", text)
 
-    def test_milestone_below_seventy_percent_says_get_above(self):
+    def test_milestone_below_eighty_percent_says_get_above(self):
         e = Env(self)
-        e.add(build("A", ocf=[60] * 12), 20)                    # свободные деньги 4 * 30 = 120 при прибыли 400 -> 30 %
+        e.add(build("A", ocf=[60] * 12), 20)                    # свободные деньги 4 * 30 = 120 при прибыли 400 -> 30 % (< 80 %)
         text = "\n".join(C.milestones(metrics_of(e, peers={})[0]["A"]))
-        self.assertIn("выйти выше 70 %", text)
+        self.assertIn("выйти выше 80 %", text)
 
     def test_sp_flags_missing_make_the_market_block_a_named_refusal(self):
         e = standard(self)
@@ -689,10 +922,10 @@ class TestCardAndOutputs(unittest.TestCase):
         self.assertEqual(order, ["A", "W", "N", "L", "F"])      # проходят (A глубже), прибыльная, вне ядра, отказ
         self.assertEqual(text.count("| Компания |"), 1)
         hdr = [l for l in head if l.startswith("| Компания")][0]
-        self.assertEqual(hdr.count("|") - 1, 10)
+        self.assertEqual(hdr.count("|") - 1, 13)
         for l in head:
             if l.startswith("| ") and not l.startswith("|---"):
-                self.assertEqual(l.count("|"), 11, l)
+                self.assertEqual(l.count("|"), 14, l)
 
     def test_summary_refusal_row_names_the_reason(self):
         e, rc, out = self.run_std()
