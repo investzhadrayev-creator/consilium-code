@@ -369,5 +369,98 @@ class TestCoverageSummary(unittest.TestCase):
         self.assertIn("компания целиком", old)
 
 
+# 52/53-недельный год в стиле COST: кварталы 1-3 по 12 недель, 4-й -- 16 недель.
+W = {"Q1": ("2025-09-01", "2025-11-23"), "Q2": ("2025-11-24", "2026-02-15"), "Q3": ("2026-02-16", "2026-05-10"),
+     "Q4": ("2026-05-11", "2026-08-30")}
+W_FY0 = "2025-09-01"
+WAS_OF = "2026-12-19"
+
+
+def wfact(start, end, val, accn, filed, form="10-Q"):
+    return {"start": start, "end": end, "val": val, "form": form, "accn": accn, "filed": filed, "fy": 2026, "fp": "Q"}
+
+
+def week_rows(q=(100, 110, 120), fy=460, nine=330, ytd24=210):
+    rows = [wfact(*W["Q1"], q[0], "A1", "2025-12-17"), wfact(*W["Q2"], q[1], "A2", "2026-03-11"),
+            wfact(*W["Q3"], q[2], "A3", "2026-06-03")]
+    if ytd24 is not None:
+        rows.append(wfact(W_FY0, W["Q2"][1], ytd24, "A2", "2026-03-11"))
+    if nine is not None:
+        rows.append(wfact(W_FY0, W["Q3"][1], nine, "A3", "2026-06-03"))
+    rows.append(wfact(W_FY0, W["Q4"][1], fy, "A4", "2026-10-07", "10-K"))
+    return rows
+
+
+class TestFiftyTwoWeekCalendar(unittest.TestCase):
+    """COST: 36 недель (251 дн. по ef._days) раньше не признавались кратными кварталу -> Q4 отказ."""
+
+    def _fx(self, **over):
+        us = {"RevenueFromContractWithCustomerExcludingAssessedTax": ("USD", week_rows())}
+        us.update(over)
+        return facts(us)
+
+    def test_week_aligned_ytd_periods_are_recognised(self):
+        self.assertEqual((Q._idx(167), Q._idx(251), Q._idx(363)), (2, 3, 4))
+        self.assertIsNone(Q._idx(220))          # не кратно ни 91-дневной, ни 12-недельной сетке
+
+    def test_16_week_q4_is_year_minus_36_weeks_and_flagged_long(self):
+        v = qby(run(self._fx(), n=4, as_of=WAS_OF), W["Q4"][1])["fields"]["revenue"]
+        self.assertEqual((v["value"], v["method"]), (130, "fy_minus_9m"))
+        self.assertEqual(v["period_days"], 112)
+        self.assertEqual(v["period_start"], W["Q4"][0])
+
+    def test_cash_flow_second_quarter_is_ytd_diff_on_24_week_total(self):
+        cf = [wfact(*W["Q1"], 10, "A1", "2025-12-17"), wfact(W_FY0, W["Q2"][1], 25, "A2", "2026-03-11")]
+        v = qby(run(self._fx(NetCashProvidedByUsedInOperatingActivities=("USD", cf)), n=4, as_of=WAS_OF),
+                W["Q2"][1])["fields"]["ocf"]
+        self.assertEqual((v["value"], v["method"]), (15, "ytd_diff"))
+
+    def test_long_quarter_is_refused_when_subtrahend_is_not_36_weeks(self):
+        # «девять месяцев» оборван на 24 неделях: 4-й квартал получился бы 28 недель -> отказ, не число
+        fx = self._fx(RevenueFromContractWithCustomerExcludingAssessedTax=("USD", week_rows(nine=None)))
+        v = qby(run(fx, n=4, as_of=WAS_OF), W["Q4"][1])["fields"]["revenue"]
+        self.assertNotIn("value", v)
+        self.assertIn("девять месяцев", v["refusal"]["reason"])
+
+
+class TestPretaxIncome(unittest.TestCase):
+    PT = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
+
+    def test_pretax_is_its_own_field_with_actual_tag_and_provenance(self):
+        fx = base_facts(**{self.PT: ("USD", flow_rows(7, 8, 9, 40, 24))})
+        r = run(fx)
+        v = qby(r, Q1E)["fields"]["pretax_income"]
+        self.assertEqual((v["value"], v["tag"], v["method"], v["accn"]), (7, self.PT, "reported", ACC["Q1"]))
+        self.assertEqual(qby(r, Q4E)["fields"]["pretax_income"]["value"], 16)
+        self.assertIn("refusal", qby(r, Q1E)["fields"]["operating_income"])    # им операционную не заменили
+
+    def test_operating_income_is_never_filled_from_pretax_and_vice_versa(self):
+        fx = base_facts(OperatingIncomeLoss=("USD", flow_rows(1, 2, 3, 10, 6)))
+        q = qby(run(fx), Q1E)["fields"]
+        self.assertEqual(q["operating_income"]["value"], 1)
+        self.assertNotIn("value", q["pretax_income"])
+        self.assertIn("pretax_income", q["pretax_income"]["refusal"]["reason"] + "pretax_income")
+        self.assertIn(self.PT, q["pretax_income"]["refusal"]["reason"])
+
+
+class TestRevenueTagTie(unittest.TestCase):
+    SUB, TOT = "RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues"
+
+    def test_subset_tag_does_not_win_a_coverage_tie_by_table_order(self):
+        fx = base_facts(**{self.SUB: ("USD", flow_rows(1, 1, 1, 4, 3)), self.TOT: ("USD", flow_rows(100, 110, 120, 460, 330))})
+        r = run(fx)
+        self.assertEqual(qby(r, Q1E)["fields"]["revenue"]["value"], 100)
+        self.assertEqual(qby(r, Q1E)["fields"]["revenue"]["tag"], self.TOT)
+        c = r["tag_conflicts"][0]
+        self.assertEqual((c["field"], c["chosen"]), ("revenue", self.TOT))
+        self.assertEqual(c["rejected"][0]["tag"], self.SUB)
+
+    def test_close_tags_keep_table_priority_and_no_conflict(self):
+        fx = base_facts(**{self.SUB: ("USD", flow_rows(100, 110, 120, 460, 330)), self.TOT: ("USD", flow_rows(101, 111, 121, 464, 333))})
+        r = run(fx)
+        self.assertEqual(qby(r, Q1E)["fields"]["revenue"]["tag"], self.SUB)
+        self.assertNotIn("tag_conflicts", r)
+
+
 if __name__ == "__main__":
     unittest.main()
