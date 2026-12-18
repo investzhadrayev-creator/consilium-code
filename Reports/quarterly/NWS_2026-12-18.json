@@ -1,0 +1,3783 @@
+{
+ "ticker": "NWS",
+ "as_of": "2026-12-18",
+ "quarters_requested": 12,
+ "quarters": [
+  {
+   "period_start": "2023-10-01",
+   "period_end": "2023-12-31",
+   "fy": 2024,
+   "fp": "Q2",
+   "fields": {
+    "revenue": {
+     "value": 2135000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": "2023-10-01",
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": "2023-10-01",
+       "end": "2023-12-31",
+       "value": 2135000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2023-12-31",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2023-12-31",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 156000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2023-10-01",
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2023-10-01",
+       "end": "2023-12-31",
+       "value": 156000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.27,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2023-10-01",
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2023-10-01",
+       "end": "2023-12-31",
+       "value": 0.27
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 573500000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": "2023-10-01",
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": "2023-10-01",
+       "end": "2023-12-31",
+       "value": 573500000
+      }
+     ]
+    },
+    "ocf": {
+     "refusal": {
+      "field": "ocf",
+      "quarter": "2023-12-31",
+      "reason": "нет значения за предыдущий период с начала года для вычитания"
+     }
+    },
+    "capex": {
+     "value": 30000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": "2023-10-01",
+     "period_end": "2023-12-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-25-000072",
+      "0001564708-24-000599"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": "2023-07-01",
+       "end": "2023-12-31",
+       "value": 154000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000599",
+       "filed": "2024-11-08",
+       "start": "2023-07-01",
+       "end": "2023-09-30",
+       "value": 124000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1516000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-24-000070",
+     "filed": "2024-02-08",
+     "period_start": null,
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000070"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000070",
+       "filed": "2024-02-08",
+       "start": null,
+       "end": "2023-12-31",
+       "value": 1516000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 297000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-24-000070",
+     "filed": "2024-02-08",
+     "period_start": null,
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000070"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000070",
+       "filed": "2024-02-08",
+       "start": null,
+       "end": "2023-12-31",
+       "value": 297000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 1707000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": null,
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": null,
+       "end": "2023-12-31",
+       "value": 1707000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2023-12-31",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 3042000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-24-000070",
+     "filed": "2024-02-08",
+     "period_start": null,
+     "period_end": "2023-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000070"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000070",
+       "filed": "2024-02-08",
+       "start": null,
+       "end": "2023-12-31",
+       "value": 3042000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2023-12-31",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2024-01-01",
+   "period_end": "2024-03-31",
+   "fy": 2024,
+   "fp": "Q3",
+   "fields": {
+    "revenue": {
+     "value": 1994000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 1994000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2024-03-31",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2024-03-31",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 30000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 30000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.05,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 0.05
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 573600000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 573600000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 470000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-25-000255",
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2023-07-01",
+       "end": "2024-03-31",
+       "value": 721000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": "2023-07-01",
+       "end": "2023-12-31",
+       "value": 251000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 92000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-25-000255",
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2023-07-01",
+       "end": "2024-03-31",
+       "value": 246000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": "2023-07-01",
+       "end": "2023-12-31",
+       "value": 154000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1438000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-24-000249",
+     "filed": "2024-05-09",
+     "period_start": null,
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000249"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000249",
+       "filed": "2024-05-09",
+       "start": null,
+       "end": "2024-03-31",
+       "value": 1438000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 331000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-24-000249",
+     "filed": "2024-05-09",
+     "period_start": null,
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000249"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000249",
+       "filed": "2024-05-09",
+       "start": null,
+       "end": "2024-03-31",
+       "value": 331000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 1927000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": null,
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": null,
+       "end": "2024-03-31",
+       "value": 1927000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2024-03-31",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 2900000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-24-000249",
+     "filed": "2024-05-09",
+     "period_start": null,
+     "period_end": "2024-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000249"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000249",
+       "filed": "2024-05-09",
+       "start": null,
+       "end": "2024-03-31",
+       "value": 2900000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2024-03-31",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2024-04-01",
+   "period_end": "2024-06-30",
+   "fy": 2024,
+   "fp": "Q4",
+   "fields": {
+    "revenue": {
+     "value": 2092000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2024-04-01",
+     "period_end": "2024-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2023-07-01",
+       "end": "2024-06-30",
+       "value": 8252000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2023-07-01",
+       "end": "2024-03-31",
+       "value": 6160000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2024-06-30",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2024-06-30",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 50000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2024-04-01",
+     "period_end": "2024-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2024-04-01",
+       "end": "2024-06-30",
+       "value": 50000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.09,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2024-04-01",
+     "period_end": "2024-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2024-04-01",
+       "end": "2024-06-30",
+       "value": 0.09
+      }
+     ]
+    },
+    "shares_diluted": {
+     "refusal": {
+      "field": "shares_diluted",
+      "quarter": "2024-06-30",
+      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет"
+     }
+    },
+    "ocf": {
+     "value": 176000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2024-04-01",
+     "period_end": "2024-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2023-07-01",
+       "end": "2024-06-30",
+       "value": 897000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2023-07-01",
+       "end": "2024-03-31",
+       "value": 721000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 111000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2024-04-01",
+     "period_end": "2024-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2023-07-01",
+       "end": "2024-06-30",
+       "value": 357000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": "2023-07-01",
+       "end": "2024-03-31",
+       "value": 246000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1420000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": null,
+     "period_end": "2024-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": null,
+       "end": "2024-06-30",
+       "value": 1420000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 266000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": null,
+     "period_end": "2024-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": null,
+       "end": "2024-06-30",
+       "value": 266000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 1872000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": null,
+     "period_end": "2024-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000175"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": null,
+       "end": "2024-06-30",
+       "value": 1872000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2024-06-30",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 2102000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": null,
+     "period_end": "2024-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": null,
+       "end": "2024-06-30",
+       "value": 2102000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2024-06-30",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2024-07-01",
+   "period_end": "2024-09-30",
+   "fy": 2025,
+   "fp": "Q1",
+   "fields": {
+    "revenue": {
+     "value": 2096000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 2096000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2024-09-30",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2024-09-30",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 119000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 119000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.21,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 0.21
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 571200000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 571200000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 26000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 26000000
+      }
+     ]
+    },
+    "capex": {
+     "value": 75000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 75000000
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1698000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-24-000599",
+     "filed": "2024-11-08",
+     "period_start": null,
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000599"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000599",
+       "filed": "2024-11-08",
+       "start": null,
+       "end": "2024-09-30",
+       "value": 1698000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 378000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-24-000599",
+     "filed": "2024-11-08",
+     "period_start": null,
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000599"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000599",
+       "filed": "2024-11-08",
+       "start": null,
+       "end": "2024-09-30",
+       "value": 378000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 1763000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": null,
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": null,
+       "end": "2024-09-30",
+       "value": 1763000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2024-09-30",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 2900000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-24-000599",
+     "filed": "2024-11-08",
+     "period_start": null,
+     "period_end": "2024-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-24-000599"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-24-000599",
+       "filed": "2024-11-08",
+       "start": null,
+       "end": "2024-09-30",
+       "value": 2900000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2024-09-30",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2024-10-01",
+   "period_end": "2024-12-31",
+   "fy": 2025,
+   "fp": "Q2",
+   "fields": {
+    "revenue": {
+     "value": 2238000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-10-01",
+       "end": "2024-12-31",
+       "value": 2238000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2024-12-31",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2024-12-31",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 215000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-10-01",
+       "end": "2024-12-31",
+       "value": 215000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.38,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-10-01",
+       "end": "2024-12-31",
+       "value": 0.38
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 570100000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-10-01",
+       "end": "2024-12-31",
+       "value": 570100000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 252000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000029",
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-07-01",
+       "end": "2024-12-31",
+       "value": 278000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 26000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 82000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000029",
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-07-01",
+       "end": "2024-12-31",
+       "value": 157000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 75000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1655000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": null,
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": null,
+       "end": "2024-12-31",
+       "value": 1655000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 296000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": null,
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": null,
+       "end": "2024-12-31",
+       "value": 296000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 1751000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": null,
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": null,
+       "end": "2024-12-31",
+       "value": 1751000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2024-12-31",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1967000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-25-000072",
+     "filed": "2025-02-06",
+     "period_start": null,
+     "period_end": "2024-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000072"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000072",
+       "filed": "2025-02-06",
+       "start": null,
+       "end": "2024-12-31",
+       "value": 1967000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2024-12-31",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2025-01-01",
+   "period_end": "2025-03-31",
+   "fy": 2025,
+   "fp": "Q3",
+   "fields": {
+    "revenue": {
+     "value": 2009000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": 2009000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2025-03-31",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2025-03-31",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 103000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": 103000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.18,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": 0.18
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 569500000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": 569500000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 511000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000103",
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2024-07-01",
+       "end": "2025-03-31",
+       "value": 789000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-07-01",
+       "end": "2024-12-31",
+       "value": 278000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 93000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000103",
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2024-07-01",
+       "end": "2025-03-31",
+       "value": 250000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2024-07-01",
+       "end": "2024-12-31",
+       "value": 157000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1539000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": null,
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": null,
+       "end": "2025-03-31",
+       "value": 1539000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 317000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": null,
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": null,
+       "end": "2025-03-31",
+       "value": 317000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 2095000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": null,
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": null,
+       "end": "2025-03-31",
+       "value": 2095000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2025-03-31",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1965000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-25-000255",
+     "filed": "2025-05-09",
+     "period_start": null,
+     "period_end": "2025-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000255"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000255",
+       "filed": "2025-05-09",
+       "start": null,
+       "end": "2025-03-31",
+       "value": 1965000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2025-03-31",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2025-04-01",
+   "period_end": "2025-06-30",
+   "fy": 2025,
+   "fp": "Q4",
+   "fields": {
+    "revenue": {
+     "value": 2109000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2024-07-01",
+       "end": "2025-06-30",
+       "value": 8452000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2024-07-01",
+       "end": "2025-03-31",
+       "value": 6343000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2025-06-30",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2025-06-30",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 743000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2025-04-01",
+       "end": "2025-06-30",
+       "value": 743000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 1.31,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-K",
+     "accn": "0001564708-25-000419",
+     "filed": "2025-08-06",
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000419"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-K",
+       "accn": "0001564708-25-000419",
+       "filed": "2025-08-06",
+       "start": "2025-04-01",
+       "end": "2025-06-30",
+       "value": 1.31
+      }
+     ]
+    },
+    "shares_diluted": {
+     "refusal": {
+      "field": "shares_diluted",
+      "quarter": "2025-06-30",
+      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет"
+     }
+    },
+    "ocf": {
+     "value": 189000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2024-07-01",
+       "end": "2025-06-30",
+       "value": 978000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2024-07-01",
+       "end": "2025-03-31",
+       "value": 789000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 157000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2024-07-01",
+       "end": "2025-06-30",
+       "value": 407000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2024-07-01",
+       "end": "2025-03-31",
+       "value": 250000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1562000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": null,
+     "period_end": "2025-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000175"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": null,
+       "end": "2025-06-30",
+       "value": 1562000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 327000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": null,
+     "period_end": "2025-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000175"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": null,
+       "end": "2025-06-30",
+       "value": 327000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 2403000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": null,
+     "period_end": "2025-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000175"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": null,
+       "end": "2025-06-30",
+       "value": 2403000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2025-06-30",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1962000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": null,
+     "period_end": "2025-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000175"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": null,
+       "end": "2025-06-30",
+       "value": 1962000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2025-06-30",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2025-07-01",
+   "period_end": "2025-09-30",
+   "fy": 2026,
+   "fp": "Q1",
+   "fields": {
+    "revenue": {
+     "value": 2144000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 2144000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2025-09-30",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2025-09-30",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 112000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 112000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.2,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 0.2
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 566900000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 566900000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 85000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 85000000
+      }
+     ]
+    },
+    "capex": {
+     "value": 81000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 81000000
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1635000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": null,
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": null,
+       "end": "2025-09-30",
+       "value": 1635000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 327000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": null,
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": null,
+       "end": "2025-09-30",
+       "value": 327000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 2198000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": null,
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": null,
+       "end": "2025-09-30",
+       "value": 2198000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2025-09-30",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1956000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-25-000573",
+     "filed": "2025-11-07",
+     "period_start": null,
+     "period_end": "2025-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-25-000573"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-25-000573",
+       "filed": "2025-11-07",
+       "start": null,
+       "end": "2025-09-30",
+       "value": 1956000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2025-09-30",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2025-10-01",
+   "period_end": "2025-12-31",
+   "fy": 2026,
+   "fp": "Q2",
+   "fields": {
+    "revenue": {
+     "value": 2362000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-10-01",
+       "end": "2025-12-31",
+       "value": 2362000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2025-12-31",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2025-12-31",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 193000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-10-01",
+       "end": "2025-12-31",
+       "value": 193000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.34,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-10-01",
+       "end": "2025-12-31",
+       "value": 0.34
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 562000000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-10-01",
+       "end": "2025-12-31",
+       "value": 562000000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 231000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-11-05",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000029",
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-07-01",
+       "end": "2025-12-31",
+       "value": 316000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 85000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 99000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-11-05",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000029",
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-07-01",
+       "end": "2025-12-31",
+       "value": 180000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 81000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1894000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": null,
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": null,
+       "end": "2025-12-31",
+       "value": 1894000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 306000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": null,
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": null,
+       "end": "2025-12-31",
+       "value": 306000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 2051000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": null,
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": null,
+       "end": "2025-12-31",
+       "value": 2051000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2025-12-31",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1951000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-26-000029",
+     "filed": "2026-02-06",
+     "period_start": null,
+     "period_end": "2025-12-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": null,
+       "end": "2025-12-31",
+       "value": 1951000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2025-12-31",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2026-01-01",
+   "period_end": "2026-03-31",
+   "fy": 2026,
+   "fp": "Q3",
+   "fields": {
+    "revenue": {
+     "value": 2185000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": 2185000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2026-03-31",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2026-03-31",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 89000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": 89000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.16,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": 0.16
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 555700000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": 555700000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 499000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000103",
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 815000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-07-01",
+       "end": "2025-12-31",
+       "value": 316000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 100000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "ytd_diff",
+     "accns": [
+      "0001564708-26-000103",
+      "0001564708-26-000029"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 280000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000029",
+       "filed": "2026-02-06",
+       "start": "2025-07-01",
+       "end": "2025-12-31",
+       "value": 180000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1778000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": null,
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": null,
+       "end": "2026-03-31",
+       "value": 1778000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 303000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": null,
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": null,
+       "end": "2026-03-31",
+       "value": 303000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 2171000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": null,
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": null,
+       "end": "2026-03-31",
+       "value": 2171000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2026-03-31",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1988000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-26-000103",
+     "filed": "2026-05-08",
+     "period_start": null,
+     "period_end": "2026-03-31",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": null,
+       "end": "2026-03-31",
+       "value": 1988000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2026-03-31",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2026-04-01",
+   "period_end": "2026-06-30",
+   "fy": 2026,
+   "fp": "Q4",
+   "fields": {
+    "revenue": {
+     "value": 2337000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2026-04-01",
+     "period_end": "2026-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2025-07-01",
+       "end": "2026-06-30",
+       "value": 9028000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 6691000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2026-06-30",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2026-06-30",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 179000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2026-04-01",
+     "period_end": "2026-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2025-07-01",
+       "end": "2026-06-30",
+       "value": 573000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 394000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.33000000000000007,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2026-04-01",
+     "period_end": "2026-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2025-07-01",
+       "end": "2026-06-30",
+       "value": 1.03,
+       "role": "minuend"
+      },
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 0.7,
+       "role": "subtrahend"
+      }
+     ],
+     "approx": true
+    },
+    "shares_diluted": {
+     "refusal": {
+      "field": "shares_diluted",
+      "quarter": "2026-06-30",
+      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет"
+     }
+    },
+    "ocf": {
+     "value": 422000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2026-04-01",
+     "period_end": "2026-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2025-07-01",
+       "end": "2026-06-30",
+       "value": 1237000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 815000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "capex": {
+     "value": 146000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-K",
+     "accn": "0001564708-26-000175",
+     "filed": "2026-08-07",
+     "period_start": "2026-04-01",
+     "period_end": "2026-06-30",
+     "method": "fy_minus_9m",
+     "accns": [
+      "0001564708-26-000175",
+      "0001564708-26-000103"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564708-26-000175",
+       "filed": "2026-08-07",
+       "start": "2025-07-01",
+       "end": "2026-06-30",
+       "value": 426000000,
+       "role": "minuend"
+      },
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000103",
+       "filed": "2026-05-08",
+       "start": "2025-07-01",
+       "end": "2026-03-31",
+       "value": 280000000,
+       "role": "subtrahend"
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1757000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-06-30",
+       "value": 1757000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 302000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-06-30",
+       "value": 302000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 2095000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-06-30",
+       "value": 2095000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2026-06-30",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 1989000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-06-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-06-30",
+       "value": 1989000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2026-06-30",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  },
+  {
+   "period_start": "2026-07-01",
+   "period_end": "2026-09-30",
+   "fy": 2027,
+   "fp": "Q1",
+   "fields": {
+    "revenue": {
+     "value": 2281000000,
+     "unit": "USD",
+     "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerExcludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 2281000000
+      }
+     ]
+    },
+    "gross_profit": {
+     "refusal": {
+      "field": "gross_profit",
+      "quarter": "2026-09-30",
+      "reason": "нет ни одного факта по тегам: GrossProfit"
+     }
+    },
+    "operating_income": {
+     "refusal": {
+      "field": "operating_income",
+      "quarter": "2026-09-30",
+      "reason": "нет ни одного факта по тегам: OperatingIncomeLoss"
+     }
+    },
+    "net_income": {
+     "value": 159000000,
+     "unit": "USD",
+     "tag": "NetIncomeLoss",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "NetIncomeLoss",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 159000000
+      }
+     ]
+    },
+    "eps_diluted": {
+     "value": 0.29,
+     "unit": "USD/shares",
+     "tag": "EarningsPerShareDiluted",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "EarningsPerShareDiluted",
+       "unit": "USD/shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 0.29
+      }
+     ]
+    },
+    "shares_diluted": {
+     "value": 542700000,
+     "unit": "shares",
+     "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
+       "unit": "shares",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 542700000
+      }
+     ]
+    },
+    "ocf": {
+     "value": 13000000,
+     "unit": "USD",
+     "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 13000000
+      }
+     ]
+    },
+    "capex": {
+     "value": 102000000,
+     "unit": "USD",
+     "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "PaymentsToAcquirePropertyPlantAndEquipment",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 102000000
+      }
+     ]
+    },
+    "receivables": {
+     "value": 1863000000,
+     "unit": "USD",
+     "tag": "AccountsReceivableNetCurrent",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "AccountsReceivableNetCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-09-30",
+       "value": 1863000000
+      }
+     ]
+    },
+    "inventory": {
+     "value": 332000000,
+     "unit": "USD",
+     "tag": "InventoryNet",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "InventoryNet",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-09-30",
+       "value": 332000000
+      }
+     ]
+    },
+    "cash": {
+     "value": 1777000000,
+     "unit": "USD",
+     "tag": "CashAndCashEquivalentsAtCarryingValue",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "CashAndCashEquivalentsAtCarryingValue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-09-30",
+       "value": 1777000000
+      }
+     ]
+    },
+    "short_term_investments": {
+     "refusal": {
+      "field": "short_term_investments",
+      "quarter": "2026-09-30",
+      "reason": "нет ни одного факта по тегам: ShortTermInvestments, MarketableSecuritiesCurrent, AvailableForSaleSecuritiesDebtSecuritiesCurrent"
+     }
+    },
+    "debt_total": {
+     "value": 2012000000,
+     "unit": "USD",
+     "tag": "LongTermDebt",
+     "form": "10-Q",
+     "accn": "0001564708-26-000250",
+     "filed": "2026-11-05",
+     "period_start": null,
+     "period_end": "2026-09-30",
+     "method": "reported",
+     "accns": [
+      "0001564708-26-000250"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebt",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001564708-26-000250",
+       "filed": "2026-11-05",
+       "start": null,
+       "end": "2026-09-30",
+       "value": 2012000000
+      }
+     ]
+    },
+    "shares_outstanding": {
+     "refusal": {
+      "field": "shares_outstanding",
+      "quarter": "2026-09-30",
+      "reason": "нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)"
+     }
+    }
+   }
+  }
+ ],
+ "cik": "0001564708",
+ "entity_name": "NEWS CORPORATION",
+ "tags_chosen": {
+  "revenue": "RevenueFromContractWithCustomerExcludingAssessedTax",
+  "net_income": "NetIncomeLoss",
+  "eps_diluted": "EarningsPerShareDiluted",
+  "shares_diluted": "WeightedAverageNumberOfDilutedSharesOutstanding",
+  "ocf": "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+  "capex": "PaymentsToAcquirePropertyPlantAndEquipment",
+  "receivables": "AccountsReceivableNetCurrent",
+  "inventory": "InventoryNet",
+  "cash": "CashAndCashEquivalentsAtCarryingValue"
+ }
+}
