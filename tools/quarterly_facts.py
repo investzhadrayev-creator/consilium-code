@@ -1,0 +1,585 @@
+#!/usr/bin/env python3
+"""Квартальные показатели компаний из отчётности SEC (companyfacts) с происхождением каждого числа.
+
+    python3 tools/quarterly_facts.py --as-of YYYY-MM-DD --tickers NVDA,META [--watchlist config/watchlist.csv]
+                                     [--quarters 12] --out-dir Reports/quarterly
+
+Инструмент только читает SEC и пишет файлы данных. В оценки, вердикты и цены не подключён.
+Сетевой код, фильтр as-of, таблицы тегов и обнаружение подтверждённых сплитов берутся из
+CONSILIUM_REPO_v4_2_<новейший>/microservice/edgar_facts.py (не дублируются).
+
+ГЛАВНЫЙ ИНВАРИАНТ: Missing != zero != default. Числа нет или его нельзя получить перечисленными
+способами -- в файле НЕ ноль и не подстановка, а именованный отказ {field, quarter, reason}.
+Отказ по одному полю не останавливает остальные.
+
+Способ получения (method) пишется у КАЖДОГО числа:
+  reported     -- квартальный факт есть в отчётности как есть (период 80-100 дней);
+  fy_minus_9m  -- четвёртый квартал: годовое значение минус значение за девять месяцев того же года;
+  ytd_diff     -- денежный поток (в отчётах нарастающим итогом): итог с начала года минус итог
+                  предыдущего квартала; первый квартал -- reported.
+  eps_diluted в четвёртом квартале (fy_minus_9m) помечается approx=true: прибыль на акцию не
+  складывается по кварталам.
+
+Решения, принятые здесь (подробности -- в описании PR):
+  * Один тег на поле на компанию (тег, покрывающий больше кварталов; при равенстве -- по приоритету
+    таблицы). Подмешивания другого тега в соседний квартал нет: это тот же дефект «шва», что
+    лечили в годовом коде (MA, v4.2.45).
+  * Пересчёты: на один период берётся ПОСЛЕДНИЙ поданный на as-of факт (как _annual_merged).
+  * shares_diluted за 4-й квартал: вычитанием из годового нельзя (среднее за год минус среднее за
+    9 месяцев -- не число акций квартала) -> отказ, если факта «как есть» нет.
+  * Нулевые revenue / gross_profit / operating_income считаются отсутствием (DROP_ZERO_FIELDS).
+  * debt_total: LongTermDebt; иначе LongTermDebtNoncurrent + текущая часть ТОЛЬКО если есть обе
+    части (в годовом коде недостающая часть подставляется нулём с флагом -- здесь это отказ).
+"""
+import argparse
+import csv
+import datetime as dt
+import glob
+import json
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+
+
+def _latest_repo_dir():
+    dirs = glob.glob(os.path.join(ROOT, "CONSILIUM_REPO_v4_2_*"))
+    keyed = []
+    for d in dirs:
+        m = re.search(r"v4_2_(\d+)$", d)
+        if m:
+            keyed.append((int(m.group(1)), d))
+    return max(keyed)[1] if keyed else None
+
+
+_REPO = _latest_repo_dir()
+if _REPO is None:
+    raise SystemExit("нет каталога CONSILIUM_REPO_v4_2_*")
+sys.path.insert(0, os.path.join(_REPO, "microservice"))
+import edgar_facts as ef   # noqa: E402
+
+FLOW_FIELDS = ["revenue", "gross_profit", "operating_income", "net_income", "eps_diluted",
+               "shares_diluted", "ocf", "capex"]
+STOCK_FIELDS = ["receivables", "inventory", "cash", "short_term_investments", "debt_total",
+                "shares_outstanding"]
+ALL_FIELDS = FLOW_FIELDS + STOCK_FIELDS
+CASHFLOW_FIELDS = {"ocf", "capex"}          # в 10-Q идут нарастающим итогом
+NOT_SUBTRACTABLE = {"shares_diluted"}       # среднее за год - среднее за 9 мес. не равно среднему за квартал
+
+TAGS = {f: list(ef.DURATION_TAGS[f]) for f in
+        ("revenue", "gross_profit", "operating_income", "net_income", "ocf", "capex")}
+# Только разводнённое среднее; «базовое» -- другой показатель, подставлять его под имя diluted нельзя.
+TAGS["shares_diluted"] = ["WeightedAverageNumberOfDilutedSharesOutstanding",
+                          "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"]
+TAGS["eps_diluted"] = ["EarningsPerShareDiluted"]
+TAGS["receivables"] = ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"]
+TAGS["inventory"] = ["InventoryNet"]
+TAGS["cash"] = list(ef.INSTANT_TAGS["cash"])
+TAGS["short_term_investments"] = list(ef.INSTANT_TAGS["short_term_investments"])
+UNITS = {"eps_diluted": ["USD/shares"], "shares_diluted": ["shares"]}
+DROP_ZERO = set(ef.DROP_ZERO_FIELDS)
+COVER = ("dei", "EntityCommonStockSharesOutstanding")
+RECON_TOL = 0.20     # тот же порог, что в edgar_facts() (RECON_TOL)
+QDAYS = 91.3125
+
+
+class Refuse(Exception):
+    """Именованный отказ: причина обязательна, значения нет."""
+
+
+def _d(s):
+    return dt.date.fromisoformat(s)
+
+
+def _plus1(s):
+    return (_d(s) + dt.timedelta(days=1)).isoformat()
+
+
+def _forms_ok(f):
+    return str(f.get("form", "")).startswith(("10-K", "10-Q"))
+
+
+def _idx(days):
+    """Сколько кварталов в периоде длиной days, либо None (период не кратен кварталу)."""
+    if days is None:
+        return None
+    n = round(days / QDAYS)
+    if n < 1 or n > 4:
+        return None
+    if n == 1:
+        return 1 if 80 <= days <= 100 else None
+    return n if abs(days - n * QDAYS) <= 12 else None
+
+
+def _unit_rows(facts, taxonomy, tag, field):
+    units = ef._concept(facts, taxonomy, tag)
+    if not units:
+        return [], None
+    for u in UNITS.get(field, ["USD", "shares", "pure", "USD/shares"]):
+        if u in units:
+            return [dict(f, _unit=u) for f in units[u]], u
+    return [], None
+
+
+class _Series:
+    """Факты одного тега: по ключу (start,end) -- последний поданный. Пересчёт одного периода
+    в нескольких отчётах: побеждает более поздняя подача (на as-of фильтр уже применён)."""
+
+    def __init__(self, rows, drop_zero):
+        by, self.zero_ends, self.conflicts = {}, set(), set()
+        for f in rows:
+            if not _forms_ok(f) or f.get("end") is None or f.get("val") is None:
+                continue
+            if drop_zero and f["val"] == 0:
+                self.zero_ends.add(f["end"])
+                continue
+            k = (f.get("start"), f["end"])
+            cur = by.get(k)
+            if cur is None or (f.get("filed") or "") > (cur.get("filed") or ""):
+                by[k] = f
+            elif (f.get("filed") or "") == (cur.get("filed") or "") and f["val"] != cur["val"]:
+                self.conflicts.add(k)
+        self.by = by
+
+    def dur(self):
+        return [f for (s, e), f in self.by.items() if s is not None]
+
+    def at_end(self, end):
+        return [f for (s, e), f in self.by.items() if e == end and s is not None]
+
+    def instant(self, end):
+        got = [f for (s, e), f in self.by.items() if e == end and s is None]
+        return got[0] if got else None
+
+
+def _src(f, tag, role=None):
+    d = {"tag": tag, "unit": f.get("_unit"), "form": f.get("form"), "accn": f.get("accn"),
+         "filed": f.get("filed"), "start": f.get("start"), "end": f.get("end"), "value": f.get("val")}
+    if role:
+        d["role"] = role
+    return d
+
+
+def _flow_value(ser, tag, field, end, period_ends_prev=None):
+    """(number, qstart) либо Refuse. end -- конец квартала."""
+    # 1) reported
+    rep = [f for f in ser.at_end(end) if _idx(ef._days(f["start"], f["end"])) == 1]
+    if rep:
+        f = rep[0]
+        if (f["start"], end) in ser.conflicts:
+            raise Refuse("два разных значения поданы в один день: однозначного числа нет")
+        return {"value": f["val"], "method": "reported", "sources": [_src(f, tag)]}, f["start"]
+    # 2) разность нарастающих итогов / год минус девять месяцев
+    ytd = [f for f in ser.at_end(end) if (_idx(ef._days(f["start"], f["end"])) or 0) >= 2]
+    if not ytd:
+        raise Refuse("нет факта за период")
+    y = sorted(ytd, key=lambda f: f["start"])[0]           # самый длинный период с этим концом
+    n = _idx(ef._days(y["start"], y["end"]))
+    is_annual = n == 4
+    if field not in CASHFLOW_FIELDS and not is_annual:
+        raise Refuse("нет факта за период (поле не нарастающее, за 2-й/3-й квартал есть только итог с начала года)")
+    if field in NOT_SUBTRACTABLE:
+        raise Refuse("среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет")
+    prev = [f for f in ser.dur() if f["start"] == y["start"] and f["end"] < end
+            and _idx(ef._days(f["start"], f["end"])) == n - 1]
+    if not prev:
+        raise Refuse("нет значения за %s для вычитания" % ("девять месяцев" if is_annual else "предыдущий период с начала года"))
+    p = sorted(prev, key=lambda f: f["end"])[-1]
+    if (y["start"], end) in ser.conflicts or (p["start"], p["end"]) in ser.conflicts:
+        raise Refuse("два разных значения поданы в один день: однозначного числа нет")
+    qstart = _plus1(p["end"])
+    if not 80 <= ef._days(qstart, end) + 1 <= 105:
+        raise Refuse("длина полученного квартала неправдоподобна (%d дн.)" % (ef._days(qstart, end) + 1))
+    method = "fy_minus_9m" if is_annual else "ytd_diff"
+    out = {"value": y["val"] - p["val"], "method": method,
+           "sources": [_src(y, tag, "minuend"), _src(p, tag, "subtrahend")]}
+    if field == "eps_diluted" and method == "fy_minus_9m":
+        out["approx"] = True
+    return out, qstart
+
+
+def _instant_value(ser, tag, end):
+    f = ser.instant(end)
+    if not f:
+        raise Refuse("нет факта на конец периода")
+    if (None, end) in ser.conflicts:
+        raise Refuse("два разных значения поданы в один день: однозначного числа нет")
+    return {"value": f["val"], "method": "reported", "sources": [_src(f, tag)]}
+
+
+def _debt(facts, end):
+    def one(tags):
+        for tag in tags:
+            rows, _u = _unit_rows(facts, "us-gaap", tag, "debt")
+            s = _Series(rows, False).instant(end)
+            if s:
+                return tag, s
+        return None, None
+    ft, full = one(ef.DEBT_FULL_LT)
+    nt, nonc = one(ef.DEBT_NONCURRENT)
+    ct, cur = one(ef.DEBT_CUR)
+    if full and nonc and cur:
+        comp = nonc["val"] + cur["val"]
+        if full["val"] and abs(comp - full["val"]) / max(abs(full["val"]), 1) > RECON_TOL:
+            raise Refuse("долг спорный: LongTermDebt %s расходится с суммой частей %s больше чем на 20%% (debt_uncertain)"
+                         % (full["val"], comp))
+    if full:
+        return {"value": full["val"], "method": "reported", "sources": [_src(full, ft)]}
+    if nonc and cur:
+        return {"value": nonc["val"] + cur["val"], "method": "reported",
+                "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")]}
+    if nonc or cur:
+        raise Refuse("есть только одна часть долга (%s); недостающую часть нулём не подставляем" %
+                     (nt if nonc else ct))
+    ct2, comb = one(ef.DEBT_COMBINED)
+    if comb:
+        return {"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)]}
+    raise Refuse("нет факта на конец периода (ни полного долга, ни его частей)")
+
+
+def _grid(facts, n):
+    """Концы кварталов: все концы 80-100-дневных фактов, годовых периодов и балансовых дат по
+    тегам инструмента. Дыра между соседними концами > 110 дней даёт кварталы-пустышки (end=None)."""
+    ends = set()
+    for field in ALL_FIELDS:
+        if field in ("debt_total", "shares_outstanding"):
+            continue
+        for tag in TAGS[field]:
+            rows, _u = _unit_rows(facts, "us-gaap", tag, field)
+            for f in rows:
+                if not _forms_ok(f) or not f.get("end") or f.get("val") is None:
+                    continue
+                if f.get("start"):
+                    k = _idx(ef._days(f["start"], f["end"]))
+                    if k in (1, 4):
+                        ends.add(f["end"])
+                else:
+                    ends.add(f["end"])
+    seq = sorted(ends)
+    out = []
+    for i, e in enumerate(seq):
+        if out and out[-1] is not None:
+            gap = ef._days(out[-1], e)
+            for _ in range(max(0, round(gap / QDAYS) - 1)):
+                out.append(None)
+        out.append(e)
+    return out[-n:]
+
+
+def _fy_fp(facts, end):
+    """fy/fp -- поля самой отчётности: берём самый ранний по подаче факт с этим концом периода
+    (оригинальная отчёт, не сравнительные данные из следующих). Q4: fp=Q4, fy из 10-K."""
+    best = None
+    for field in ALL_FIELDS:
+        if field in ("debt_total", "shares_outstanding"):
+            continue
+        for tag in TAGS[field]:
+            rows, _u = _unit_rows(facts, "us-gaap", tag, field)
+            for f in rows:
+                if f.get("end") == end and _forms_ok(f) and f.get("fy") and f.get("fp"):
+                    if best is None or (f.get("filed") or "") < (best.get("filed") or ""):
+                        best = f
+    if not best:
+        return None, None
+    return best["fy"], ("Q4" if best["fp"] == "FY" else best["fp"])
+
+
+def _cover_shares(facts, end, accn_end, concept_getter, cik, as_of):
+    units = ef._concept(facts, COVER[0], COVER[1])
+    if concept_getter is not None:
+        try:
+            extra = concept_getter(cik, COVER[0], COVER[1])
+            if as_of:
+                extra = ef._filter_units_as_of(extra, as_of)
+            units = ef._merge_units(units, extra)
+        except Exception:
+            pass
+    if not units or "shares" not in units:
+        raise Refuse("нет значения на обложке отчёта (dei:EntityCommonStockSharesOutstanding)")
+    rows = [f for f in units["shares"] if _forms_ok(f) and f.get("val") is not None
+            and accn_end.get(f.get("accn")) == end]
+    if not rows:
+        raise Refuse("нет значения на обложке отчёта за этот квартал")
+    vals = {f["val"] for f in rows}
+    if len(vals) > 1:
+        raise Refuse("на обложке несколько значений (классы акций); однозначного числа нет, суммировать без разметки нельзя")
+    f = sorted(rows, key=lambda r: r.get("filed") or "")[-1]
+    f = dict(f, _unit="shares")
+    return {"value": f["val"], "method": "reported",
+            "sources": [_src(f, COVER[0] + ":" + COVER[1])]}
+
+
+def _number(res):
+    out = {"value": res["value"], "unit": res["sources"][0]["unit"], "tag": res["sources"][0]["tag"],
+           "form": res["sources"][0]["form"], "accn": res["sources"][0]["accn"],
+           "filed": max(s["filed"] or "" for s in res["sources"]) or None,
+           "period_start": res.get("period_start"), "period_end": res.get("period_end"),
+           "method": res["method"]}
+    out["accns"] = [s["accn"] for s in res["sources"]]
+    out["sources"] = res["sources"]
+    if res.get("approx"):
+        out["approx"] = True
+    for k in ("raw_value", "split_adjusted"):
+        if k in res:
+            out[k] = res[k]
+    return out
+
+
+def build_company(ticker, as_of, n, deps):
+    """Файл-словарь одной компании. Любой сбой компании -- company_refusal, не исключение."""
+    base = {"ticker": ticker, "as_of": as_of, "quarters_requested": n, "quarters": []}
+    try:
+        cik = deps["resolve_cik"](ticker)
+    except Exception as e:
+        return dict(base, company_refusal={"reason": "ошибка сети при поиске CIK: %s" % str(e)[:120]})
+    if not cik:
+        return dict(base, company_refusal={"reason": "неизвестный тикер: нет в списке SEC"})
+    try:
+        raw = deps["companyfacts"](cik)
+    except Exception as e:
+        return dict(base, cik=cik, company_refusal={"reason": "ошибка сети при загрузке отчётности: %s" % str(e)[:120]})
+    facts = ef._filter_facts_as_of(raw, as_of)
+    base["cik"] = cik
+    base["entity_name"] = (raw or {}).get("entityName")
+    forms = set()
+    for tax in ((facts or {}).get("facts") or {}).values():
+        for blk in tax.values():
+            for rows in (blk.get("units") or {}).values():
+                forms.update(str(f.get("form", "")) for f in rows)
+    if not any(f.startswith("10-Q") for f in forms):
+        if any(f.startswith(("20-F", "40-F", "6-K")) for f in forms):
+            why = "компания подаёт 20-F/6-K: квартальных фактов в XBRL нет"
+        else:
+            why = "в отчётности до этой даты нет ни одного 10-Q: квартальных фактов нет"
+        return dict(base, company_refusal={"reason": why})
+
+    grid = _grid(facts, n)
+    if not grid:
+        return dict(base, company_refusal={"reason": "нет ни одного периода по тегам инструмента"})
+
+    # серии и выбор одного тега на поле
+    chosen = {}
+    accn_end = {}
+    series_by_field = {}
+    for field in ALL_FIELDS:
+        if field in ("debt_total", "shares_outstanding"):
+            continue
+        cands = []
+        for pri, tag in enumerate(TAGS[field]):
+            rows, _u = _unit_rows(facts, "us-gaap", tag, field)
+            ser = _Series(rows, field in DROP_ZERO)
+            for f in ser.by.values():
+                if f.get("accn") and f.get("end"):
+                    accn_end[f["accn"]] = max(accn_end.get(f["accn"], ""), f["end"])
+            if not ser.by:
+                continue
+            got = 0
+            for e in grid:
+                if e is None:
+                    continue
+                try:
+                    (_flow_value(ser, tag, field, e) if field in FLOW_FIELDS else _instant_value(ser, tag, e))
+                    got += 1
+                except Refuse:
+                    pass
+            cands.append((-got, pri, tag, ser))
+        if cands:
+            cands.sort(key=lambda c: (c[0], c[1]))
+            chosen[field] = (cands[0][2], cands[0][3])
+    # ограничим accn_end датой <= обложки (обложка всегда позже конца периода) -- делается при поиске
+
+    cells = {}   # (field, end) -> число или отказ
+    qmeta = {}
+    for e in grid:
+        if e is None:
+            continue
+        for field in ALL_FIELDS:
+            try:
+                if field == "debt_total":
+                    res, qs = _debt(facts, e), None
+                elif field == "shares_outstanding":
+                    res, qs = _cover_shares(facts, e, accn_end, deps.get("concept"), cik, as_of), None
+                elif field not in chosen:
+                    raise Refuse("нет ни одного факта по тегам: %s" % ", ".join(TAGS[field]))
+                else:
+                    tag, ser = chosen[field]
+                    try:
+                        res, qs = (_flow_value(ser, tag, field, e) if field in FLOW_FIELDS else (_instant_value(ser, tag, e), None))
+                    except Refuse as r:
+                        if field in DROP_ZERO and e in ser.zero_ends:
+                            raise Refuse("в отчёте значение 0; как в годовом коде ноль у этого поля считается отсутствием")
+                        raise r
+                res["period_start"], res["period_end"] = qs, e
+                cells[(field, e)] = res
+            except Refuse as r:
+                cells[(field, e)] = {"refusal": str(r)}
+        starts = [c["period_start"] for (f, ee), c in cells.items() if ee == e and "value" in c and c.get("period_start")]
+        qmeta[e] = min(starts) if starts else None
+
+    _apply_splits(grid, cells, facts, cik, as_of, deps)
+
+    quarters, prev = [], None
+    for e in grid:
+        if e is None:
+            quarters.append({"period_start": None, "period_end": None, "fy": None, "fp": None,
+                             "fields": {f: {"refusal": {"field": f, "quarter": None, "reason":
+                                            "в этом месте нет ни одного квартала отчётности (пропуск между соседними периодами)"}}
+                                        for f in ALL_FIELDS}})
+            prev = None
+            continue
+        fy, fp = _fy_fp(facts, e)
+        qs = qmeta.get(e) or (_plus1(prev) if prev else None)
+        fields = {}
+        for field in ALL_FIELDS:
+            c = cells[(field, e)]
+            if "refusal" in c:
+                fields[field] = {"refusal": {"field": field, "quarter": e, "reason": c["refusal"]}}
+            else:
+                fields[field] = _number(c)
+        quarters.append({"period_start": qs, "period_end": e, "fy": fy, "fp": fp, "fields": fields})
+        prev = e
+    base["quarters"] = quarters
+    base["tags_chosen"] = {f: chosen[f][0] for f in chosen}
+    return base
+
+
+def _apply_splits(grid, cells, facts, cik, as_of, deps):
+    """Скачки shares_diluted в чистое число раз между соседними кварталами. Подтверждённый сплит
+    (перепубликация прежнего периода, механизм годового кода) -- приводим к одной базе (последней);
+    неподтверждённый -- отказ по eps_diluted и shares_diluted за кварталы до скачка."""
+    pts = [(e, cells[("shares_diluted", e)]) for e in grid if e is not None and "value" in cells.get(("shares_diluted", e), {})]
+    if len(pts) < 2:
+        return
+    try:
+        conf = deps["splits"](facts, TAGS["shares_diluted"], cik, as_of) or []
+    except Exception:
+        conf = []
+    jumps = []
+    for (ea, a), (eb, b) in zip(pts, pts[1:]):
+        lo, hi = sorted((a["value"], b["value"]))
+        if lo <= 0:
+            continue
+        ratio = hi / lo
+        factor = next((c for c in ef._CLEAN_SPLIT_FACTORS if abs(ratio - c) / c <= 0.01), None)
+        if not factor:
+            continue
+        fa = max(s["filed"] or "" for s in a["sources"])
+        fb = max(s["filed"] or "" for s in b["sources"])
+        forward = b["value"] > a["value"]
+        ok = forward and any(c["factor"] == factor and fa < c["latest_filed"] and fb > c["earliest_filed"] for c in conf)
+        jumps.append((ea, factor, ok, forward))
+    order = [e for e in grid if e is not None]
+    for ea, factor, ok, forward in jumps:
+        before = [e for e in order if e <= ea]
+        for e in before:
+            for field in ("eps_diluted", "shares_diluted"):
+                c = cells.get((field, e))
+                if not c or "value" not in c:
+                    continue
+                if not ok:
+                    cells[(field, e)] = {"refusal": "сплит в %s-кратном размере обнаружен по числу акций, но не подтверждён "
+                                                    "пересчётом прежних периодов в отчётности: базы акций не сопоставимы" % factor}
+                else:
+                    raw = c["value"]
+                    c["value"] = raw * factor if field == "shares_diluted" else raw / factor
+                    c["raw_value"] = raw
+                    c["split_adjusted"] = {"factor": factor, "to": "база после сплита", "confirmed": True}
+    # производные значения (вычитание), собранные из операндов по разные стороны подтверждённого пересчёта
+    for e in order:
+        for field in ("eps_diluted",):
+            c = cells.get((field, e))
+            if not c or "value" not in c or len(c["sources"]) < 2:
+                continue
+            fl = sorted(s["filed"] or "" for s in c["sources"])
+            for s in conf:
+                if fl[0] < s["latest_filed"] <= fl[-1]:
+                    cells[(field, e)] = {"refusal": "операнды вычитания поданы до и после сплита: базы акций разные"}
+                    break
+
+
+def coverage_md(as_of, n, results):
+    names = [("revenue", "выручка"), ("operating_income", "операционная прибыль"),
+             ("eps_diluted", "прибыль на акцию"), ("ocf", "деньги от основной деятельности"),
+             ("capex", "покупка основных средств"), ("receivables", "долги покупателей")]
+    L = ["# Покрытие квартальных данных на %s" % as_of, "",
+         "В ячейках: сколько кварталов из %d получено из отчётности. Остальное — отказ с причиной (нулей и подстановок нет)." % n, "",
+         "| Компания | " + " | ".join(h for _k, h in names) + " | Отказов | Первая причина отказа |",
+         "|---|" + "---|" * (len(names) + 2)]
+    for t, r in results:
+        if r.get("company_refusal"):
+            L.append("| %s | " % t + " | ".join("—" for _ in names) + " | компания целиком | %s |" % r["company_refusal"]["reason"])
+            continue
+        qs = r["quarters"]
+        cnt = ["%d/%d" % (sum(1 for q in qs if "value" in q["fields"][k]), n) for k, _h in names]
+        refs = [(q, f, v["refusal"]) for q in qs for f, v in q["fields"].items() if "refusal" in v]
+        first = ("%s, %s: %s" % (refs[0][1], refs[0][0]["period_end"] or "пропущенный квартал", refs[0][2]["reason"])) if refs else "—"
+        L.append("| %s | %s | %d | %s |" % (t, " | ".join(cnt), len(refs), first))
+    return "\n".join(L) + "\n"
+
+
+def _live_deps():
+    return {"resolve_cik": ef._resolve_cik, "companyfacts": ef._companyfacts, "concept": ef._companyconcept,
+            "splits": lambda facts, tags, cik, as_of: ef._detect_confirmed_splits(facts, tags, cik=cik, as_of=as_of)}
+
+
+def _tickers(args):
+    out = []
+    if args.tickers:
+        out += [t.strip().upper() for t in args.tickers.split(",") if t.strip()]
+    if args.watchlist:
+        with open(args.watchlist, encoding="utf-8") as f:
+            out += [r["ticker"].strip().upper() for r in csv.DictReader(f) if r.get("ticker", "").strip()]
+    seen, res = set(), []
+    for t in out:
+        if t not in seen:
+            seen.add(t)
+            res.append(t)
+    return res
+
+
+def main(argv, deps=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--as-of", required=True)
+    ap.add_argument("--tickers", default="")
+    ap.add_argument("--watchlist", default="")
+    ap.add_argument("--quarters", type=int, default=12)
+    ap.add_argument("--out-dir", required=True)
+    a = ap.parse_args(argv)
+    try:
+        _d(a.as_of)
+    except ValueError:
+        print("as-of должна быть датой YYYY-MM-DD")
+        return 2
+    tickers = _tickers(a)
+    if not tickers or a.quarters < 1:
+        print("не заданы тикеры (--tickers / --watchlist) или --quarters < 1")
+        return 2
+    if deps is None:
+        if not os.environ.get("SEC_USER_AGENT"):
+            print("SEC_USER_AGENT не задан: запросы в SEC без настоящего User-Agent не отправляем")
+            return 2
+        deps = _live_deps()
+    os.makedirs(a.out_dir, exist_ok=True)
+    results, got = [], 0
+    for t in tickers:
+        try:
+            r = build_company(t, a.as_of, a.quarters, deps)
+        except Exception as e:      # сбой одной компании не останавливает остальные
+            r = {"ticker": t, "as_of": a.as_of, "quarters": [],
+                 "company_refusal": {"reason": "внутренняя ошибка: %s" % str(e)[:120]}}
+        with open(os.path.join(a.out_dir, "%s_%s.json" % (t, a.as_of)), "w", encoding="utf-8") as f:
+            json.dump(r, f, ensure_ascii=False, indent=1)
+        if not r.get("company_refusal"):
+            got += 1
+        results.append((t, r))
+    with open(os.path.join(a.out_dir, "COVERAGE_%s.md" % a.as_of), "w", encoding="utf-8") as f:
+        f.write(coverage_md(a.as_of, a.quarters, results))
+    print("компаний получено: %d из %d" % (got, len(tickers)))
+    return 0 if got else 4
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
