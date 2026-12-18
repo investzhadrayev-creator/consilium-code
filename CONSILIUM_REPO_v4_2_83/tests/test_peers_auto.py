@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -177,6 +178,12 @@ class TestOverride(unittest.TestCase):
 
 
 class TestSicMapNoNetwork(unittest.TestCase):
+    def setUp(self):
+        p = unittest.mock.patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("SEC_USER_AGENT", None)
+
     def test_with_sic_map_network_is_not_called(self):
         calls = []
         with tempfile.TemporaryDirectory() as d:
@@ -185,7 +192,9 @@ class TestSicMapNoNetwork(unittest.TestCase):
             rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", os.path.join(d, "no.csv"),
                          "--out-dir", d], get=lambda u: calls.append(u))
             self.assertEqual(os.listdir(d).count("SIC_MAP_%s.json" % AS_OF), 0)
-        self.assertEqual((rc, calls), (0, []))
+        # круг не строится заново (ни срезов, ни company_tickers, ни карточек); сверка выручки -- только companyfacts
+        self.assertEqual(rc, 0)
+        self.assertTrue(calls and all("/companyfacts/" in u for u in calls), calls)
 
     def test_map_with_higher_threshold_than_requested_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
@@ -196,6 +205,12 @@ class TestSicMapNoNetwork(unittest.TestCase):
 
 
 class TestSicMapDate(unittest.TestCase):
+    def setUp(self):
+        p = unittest.mock.patch.dict(os.environ)
+        p.start()
+        self.addCleanup(p.stop)
+        os.environ.pop("SEC_USER_AGENT", None)
+
     def _run(self, map_as_of):
         import contextlib
         import io

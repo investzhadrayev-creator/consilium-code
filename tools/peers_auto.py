@@ -21,7 +21,14 @@ CONSILIUM_REPO_v4_2_<новейший>/microservice/edgar_facts.py; теги в�
     год пишется у каждой компании (revenue_year), а не один на файл. Круг кандидатов -- объединение обоих срезов.
   * Срез frames SEC не фильтруется по дате подачи (в нём нет поля filed): as-of выбирает только год среза
     и отсечку формы 10-Q по дате подачи (filingDate <= as-of).
-  * Две строки одного CIK (классы акций) -- одна компания: в списке остаётся тикер, первый по алфавиту.
+  * Две строки одного CIK (классы акций) -- одна компания: в списке остаётся тикер, первый в порядке
+    company_tickers.json (поле order у кандидата; в старом SIC_MAP без order -- по алфавиту, это пишется в файл).
+  * Проверка выручки отобранных кандидатов (и самой компании) по её собственным данным companyfacts (годовой код ef):
+    расхождение больше чем в 2 раза -- не берём, причина в файле. Нет данных для сверки -- кандидат остаётся
+    с пометкой «не сверена», а не с молчаливым «проверено».
+  * Компания с выручкой ниже --min-revenue: отказ слоя 1 с причиной (не подбор «по размеру»).
+  * --named <NAMED_*.json>: слой 2 (tools/peers_named.py) идёт первым; меньше трёх -- добор из слоя 1 до трёх.
+    Нет названных совсем -- итог целиком из слоя 1 (до --n) с пометкой. Пишет PEERS_<as-of>_v2.json/.md.
 """
 import argparse
 import csv
@@ -58,6 +65,11 @@ TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FRAMES_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/%s/USD/CY%d.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK%s.json"
 MIN_POOL = 3
+MIN_NAMED = 3
+REVENUE_MISMATCH = 2.0
+COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK%s.json"
+SRC_SIC = "та же отрасль SEC, близкая выручка"
+SRC_NAMED = "назван в годовом отчёте"
 LEVELS = (4, 3, 2)
 NOT_OPERATING = "не операционная компания (у эмитента нет кода SIC)"
 
@@ -123,7 +135,11 @@ def build_sic_map(get, as_of, min_revenue, targets, progress=None):
         trows = list(get(TICKERS_URL).values())
     except Exception as e:
         raise MapError("company_tickers.json не получен: %s" % str(e)[:100])
-    by_ticker = {str(r["ticker"]).upper(): (str(r["cik_str"]).zfill(10), r.get("title")) for r in trows}
+    by_ticker, order = {}, {}
+    for i, r in enumerate(trows):                  # порядок company_tickers.json: у одной CIK главный класс идёт первым
+        t = str(r["ticker"]).upper()
+        by_ticker[t] = (str(r["cik_str"]).zfill(10), r.get("title"))
+        order[t] = i
     not_found = sorted(t for t in targets if t not in by_ticker)
     target_ciks = {by_ticker[t][0] for t in targets if t in by_ticker}
     need = sorted({c for c, _ in by_ticker.values()
@@ -142,7 +158,7 @@ def build_sic_map(get, as_of, min_revenue, targets, progress=None):
         if cik not in subs:
             continue
         s, r = subs[cik], rev.get(int(cik)) or {}
-        cands.append({"ticker": tkr, "cik": cik, "name": s.get("name") or title, "sic": (s.get("sic") or "").strip() or None,
+        cands.append({"ticker": tkr, "order": order[tkr], "cik": cik, "name": s.get("name") or title, "sic": (s.get("sic") or "").strip() or None,
                       "sic_description": s.get("sicDescription") or None, "has_10q": _has_10q(s, as_of),
                       "revenue": r.get("revenue"), "revenue_year": r.get("year"),
                       "revenue_tag": r.get("tag"), "revenue_accession": r.get("accession")})
@@ -161,11 +177,16 @@ def _valid_revenue(c):
     return _num(c.get("revenue")) and c["revenue"] > 0
 
 
-def pick_peers(company, cands, n, min_revenue):
-    """Возвращает (уровень, [кандидаты по близости выручки]); пул пуст на двух цифрах -- (None, [])."""
+def _share_class_key(c):
+    return (c["order"] if _num(c.get("order")) else math.inf, c["ticker"])
+
+
+def pick_peers_ex(company, cands, n, min_revenue, verify=None):
+    """(уровень, [выбранные], [отклонённые проверкой выручки]). Пул пуст на двух цифрах -- (None, [], []).
+    verify(c) -> {"status": "ok"|"mismatch"|"unverified", ...} вызывается только для отбираемых, по порядку близости."""
     sic, rev = _sic4(company), company["revenue"]
     eligible, seen = [], set()
-    for c in sorted(cands, key=lambda x: x["ticker"]):          # один CIK -- одна компания, первый тикер по алфавиту
+    for c in sorted(cands, key=_share_class_key):               # один CIK -- одна компания, главный класс -- первый в company_tickers.json
         if c["cik"] == company["cik"] or c["cik"] in seen or c["ticker"] == company["ticker"]:
             continue
         if not (c.get("has_10q") is True and _valid_revenue(c) and c["revenue"] >= min_revenue and _sic4(c)):
@@ -176,13 +197,77 @@ def pick_peers(company, cands, n, min_revenue):
         pool = [c for c in eligible if _sic4(c)[:level] == sic[:level]]
         if len(pool) >= MIN_POOL or level == LEVELS[-1]:
             pool.sort(key=lambda c: (abs(math.log(c["revenue"] / rev)), c["ticker"]))
-            return (level, pool[:n]) if pool else (None, [])
-    return None, []
+            picked, rejected = [], []
+            for c in pool:
+                if len(picked) >= n:
+                    break
+                chk = verify(c) if verify else None
+                if chk and chk.get("status") == "mismatch":
+                    rejected.append({"ticker": c["ticker"], "reason": chk["reason"]})
+                    continue
+                picked.append(dict(c, revenue_check=chk))
+            return (level, picked, rejected) if pool else (None, [], [])
+    return None, [], []
+
+
+def pick_peers(company, cands, n, min_revenue):
+    """Возвращает (уровень, [кандидаты по близости выручки]); пул пуст на двух цифрах -- (None, [])."""
+    level, picked, _ = pick_peers_ex(company, cands, n, min_revenue)
+    return level, picked
+
+
+# ---------------------------------------------------------------- сверка выручки с собственными данными компании
+
+def compare_revenue(c, facts):
+    """Сводная выручка кандидата против годового ряда той же компании (companyfacts, правила годового кода ef)."""
+    own, year = c.get("revenue"), c.get("revenue_year")
+    if not (_num(own) and own > 0 and isinstance(year, int)):
+        return {"status": "unverified", "reason": "нет выручки или года среза для сверки"}
+    try:
+        series = ef._annual_merged(facts, REVENUE_TAGS, drop_zero=True)[0]
+    except Exception as e:
+        return {"status": "unverified", "reason": "собственные данные не разобраны: %s" % str(e)[:80]}
+    target = dt.date(year, 12, 31)
+    best = None
+    for r in series:
+        if not (_num(r.get("val")) and r["val"] > 0 and r.get("end")):
+            continue
+        gap = abs((_d(r["end"]) - target).days)
+        if gap <= 200 and (best is None or gap < best[0]):
+            best = (gap, r)
+    if best is None:
+        return {"status": "unverified", "reason": "в собственных данных компании нет годовой выручки за CY%d" % year}
+    r = best[1]
+    ratio = max(own, r["val"]) / min(own, r["val"])
+    base = {"slice_revenue": own, "own_revenue": r["val"], "own_period_end": r["end"], "own_accession": r.get("accn"),
+            "ratio": ratio}
+    if ratio > REVENUE_MISMATCH:
+        return dict(base, status="mismatch",
+                    reason="выручка из сводного среза (%.4g) отличается от выручки в собственных данных компании "
+                           "(%.4g, период до %s) в %.1f раза (порог %g)" % (own, r["val"], r["end"], ratio, REVENUE_MISMATCH))
+    return dict(base, status="ok")
+
+
+def make_revenue_check(get):
+    cache = {}
+
+    def check(c):
+        cik = c["cik"]
+        if cik not in cache:
+            try:
+                cache[cik] = (get(COMPANYFACTS_URL % cik), None)
+            except Exception as e:
+                cache[cik] = (None, "companyfacts не получены: %s" % str(e)[:80])
+        facts, err = cache[cik]
+        if facts is None:
+            return {"status": "unverified", "reason": err or "companyfacts пусты"}
+        return compare_revenue(c, facts)
+    return check
 
 
 def _peer_row(c, company):
     return {"ticker": c["ticker"], "name": c.get("name"), "revenue": c["revenue"],
-            "revenue_ratio": c["revenue"] / company["revenue"], "sic": _sic4(c),
+            "revenue_ratio": c["revenue"] / company["revenue"], "sic": _sic4(c), "revenue_check": c.get("revenue_check"),
             "revenue_year": c.get("revenue_year"), "revenue_accession": c.get("revenue_accession")}
 
 
@@ -202,7 +287,7 @@ def read_override(path):
     return out
 
 
-def build_company(ticker, smap, n, override):
+def build_company(ticker, smap, n, override, verify=None):
     by_t = {c["ticker"]: c for c in smap["candidates"]}
     base = {"ticker": ticker}
     comp = by_t.get(ticker)
@@ -220,9 +305,21 @@ def build_company(ticker, smap, n, override):
                                    % " и ".join("CY%s" % y for y in ys)})
     base.update(revenue=comp["revenue"], revenue_year=comp.get("revenue_year"), revenue_tag=comp.get("revenue_tag"),
                 revenue_accession=comp.get("revenue_accession"))
-    level, picked = pick_peers(comp, smap["candidates"], n, smap["min_revenue"])
+    if comp["revenue"] < smap["min_revenue"]:      # слишком малая (или с ошибкой масштаба) выручка: «по размеру» не подбираем
+        return dict(base, refusal={"reason": "выручка компании %s ниже порога --min-revenue (%s): подбор по размеру "
+                                   "невозможен (малая компания или ошибка масштаба в данных SEC)"
+                                   % (_money(comp["revenue"]), _money(smap["min_revenue"]))})
+    if verify:
+        own = verify(comp)
+        if own.get("status") == "mismatch":
+            return dict(base, refusal={"reason": "выручка компании не подтверждена её собственными данными: " + own["reason"]})
+        base["revenue_check"] = own
+    level, picked, rejected = pick_peers_ex(comp, smap["candidates"], n, smap["min_revenue"], verify)
+    if rejected:
+        base["rejected_candidates"] = rejected
     if not picked:
-        return dict(base, refusal={"reason": "не набралось ни одного кандидата даже по первым двум цифрам SIC"})
+        return dict(base, refusal={"reason": "не набралось ни одного кандидата даже по первым двум цифрам SIC"
+                                   + ("; все отобранные отклонены сверкой выручки" if rejected else "")})
     peers = [_peer_row(c, comp) for c in picked]
     base.update(level=level, peers=peers, manual_override=None)
     o = (override or {}).get(ticker)
@@ -278,6 +375,107 @@ def peers_md(as_of, res, warnings=()):
     return "\n".join(L) + "\n"
 
 
+# ---------------------------------------------------------------- объединение слоёв
+
+def _named_by_ticker(doc):
+    return {r.get("ticker"): r for r in (doc or {}).get("companies") or []}
+
+
+def merge_company(ticker, l1, named_rec, smap, n, verify=None):
+    """Итог по компании: названные (слой 2) от ближайшего по выручке; меньше MIN_NAMED -- добор из слоя 1 до MIN_NAMED.
+    Названных нет совсем (отказ слоя 2 или пустой слой) -- итог целиком из слоя 1 (до n) с пометкой."""
+    out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "notes": [], "peers": []}
+    by_t = {c["ticker"]: c for c in smap["candidates"]}
+    comp = by_t.get(ticker)
+    l1_peers = l1.get("peers") or []
+    if "refusal" in l1:
+        out["layer1_refusal"] = l1["refusal"]
+    if named_rec is None:
+        out["layer2_status"] = "слой 2 не передан для этой компании"
+    elif "refusal" in named_rec:
+        out["layer2_status"] = "отказ слоя 2: " + named_rec["refusal"]["reason"]
+    elif not named_rec.get("named"):
+        out["layer2_status"] = "слой 2: конкурентов в тексте раздела не найдено"
+    else:
+        out["layer2_status"] = "слой 2: названо %d" % len(named_rec["named"])
+    named_rows, dropped = [], []
+    for nm in (named_rec or {}).get("named") or []:
+        c = by_t.get(nm["ticker"])
+        if c is None or c["cik"] == (comp or {}).get("cik"):
+            dropped.append({"ticker": nm["ticker"], "reason": "нет в круге кандидатов SIC_MAP или это сама компания"})
+            continue
+        chk = verify(c) if (verify and _valid_revenue(c)) else None
+        if chk and chk.get("status") == "mismatch":
+            dropped.append({"ticker": nm["ticker"], "reason": chk["reason"]})
+            continue
+        row = _peer_row(c, comp) if (comp and _valid_revenue(comp) and _valid_revenue(c)) else \
+            {"ticker": c["ticker"], "name": c.get("name"), "revenue": c.get("revenue") if _valid_revenue(c) else None,
+             "revenue_ratio": None, "sic": _sic4(c), "revenue_year": c.get("revenue_year"),
+             "revenue_accession": c.get("revenue_accession"), "revenue_check": None}
+        row["revenue_check"] = chk
+        row["source"] = {"type": "named", "label": SRC_NAMED, "accession": nm.get("accession"),
+                         "quote": nm.get("sentence"), "matched_by": nm.get("matched_by")}
+        named_rows.append(row)
+    if dropped:
+        out["named_dropped"] = dropped
+    if comp and _valid_revenue(comp):
+        named_rows.sort(key=lambda r: (r["revenue"] is None, abs(math.log(r["revenue"] / comp["revenue"])) if r["revenue"] else 0,
+                                       r["ticker"]))
+    elif named_rows:
+        out["notes"].append("порядок названных не по близости выручки: выручка самой компании не определена (%s)"
+                            % (l1.get("refusal") or {}).get("reason", "нет данных"))
+    peers = named_rows[:n]
+    if not named_rows:
+        fill = l1_peers[:n]
+        out["notes"].append("слой 2 пуст: список целиком из слоя 1" if fill else "слой 2 пуст, и слой 1 пуст")
+    else:
+        fill = l1_peers
+        if len(peers) < min(MIN_NAMED, n):
+            out["notes"].append("названных меньше %d: добрано из слоя 1" % MIN_NAMED)
+    have = {p["ticker"] for p in peers}
+    limit = n if not named_rows else min(MIN_NAMED, n)
+    for p in fill:
+        if len(peers) >= limit:
+            break
+        if p["ticker"] in have:
+            continue
+        have.add(p["ticker"])
+        peers.append(dict(p, source={"type": "sic", "label": SRC_SIC, "sic": l1.get("sic"), "level": l1.get("level")}))
+    out["peers"] = peers
+    if not peers:
+        out["refusal"] = {"reason": "ни слой 2, ни слой 1 не дали конкурентов: " + out["layer2_status"] +
+                          ("; слой 1: " + l1["refusal"]["reason"] if "refusal" in l1 else "")}
+    return out
+
+
+def merged_md(as_of, res, status):
+    ok = [r for r in res if "refusal" not in r]
+    L = ["# Конкуренты: из годового отчёта компании + отрасль SEC — на %s" % as_of, "",
+         "Сначала — компании, которых эмитент сам называет конкурентами в разделе о конкуренции годового отчёта (с цитатой); "
+         "если их меньше трёх — добор по отрасли SEC и ближайшей выручке. Компаний со списком: %d из %d." % (len(ok), len(res)),
+         "Сверка выручки кандидатов с их собственными данными: %s." % status, ""]
+    for r in res:
+        L.append("## %s" % r["ticker"])
+        L.append("- Слой 2: %s" % r["layer2_status"])
+        if "layer1_refusal" in r:
+            L.append("- Отказ слоя 1: %s" % r["layer1_refusal"]["reason"])
+        for note in r["notes"]:
+            L.append("- Пометка: %s" % note)
+        if "refusal" in r:
+            L.append("- **Отказ:** %s" % r["refusal"]["reason"])
+        for p in r["peers"]:
+            src = p["source"]
+            tail = "%s, отчёт %s: «%s»" % (src["label"], src.get("accession"), src.get("quote")) if src["type"] == "named" \
+                else "%s (код %s)" % (src["label"], src.get("sic"))
+            chk = (p.get("revenue_check") or {}).get("status")
+            warn = "; выручка не сверена: %s" % p["revenue_check"]["reason"] if chk == "unverified" else ""
+            L.append("- %s (%s) — %s%s" % (p["ticker"], _money(p.get("revenue")), tail, warn))
+        for d in r.get("named_dropped") or []:
+            L.append("- Названный не взят: %s — %s" % (d["ticker"], d["reason"]))
+        L.append("")
+    return "\n".join(L)
+
+
 # ---------------------------------------------------------------- запуск
 
 def _tickers(args):
@@ -305,6 +503,7 @@ def main(argv, get=None):
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--min-revenue", type=float, default=300_000_000)
     ap.add_argument("--sic-map", default="")
+    ap.add_argument("--named", default="")
     ap.add_argument("--override", default=os.path.join(ROOT, "config", "peers_override.csv"))
     ap.add_argument("--out-dir", required=True)
     a = ap.parse_args(argv)
@@ -347,22 +546,44 @@ def main(argv, get=None):
         with open(map_src, "w", encoding="utf-8") as f:
             json.dump(smap, f, ensure_ascii=False, indent=1)
     override = read_override(a.override)
+    if get is None and os.environ.get("SEC_USER_AGENT"):
+        get = ef._get
+    verify = make_revenue_check(get) if get else None
+    check_status = "выполнена" if verify else "НЕ выполнена (нет SEC_USER_AGENT): выручка кандидатов не сверена с их собственными данными"
     res = []
     for t in tickers:
         try:
-            r = build_company(t, smap, a.n, override)
+            r = build_company(t, smap, a.n, override, verify)
         except Exception as e:      # сбой одной компании не останавливает остальные
             r = {"ticker": t, "refusal": {"reason": "внутренняя ошибка: %s" % str(e)[:120]}}
         res.append(r)
     doc = {"as_of": a.as_of, "n": a.n, "min_revenue": smap["min_revenue"], "sic_map": map_src,
            "revenue_years": smap.get("revenue_years"), "warnings": warnings,
-           "override_file_present": override is not None, "companies": res}
+           "override_file_present": override is not None, "revenue_check": check_status,
+           "candidate_order": "company_tickers.json" if any(_num(c.get("order")) for c in smap["candidates"])
+           else "нет (SIC_MAP без поля order): класс акций выбирается по алфавиту",
+           "companies": res}
     with open(os.path.join(a.out_dir, "PEERS_%s.json" % a.as_of), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
     with open(os.path.join(a.out_dir, "PEERS_%s.md" % a.as_of), "w", encoding="utf-8") as f:
         f.write(peers_md(a.as_of, res, warnings))
     got = sum(1 for r in res if "refusal" not in r)
     print("компаний со списком: %d из %d" % (got, len(res)))
+    if a.named:
+        with open(a.named, encoding="utf-8") as f:
+            named_doc = json.load(f)
+        nby = _named_by_ticker(named_doc)
+        l1 = {r["ticker"]: r for r in res}
+        merged = [merge_company(t, l1[t], nby.get(t), smap, a.n, verify) for t in tickers]
+        v2 = {"as_of": a.as_of, "n": a.n, "min_named": MIN_NAMED, "sic_map": map_src, "named_file": a.named,
+              "revenue_check": check_status, "companies": merged}
+        with open(os.path.join(a.out_dir, "PEERS_%s_v2.json" % a.as_of), "w", encoding="utf-8") as f:
+            json.dump(v2, f, ensure_ascii=False, indent=1)
+        with open(os.path.join(a.out_dir, "PEERS_%s_v2.md" % a.as_of), "w", encoding="utf-8") as f:
+            f.write(merged_md(a.as_of, merged, check_status))
+        got2 = sum(1 for r in merged if "refusal" not in r)
+        print("итог с названными: компаний со списком %d из %d" % (got2, len(merged)))
+        return 0 if got2 else 4
     return 0 if got else 4
 
 
