@@ -109,15 +109,70 @@ class TestEligibility(unittest.TestCase):
         self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["BRKA", "X", "Y"])
 
     def test_company_with_several_securities_layer1_takes_common_stock_not_the_odd_ticker(self):
-        # случай Block: BSQKZ стоит в company_tickers.json раньше -- берётся тикер без пятой буквы
-        bsq = dict(cand("BSQKZ", "7370", 1e9, cik="0000000077"), order=1)
-        xyz = dict(cand("XYZ", "7370", 1e9, cik="0000000077"), order=2)
+        # случай Block: XYZ стоит в company_tickers.json раньше BSQKZ -- берётся первый по order
+        bsq = dict(cand("BSQKZ", "7370", 1e9, cik="0000000077"), order=2)
+        xyz = dict(cand("XYZ", "7370", 1e9, cik="0000000077"), order=1)
         r = run([cand("CO", "7370", 1e9), bsq, xyz])
         self.assertEqual([p["ticker"] for p in r["peers"]], ["XYZ"])
 
+    def test_comcast_five_letter_common_stock_wins_by_order_over_the_bond(self):
+        # прогон 5: CMCSA (пять букв, обыкновенная акция) стоит раньше CCZ (облигация); «не больше четырёх букв» при order не применяется
+        cz = dict(cand("CCZ", "4841", 1e9, cik="0000000088"), order=7)
+        cm = dict(cand("CMCSA", "4841", 1e9, cik="0000000088"), order=3)
+        self.assertEqual(P.representatives([cz, cm])["0000000088"]["ticker"], "CMCSA")
+        r = run([cand("CO", "4841", 1e9), cz, cm])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["CMCSA"])
+
+    def test_with_order_the_first_by_order_wins_even_if_it_has_five_letters(self):
+        a = dict(cand("GOOGL", "7370", 1e9, cik="0000000089"), order=1)
+        b = dict(cand("GOOG", "7370", 1e9, cik="0000000089"), order=2)
+        self.assertEqual(P.representatives([b, a])["0000000089"]["ticker"], "GOOGL")
+
+    def test_with_order_preferred_warrant_unit_right_suffixes_are_skipped(self):
+        for odd in ("BAC-PL", "XYZ.PRA", "ABC-WT", "ABC-U", "ABC-R"):
+            o = dict(cand(odd, "7370", 1e9, cik="0000000090"), order=1)
+            c = dict(cand("ABCDE", "7370", 1e9, cik="0000000090"), order=2)
+            self.assertEqual(P.representatives([o, c])["0000000090"]["ticker"], "ABCDE", odd)
+
+    def test_with_order_and_only_suffixed_tickers_the_first_is_kept_not_invented(self):
+        o1 = dict(cand("ABC-WT", "7370", 1e9, cik="0000000091"), order=1)
+        o2 = dict(cand("ABC-U", "7370", 1e9, cik="0000000091"), order=2)
+        self.assertEqual(P.representatives([o2, o1])["0000000091"]["ticker"], "ABC-WT")
+
+    def test_without_order_the_old_heuristic_applies_and_the_output_file_warns(self):
+        a = cand("BSQKZ", "7370", 1e9, cik="0000000092")
+        b = cand("XYZ", "7370", 1e9, cik="0000000092")
+        self.assertEqual(P.representatives([a, b])["0000000092"]["ticker"], "XYZ")      # пять букв пропущены, как раньше
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ):
+            os.environ.pop("SEC_USER_AGENT", None)
+            m = os.path.join(d, "m.json")
+            json.dump(smap([cand("CO", "7370", 1e9), a, b]), open(m, "w"))
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", os.path.join(d, "no.csv"), "--out-dir", d])
+            doc = json.load(open(os.path.join(d, "PEERS_%s.json" % AS_OF)))
+            md = open(os.path.join(d, "PEERS_%s.md" % AS_OF), encoding="utf-8").read()
+        w = "SIC_MAP без поля order: основной тикер выбран эвристикой, пересоберите SIC_MAP"
+        self.assertIn(w, doc["warnings"])
+        self.assertIn(w, md)
+        self.assertIn(w, err.getvalue())
+
+    def test_with_order_in_the_map_there_is_no_order_warning(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ):
+            os.environ.pop("SEC_USER_AGENT", None)
+            m = os.path.join(d, "m.json")
+            json.dump(smap([dict(cand("CO", "7370", 1e9), order=1), dict(cand("A", "7370", 1e9), order=2)]), open(m, "w"))
+            with contextlib.redirect_stderr(io.StringIO()):
+                P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", os.path.join(d, "no.csv"), "--out-dir", d])
+            doc = json.load(open(os.path.join(d, "PEERS_%s.json" % AS_OF)))
+        self.assertEqual(doc["warnings"], [])
+
     def test_brk_b_stays_in_layer1(self):
-        odd = dict(cand("BRKZZ", "7370", 1e9, cik="0000000066"), order=1)       # пять букв -- не обыкновенная
-        brk = dict(cand("BRK-B", "7370", 1e9, cik="0000000066"), order=2)
+        brk = dict(cand("BRK-B", "7370", 1e9, cik="0000000066"), order=1)
+        odd = dict(cand("BRKZZ", "7370", 1e9, cik="0000000066"), order=2)
         r = run([cand("CO", "7370", 1e9), odd, brk])
         self.assertEqual([p["ticker"] for p in r["peers"]], ["BRK-B"])
 
@@ -240,7 +295,7 @@ class TestSicMapDate(unittest.TestCase):
         import io
         with tempfile.TemporaryDirectory() as d:
             m = os.path.join(d, "m.json")
-            sm = smap([cand("CO", "7370", 1e9), cand("A", "7370", 1e9)])
+            sm = smap([dict(cand("CO", "7370", 1e9), order=1), dict(cand("A", "7370", 1e9), order=2)])
             if map_as_of is None:
                 del sm["as_of"]
             else:
@@ -336,6 +391,18 @@ class TestBuildSicMap(unittest.TestCase):
         self.assertFalse(by["FOR"]["has_10q"])         # только 20-F
         self.assertNotIn("SM", by)                     # ниже порога и не из списка: карточка не запрашивалась
         self.assertFalse([u for u in calls if "CIK0000000003" in u])
+
+    def test_order_is_the_position_in_company_tickers_and_reaches_the_file(self):
+        get, _ = self.fake({("Revenues", "2025"): [{"cik": c, "val": 1e9, "accn": "A%d" % c} for c in (1, 2, 3, 4)]})
+        m = P.build_sic_map(get, AS_OF, 300e6, {"CO"})
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(m, f)
+            with open(path, encoding="utf-8") as f:
+                back = json.load(f)
+        self.assertEqual({c["ticker"]: c["order"] for c in back["candidates"]}, {"CO": 0, "AA": 1, "SM": 2, "FOR": 3})
+        self.assertTrue(P.has_order(back["candidates"]))
 
     def test_company_only_in_prev_year_takes_prev_year_and_records_it(self):
         frames = {("Revenues", "2025"): [{"cik": 1, "val": 1000e6, "accn": "P1"}]}

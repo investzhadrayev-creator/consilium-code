@@ -45,6 +45,32 @@ def section(body):
     return N.extract_competition_section(doc(body))[0]
 
 
+class TestHtmlToTextWordBoundaries(unittest.TestCase):
+    """Общий дефект: слово, разорванное строчными тегами (GOOG: «i</span><span>ncluding»), не должно получать пробел внутри."""
+
+    def test_word_split_across_inline_tags_stays_one_word(self):
+        self.assertEqual(N.html_to_text('<div><span style="a">i</span><span style="b">ncluding online</span></div>'), "including online")
+
+    def test_every_inline_tag_kind_is_glued_including_inline_xbrl(self):
+        for tag in ("span", "a", "b", "i", "u", "em", "strong", "font", "sup", "sub", "ix:nonNumeric"):
+            self.assertEqual(N.html_to_text("<p>Micro<%s x='1'>so</%s>ft</p>" % (tag, tag)), "Microsoft", tag)
+        self.assertEqual(N.html_to_text("<p>Micro<ix:nonNumeric name='n'>so</ix:nonNumeric>ft</p>"), "Microsoft")
+
+    def test_other_tags_still_separate_words(self):
+        self.assertEqual(N.html_to_text("<table><tr><td>Alpha</td><td>Beta</td></tr></table>"), "Alpha Beta")
+        self.assertEqual(N.html_to_text("<p>Alpha<img src='x'>Beta</p>"), "Alpha Beta")          # <img> -- не <i>
+        self.assertEqual(N.html_to_text("<p>Alpha<abbr>x</abbr>Beta</p>"), "Alpha x Beta")        # <abbr> -- не <a>
+        self.assertEqual(N.html_to_text("<div>Alpha</div><div>Beta</div>"), "Alpha\nBeta")
+        self.assertEqual(N.html_to_text("<b>Alpha</b><br/>Beta"), "Alpha\nBeta")                  # <br> -- не <b>
+
+    def test_spaces_inside_text_are_kept(self):
+        self.assertEqual(N.html_to_text("<span>Alpha </span><span>Beta</span>"), "Alpha Beta")
+        self.assertEqual(N.html_to_text("<span>Alpha&#160;</span><span>Beta</span>"), "Alpha Beta")
+
+    def test_list_bullet_in_its_own_span_keeps_a_space_before_the_item(self):
+        self.assertEqual(N.html_to_text("<div><span>•</span><span>Alpha Systems;</span></div>"), "• Alpha Systems;")
+
+
 class TestSection(unittest.TestCase):
     def test_heading_present_section_ends_at_next_heading(self):
         text = "Business\n%s\nCompetition\n%s\nHuman Capital\n%s\nItem 1A. Risk Factors\n%s" % (
@@ -153,9 +179,9 @@ class TestKeysAndMatching(unittest.TestCase):
         self.assertIn("10-Q", ex[0]["reason"])
 
     def test_company_with_several_securities_is_named_by_its_common_stock_not_the_odd_ticker(self):
-        # случай Block: BSQKZ стоит в company_tickers.json раньше -- берётся тикер без пятой буквы
-        bsq = cand("BSQKZ", "Block Systems Inc", order=1)
-        xyz = cand("XYZ", "Block Systems Inc", cik=bsq["cik"], order=2)
+        # случай Block: XYZ стоит в company_tickers.json раньше BSQKZ -- берётся первый по order
+        bsq = cand("BSQKZ", "Block Systems Inc", order=2)
+        xyz = cand("XYZ", "Block Systems Inc", cik=bsq["cik"], order=1)
         found, _, _ = self.find("Block Systems is a strong competitor. " + LONG, [bsq, xyz])
         self.assertEqual([f["ticker"] for f in found], ["XYZ"])
 

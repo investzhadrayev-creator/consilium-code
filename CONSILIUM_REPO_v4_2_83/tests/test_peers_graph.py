@@ -179,8 +179,8 @@ class TestCorpus(unittest.TestCase):
         self.assertEqual([f["ticker"] for f in pre], ["ZZZ"])            # тикера нет в SIC_MAP -- запись, а не молчание
 
     def test_corpus_has_one_main_ticker_per_cik(self):
-        a1 = cand("BSQKZ", "Block", cik="0000000777", order=1, rev=5e9)
-        a2 = cand("XYZ", "Block", cik="0000000777", order=2, rev=5e9)
+        a1 = cand("BSQKZ", "Block", cik="0000000777", order=2, rev=5e9)
+        a2 = cand("XYZ", "Block", cik="0000000777", order=1, rev=5e9)
         corpus, _, _ = G.build_corpus(smap([a1, a2]), [], 1e9)
         self.assertEqual([c["ticker"] for c in corpus.values()], ["XYZ"])
 
@@ -286,25 +286,24 @@ class TestMerge(unittest.TestCase):
     def test_sic_topup_has_its_own_label_and_no_quote_requirement(self):
         l1 = dict(self.l1, peers=[{"ticker": "S%d" % i, "name": "s", "revenue": 1e9} for i in range(4)])
         r = self.merge([("TTT", "0000000001", "NAM", "0000000003")], l1=l1)
-        self.assertEqual([p["ticker"] for p in r["peers"]], ["NAM", "S0", "S1"])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["NAM", "S0", "S1", "S2", "S3"])      # ступень 2 идёт до n
         self.assertEqual({p["source"]["label"] for p in r["peers"][1:]}, {"та же отрасль SEC, близкая выручка"})
+        self.assertEqual([p["stage"] for p in r["peers"]], [1, 2, 2, 2, 2])
         self.assertTrue(any("добрано" in n for n in r["notes"]))
 
-    def test_out_of_range_revenue_goes_last_and_only_used_to_reach_three(self):
-        small = cand("SMALL", "Small Co", rev=0.8e9, cik="0000000006")        # < 1/10 от 10 млрд, ближе к диапазону, чем HUGE
+    def test_revenue_range_never_cuts_it_is_only_a_sort_key_after_group(self):
+        small = cand("SMALL", "Small Co", rev=0.8e9, cik="0000000006")        # < 1/10 от 10 млрд
         big = cand("HUGE", "Huge Co", rev=200e9, cik="0000000007")             # > 10x
         cs = self.cands + [small, big]
-        edges = [("TTT", "0000000001", "MUT", "0000000002"), ("TTT", "0000000001", "SMALL", "0000000006"),
-                 ("TTT", "0000000001", "HUGE", "0000000007"), ("TTT", "0000000001", "NAM", "0000000003"), ("TTT", "0000000001", "CAL", "0000000004")]
+        edges = [("TTT", "0000000001", t, c) for t, c in (("HUGE", "0000000007"), ("SMALL", "0000000006"), ("NAM", "0000000003"),
+                                                           ("CAL", "0000000004"))]
         r = self.merge(edges, cands=cs)
-        # в диапазоне 1..100 млрд: MUT, NAM, CAL -- три; вне диапазона не нужны
-        self.assertEqual({p["ticker"] for p in r["peers"]}, {"MUT", "NAM", "CAL"})
-        huge2 = cand("HUGE2", "Huge Two", rev=300e9, cik="0000000009")
-        cs = cs + [huge2]
-        edges = edges + [("TTT", "0000000001", "HUGE2", "0000000009")]
-        r2 = self.merge([edges[0], edges[1], edges[2], edges[5]], cands=cs)               # в диапазоне только MUT: далёкие добирают до трёх
-        self.assertEqual([p["ticker"] for p in r2["peers"]], ["MUT", "SMALL", "HUGE"])      # HUGE2 не нужен: трёх хватило
-        self.assertTrue(all(p.get("out_of_range") for p in r2["peers"][1:]))
+        # одна группа и одна отрасль: в диапазоне раньше (по близости), потом вне диапазона (по близости) -- но ВСЕ взяты, до n
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["CAL", "NAM", "SMALL", "HUGE"])
+        self.assertEqual([bool(p.get("out_of_range")) for p in r["peers"]], [False, False, True, True])
+        # группа важнее диапазона: названный вне диапазона идёт раньше «называющего» в диапазоне
+        r2 = self.merge([("TTT", "0000000001", "HUGE", "0000000007"), ("CAL", "0000000004", "TTT", "0000000001")], cands=cs)
+        self.assertEqual([p["ticker"] for p in r2["peers"]], ["HUGE", "CAL"])
 
     def test_candidate_without_10q_is_not_taken_and_recorded(self):
         noq = cand("NOQ", "No Q Co", rev=10e9, has_10q=False, cik="0000000008")
@@ -418,8 +417,8 @@ class TestMainTicker(unittest.TestCase):
         r = P.representatives([cand("AAB", "X", cik="0000000009", order=5), cand("AAA", "X", cik="0000000009", order=9)])
         self.assertEqual(r["0000000009"]["ticker"], "AAB")
 
-    def test_five_letter_first_ticker_is_skipped_for_plain_one(self):
-        r = P.representatives([cand("BSQKZ", "Block", cik="0000000009", order=1), cand("XYZ", "Block", cik="0000000009", order=2)])
+    def test_five_letter_first_ticker_is_skipped_for_plain_one_only_without_order(self):
+        r = P.representatives([dict(cand("BSQKZ", "Block", cik="0000000009"), order=None), dict(cand("XYZ", "Block", cik="0000000009"), order=None)])
         self.assertEqual(r["0000000009"]["ticker"], "XYZ")
 
     def test_preferred_suffix_is_skipped(self):
@@ -435,9 +434,88 @@ class TestMainTicker(unittest.TestCase):
 
     def test_layer1_pick_uses_the_rule(self):
         comp = cand("CO", "Co", rev=1e9, cik="0000000100")
-        c1, c2 = cand("BSQKZ", "Block", rev=1e9, cik="0000000009", order=1), cand("XYZ", "Block", rev=1e9, cik="0000000009", order=2)
+        c1, c2 = cand("BSQKZ", "Block", rev=1e9, cik="0000000009", order=2), cand("XYZ", "Block", rev=1e9, cik="0000000009", order=1)
         lvl, picked = P.pick_peers(comp, [comp, c1, c2], 5, 3e8)
         self.assertEqual([c["ticker"] for c in picked], ["XYZ"])
+
+
+class TestRun5Order(unittest.TestCase):
+    """Проверочные случаи прогона 5 на заглушках: порядок отбора ступенями (уровень отрасли -> группа -> диапазон -> близость)."""
+
+    def world(self, company, rows, strong_out=(), strong_in=(), weak_out=(), weak_in=(), l1=(), n=5):
+        """company=(тикер, sic, выручка); rows=[(тикер, sic, выручка)]; рёбра -- списки тикеров; l1 -- тикеры слоя 1 по порядку."""
+        t = cand(company[0], company[0] + " Corp", rev=company[2], sic=company[1], cik="0000000001")
+        cs = {r[0]: cand(r[0], r[0] + " Co", rev=r[2], sic=r[1], cik="%010d" % (10 + i)) for i, r in enumerate(rows)}
+        edges = [(t["ticker"], t["cik"], k, cs[k]["cik"]) for k in list(strong_out) + list(weak_out)] + \
+                [(k, cs[k]["cik"], t["ticker"], t["cik"]) for k in list(strong_in) + list(weak_in)]
+        weak = {(t["ticker"], k) for k in weak_out} | {(k, t["ticker"]) for k in weak_in}
+        l1d = {"ticker": t["ticker"], "name": "x", "cik": t["cik"], "sic": t["sic"], "level": 4,
+               "peers": [{"ticker": k, "name": k, "revenue": cs[k]["revenue"], "sic": cs[k]["sic"]} for k in l1]}
+        r = P.merge_graph_company(t["ticker"], l1d, mk_graph(edges, weak=weak), smap([t] + list(cs.values())), n)
+        return r, [p["ticker"] for p in r["peers"]]
+
+    def test_nvda_mutual_same_industry_first_then_named_not_the_revenue_neighbours(self):
+        rows = [("INTC", "3674", 53e9), ("AMD", "3674", 25e9), ("MRVL", "3674", 5.8e9), ("AVGO", "3674", 51e9), ("QCOM", "3674", 39e9),
+                ("CSCO", "3576", 56e9), ("HPE", "3571", 30e9), ("MSFT", "7372", 211e9)]
+        r, got = self.world(("NVDA", "3674", 130e9), rows, strong_out=["AMD", "INTC", "AVGO", "QCOM", "MRVL"],
+                            strong_in=["AMD", "INTC", "MRVL"], l1=["CSCO", "INTC", "HPE", "AMD", "MSFT"])
+        self.assertEqual(got, ["INTC", "AMD", "MRVL", "AVGO", "QCOM"])
+        self.assertEqual([p["group"] for p in r["peers"]], ["mutual"] * 3 + ["named"] * 2)
+        self.assertEqual({p["stage"] for p in r["peers"]}, {1})
+
+    def test_celh_strongly_names_mnst_and_mnst_is_first_even_though_mnst_names_back_only_weakly(self):
+        rows = [("MNST", "2086", 7e9), ("KDP", "2086", 15e9), ("A1", "2086", 1.2e9), ("A2", "2086", 1.1e9)]
+        r, got = self.world(("CELH", "2086", 1.3e9), rows, strong_out=["MNST"], weak_in=["MNST"], l1=["A1", "A2", "KDP"])
+        self.assertEqual(got[0], "MNST")
+        self.assertEqual((r["peers"][0]["group"], r["peers"][0]["strength"], r["peers"][0]["stage"]), ("named", "strong", 1))
+
+    def test_ma_has_v_and_axp_in_the_list(self):
+        rows = [("V", "7389", 36e9), ("AXP", "6199", 65e9), ("L1", "7389", 25e9), ("L2", "7389", 20e9), ("L3", "7389", 30e9)]
+        r, got = self.world(("MA", "7389", 28e9), rows, strong_out=["V", "AXP"], weak_in=["V"], l1=["L1", "L2", "L3"])
+        self.assertEqual(got[:2], ["V", "AXP"])                                 # отрасль 0 раньше отрасли 3, но обе в ступени 1
+        self.assertEqual([p["industry_level"] for p in r["peers"][:2]], [0, 3])
+
+    def test_meta_same_industry_callers_before_revenue_closer_other_industries(self):
+        rows = [("SNAP", "7370", 5e9), ("PINS", "7370", 3.6e9), ("RDDT", "7370", 1.3e9), ("CZR", "7990", 11e9), ("EBAY", "5961", 10e9)]
+        r, got = self.world(("META", "7370", 160e9), rows, strong_out=["CZR", "EBAY"], strong_in=["SNAP", "PINS", "RDDT"])
+        self.assertEqual(got, ["SNAP", "PINS", "RDDT", "CZR", "EBAY"])
+        self.assertEqual([p["industry_level"] for p in r["peers"]], [0, 0, 0, 3, 3])
+
+    def test_spgi_one_caller_then_layer1_then_the_others_only_to_reach_three(self):
+        rows = [("MSCI", "7389", 2.5e9), ("MCO", "7320", 7e9), ("EFX", "7320", 5e9), ("TRU", "7320", 4e9),
+                ("X1", "6000", 9e9), ("X2", "6100", 8e9), ("X3", "6200", 6e9)]
+        calls = dict(company=("SPGI", "7320", 14e9), rows=rows, strong_in=["MSCI", "X1", "X2", "X3"])
+        r, got = self.world(l1=["MCO", "EFX", "TRU"], **calls)
+        self.assertEqual(got, ["MSCI", "MCO", "EFX", "TRU"])                    # три без отрасли не нужны: уже больше трёх
+        self.assertEqual((r["peers"][0]["industry_level"], r["peers"][0]["stage"]), (2, 1))
+        self.assertEqual([p["stage"] for p in r["peers"]], [1, 2, 2, 2])
+        r, got = self.world(l1=[], **calls)
+        self.assertEqual(got, ["MSCI", "X1", "X2"])                             # слоя 1 нет: ступень 3 добирает только до трёх
+        self.assertEqual([p["stage"] for p in r["peers"]], [1, 3, 3])
+
+    def test_stage3_strong_without_industry_comes_before_a_weak_one_even_if_the_weak_one_is_in_the_same_industry(self):
+        rows = [("W", "7320", 14e9), ("X1", "6000", 9e9), ("X2", "6100", 8e9)]
+        r, got = self.world(("SPGI", "7320", 14e9), rows, strong_in=["X1", "X2"], weak_out=["W"])
+        self.assertEqual(got, ["X1", "X2", "W"])
+        self.assertEqual([(p["stage"], p["strength"]) for p in r["peers"]], [(3, "strong"), (3, "strong"), (3, "weak")])
+
+    def test_industry_level_is_0_1_2_3_and_unknown_sic_is_3_not_close(self):
+        c = lambda sic: {"sic": sic}   # noqa: E731
+        self.assertEqual([P.industry_level(c("7372"), c(x)) for x in ("7372", "7371", "7399", "3674", None)], [0, 1, 2, 3, 3])
+        self.assertEqual(P.industry_level(c(None), c("7372")), 3)
+
+    def test_every_peer_has_stage_group_strength_level_and_the_md_shows_them_with_the_quote(self):
+        rows = [("MNST", "2086", 7e9), ("A1", "2086", 1.2e9)]
+        r, _ = self.world(("CELH", "2086", 1.3e9), rows, strong_out=["MNST"], l1=["A1"])
+        for p in r["peers"]:
+            for k in ("stage", "group", "strength", "industry_level", "source"):
+                self.assertIn(k, p)
+        self.assertIsNone(r["peers"][1]["strength"])                            # слой 1: силы связи нет -- не подставляем
+        md = P.graph_md(AS_OF, [r], "выполнена")
+        self.assertIn("ступень 1, группа named, сила сильное, уровень отрасли 0", md)
+        self.assertIn("CELH names MNST as competitor", md)
+        self.assertIn("ACC-CELH", md)
+        self.assertIn("ступень 2, группа sic, сила не применимо", md)
 
 
 def qfile(d, ticker, vals, as_of=AS_OF, ends=("2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30")):
@@ -909,56 +987,81 @@ class TestMergeStrength(unittest.TestCase):
     def tickers(self, r):
         return [p["ticker"] for p in r["peers"]]
 
+    def empty_l1(self):
+        return dict(self.l1, peers=[])
+
     def test_strong_edges_come_first_even_if_a_weak_one_is_closer_or_in_a_better_group(self):
-        r = self.merge(out=["W1", "S1", "S2", "S3"], weak=[("TTT", "W1")])
+        r = self.merge(out=["W1", "S1", "S2", "S3"], weak=[("TTT", "W1")], l1=self.empty_l1())
         self.assertEqual(self.tickers(r), ["S1", "S2", "S3"])
 
     def test_weak_edges_are_not_used_when_three_or_more_strong_are_found_up_to_n(self):
         r = self.merge(out=["S1", "S2", "S3", "W1", "W2"], weak=[("TTT", "W1"), ("TTT", "W2")], n=5)
-        self.assertEqual(self.tickers(r), ["S1", "S2", "S3"])
-        self.assertTrue(all(p["source"]["strength"] == "strong" for p in r["peers"]))
+        self.assertEqual(self.tickers(r), ["S1", "S2", "S3", "L0", "L1"])           # ступень 2 добирает до n; слабые -- нет
+        self.assertTrue(all(p["strength"] in ("strong", None) for p in r["peers"]))
+        self.assertEqual([p["stage"] for p in r["peers"]], [1, 1, 1, 2, 2])
 
-    def test_weak_edges_fill_up_to_three_only_in_group_order_then_layer1(self):
-        r = self.merge(out=["S1", "W1", "W2", "W3"], inc=["W4"], weak=[("TTT", "W1"), ("TTT", "W2"), ("TTT", "W3"), ("W4", "TTT")])
+    def test_weak_edges_fill_up_to_three_only_in_group_order(self):
+        r = self.merge(out=["S1", "W1", "W2", "W3"], inc=["W4"], weak=[("TTT", "W1"), ("TTT", "W2"), ("TTT", "W3"), ("W4", "TTT")],
+                       l1=self.empty_l1())
         self.assertEqual(self.tickers(r), ["S1", "W1", "W2"])                      # слабых ровно столько, сколько не хватало до трёх
         self.assertEqual([p["source"]["strength"] for p in r["peers"]], ["strong", "weak", "weak"])
+        self.assertEqual([p["stage"] for p in r["peers"]], [1, 3, 3])
         self.assertTrue(any("слабых" in n for n in r["notes"]))
 
     def test_weak_group_order_is_kept_mutual_then_named_then_calls(self):
-        r = self.merge(out=["W1", "W2"], inc=["W3", "W2"], weak=[("TTT", "W1"), ("TTT", "W2"), ("W3", "TTT"), ("W2", "TTT")])
+        r = self.merge(out=["W1", "W2"], inc=["W3", "W2"], weak=[("TTT", "W1"), ("TTT", "W2"), ("W3", "TTT"), ("W2", "TTT")],
+                       l1=self.empty_l1())
         self.assertEqual(self.tickers(r), ["W2", "W1", "W3"])
 
-    def test_layer1_tops_up_after_the_weak_ones_when_still_under_three(self):
+    def test_weak_is_not_used_when_layer1_already_gave_three_and_comes_after_layer1_otherwise(self):
         r = self.merge(out=["W1"], weak=[("TTT", "W1")])
-        self.assertEqual(self.tickers(r), ["W1", "L0", "L1"])
-        self.assertEqual([p["source"]["type"] for p in r["peers"]], ["named", "sic", "sic"])
+        self.assertEqual(self.tickers(r), ["L0", "L1", "L2", "L3"])                # слой 1 дал >= 3 -- слабый не нужен
+        l1 = dict(self.l1, peers=[{"ticker": "L0", "name": "s", "revenue": 1e9}])
+        r2 = self.merge(out=["W1"], weak=[("TTT", "W1")], l1=l1)
+        self.assertEqual(self.tickers(r2), ["L0", "W1"])                           # ступень 3 -- только чтобы набрать три, и она одна
+        self.assertEqual([p["stage"] for p in r2["peers"]], [2, 3])
 
-    def test_mutual_pair_with_one_weak_edge_counts_as_weak_in_either_direction(self):
-        for weak in ([("TTT", "S1")], [("S1", "TTT")]):
-            r = self.merge(out=["S1", "S2", "S3"], inc=["S1"], weak=weak)
-            self.assertEqual(self.tickers(r), ["S2", "S3", "S1"], weak)                # S1 -- взаимная, но слабая: после сильных, до трёх
-            s1 = r["peers"][-1]["source"]
-            self.assertEqual((s1["type"], s1["strength"]), ("mutual", "weak"))
-        r = self.merge(out=["S1", "S2", "S3"], inc=["S1"])
-        self.assertEqual(self.tickers(r)[0], "S1")
-        self.assertEqual(r["peers"][0]["source"]["strength"], "strong")
+    def test_candidate_is_strong_if_at_least_one_of_its_edges_is_strong_and_mutual_needs_both_strong(self):
+        # S1 названа компанией сильно, а её ребро обратно слабое -> сильная «названная», НЕ слабая и НЕ потеряна (случай CELH -> MNST)
+        r = self.merge(out=["S1"], inc=["S1"], weak=[("S1", "TTT")], l1=self.empty_l1())
+        p = r["peers"][0]
+        self.assertEqual((p["ticker"], p["group"], p["strength"], p["stage"]), ("S1", "named", "strong", 1))
+        self.assertEqual(p["source"]["type"], "named")
+        # обратное: компания называет слабо, кандидат компанию -- сильно -> «называющая», сильная
+        r = self.merge(out=["S1"], inc=["S1"], weak=[("TTT", "S1")], l1=self.empty_l1())
+        p = r["peers"][0]
+        self.assertEqual((p["group"], p["strength"], p["source"]["type"]), ("calls", "strong", "calls"))
+        # оба сильные -> взаимная
+        r = self.merge(out=["S1"], inc=["S1"], l1=self.empty_l1())
+        p = r["peers"][0]
+        self.assertEqual((p["group"], p["strength"]), ("mutual", "strong"))
+        # оба слабые -> слабая, группа по наличию рёбер
+        r = self.merge(out=["S1"], inc=["S1"], weak=[("TTT", "S1"), ("S1", "TTT")], l1=self.empty_l1())
+        p = r["peers"][0]
+        self.assertEqual((p["group"], p["strength"], p["stage"]), ("mutual", "weak", 3))
 
     def test_source_carries_strength_for_every_group_and_for_both_mutual_edges(self):
-        r = self.merge(out=["S1", "S2"], inc=["S1", "S3"], weak=[("S1", "TTT")])
+        r = self.merge(out=["S1", "S2"], inc=["S1", "S3"], weak=[("S1", "TTT")], l1=self.empty_l1())
         src = {p["ticker"]: p["source"] for p in r["peers"]}
-        self.assertEqual((src["S2"]["strength"], src["S3"]["strength"]), ("strong", "strong"))
-        self.assertEqual((src["S1"]["own_strength"], src["S1"]["reverse"]["strength"], src["S1"]["strength"]), ("strong", "weak", "weak"))
+        self.assertEqual((src["S2"]["strength"], src["S3"]["strength"], src["S1"]["strength"]), ("strong", "strong", "strong"))
+        r = self.merge(out=["S1"], inc=["S1"], l1=self.empty_l1())
+        m = r["peers"][0]["source"]
+        self.assertEqual((m["type"], m["own_strength"], m["reverse"]["strength"], m["strength"]), ("mutual", "strong", "strong", "strong"))
+        r = self.merge(out=["W1"], inc=["W1"], weak=[("TTT", "W1"), ("W1", "TTT")], l1=self.empty_l1())
+        m = r["peers"][0]["source"]
+        self.assertEqual((m["own_strength"], m["reverse"]["strength"], m["strength"]), ("weak", "weak", "weak"))
 
     def test_strong_out_of_range_is_taken_before_a_weak_in_range_one(self):
-        r = self.merge(out=["S1", "HUGE", "W1"], weak=[("TTT", "W1")])
+        r = self.merge(out=["S1", "HUGE", "W1"], weak=[("TTT", "W1")], l1=self.empty_l1())
         self.assertEqual(self.tickers(r), ["S1", "HUGE", "W1"])
         self.assertEqual([bool(p.get("out_of_range")) for p in r["peers"]], [False, True, False])
 
-    def test_weak_out_of_range_edge_is_used_after_weak_in_range_ones_and_before_layer1(self):
-        r = self.merge(out=["S1", "HUGE"], weak=[("TTT", "HUGE")])
-        self.assertEqual(self.tickers(r), ["S1", "HUGE", "L0"])
-        self.assertTrue(r["peers"][1].get("out_of_range"))
-        self.assertEqual(r["peers"][1]["source"]["strength"], "weak")
+    def test_weak_out_of_range_edge_is_used_after_layer1_and_only_to_reach_three(self):
+        l1 = dict(self.l1, peers=[{"ticker": "L0", "name": "s", "revenue": 1e9}])
+        r = self.merge(out=["S1", "HUGE"], weak=[("TTT", "HUGE")], l1=l1)
+        self.assertEqual(self.tickers(r), ["S1", "L0", "HUGE"])
+        self.assertTrue(r["peers"][2].get("out_of_range"))
+        self.assertEqual(r["peers"][2]["source"]["strength"], "weak")
 
     def test_edge_without_strength_is_not_defaulted_main_refuses_the_old_graph(self):
         g = mk_graph([("TTT", "0000000001", "NAM", "0000000003")])
@@ -998,8 +1101,8 @@ class TestCacheVersion2(unittest.TestCase):
         corpus, why, _ = G.build_corpus(sm, [], 1e9)
         return G.build_graph(sm, AS_OF, corpus, why, [], w.get, w.get_text, 3, cache_dir=d), w
 
-    def test_cache_version_is_2_and_a_list_survives_the_roundtrip_with_strength(self):
-        self.assertEqual(G.CACHE_VERSION, 2)
+    def test_cache_version_is_3_and_a_list_survives_the_roundtrip_with_strength(self):
+        self.assertEqual(G.CACHE_VERSION, 3)
         cands, texts = self._world()
         with tempfile.TemporaryDirectory() as d:
             g1, _ = self._build(cands, texts, d)
@@ -1025,9 +1128,22 @@ class TestCacheVersion2(unittest.TestCase):
             self.assertEqual(sorted((e["from"], e["to"]) for e in g["edges"]), [("AAA", "BBB"), ("AAA", "CCC")])      # не ложное BBB->CCC
             self.assertEqual([x for x in g["cache"]["warnings"] if "другой версии" in x and ": 3 " in x][:1] != [], True)
             self.assertEqual(len([x for x in g["cache"]["warnings"] if "другой версии" in x]), 1)
-            self.assertEqual(_load(os.path.join(d, "%s_%s.json" % (cands[0]["cik"], w.acc(cands[0]))))["version"], 2)
+            self.assertEqual(_load(os.path.join(d, "%s_%s.json" % (cands[0]["cik"], w.acc(cands[0]))))["version"], 3)
 
-    def test_version_2_file_with_old_string_sentences_is_corrupt_and_read_from_network(self):
+    def test_version_2_cache_of_the_right_shape_is_not_used_because_the_text_parsing_changed(self):
+        cands, texts = self._world()
+        with tempfile.TemporaryDirectory() as d:
+            self._build(cands, texts, d)
+            for f in os.listdir(d):                 # тот же файл, но с версией 2: тексты в нём разобраны прежним html_to_text
+                rec = _load(os.path.join(d, f))
+                rec["version"] = 2
+                with open(os.path.join(d, f), "w", encoding="utf-8") as fh:
+                    json.dump(rec, fh)
+            g, w = self._build(cands, texts, d)
+            self.assertEqual(g["cache"]["reports_from_cache"], 0)
+            self.assertEqual(len(w.text_calls), 3)
+
+    def test_current_version_file_with_old_string_sentences_is_corrupt_and_read_from_network(self):
         cands, texts = self._world()
         with tempfile.TemporaryDirectory() as d:
             self._build(cands, texts, d)
