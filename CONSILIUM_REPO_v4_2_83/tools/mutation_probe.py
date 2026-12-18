@@ -2954,6 +2954,15 @@ CASES = [
     ('c2-37', '../tools/core2_cards.py', '(ev is not None and ev > 0 and m["oi_ttm"]', '(ev is not None and m["oi_ttm"]', 'test_core2_cards.TestPriceWithDebtBasis.test_non_positive_enterprise_value_is_not_a_number', 'a non-positive EV is not a multiple'),
     ('c2-38', '../tools/core2_cards.py', '    if key == "ev_oi" and pm.get("cap_oi") is not None:', '    if False:', 'test_core2_cards.TestPriceWithDebtBasis.test_peer_without_ev_oi_drops_with_reason_and_stays_out_of_every_median', 'a peer without ev_oi names its reason'),
     ('c2-39', '../tools/core2_cards.py', 'm["basis_note"] = "сравнение без учёта долга: " + why_nodebt', 'm["basis_note"] = None', 'test_core2_cards.TestPriceWithDebtBasis.test_falls_back_to_no_debt_basis_when_the_company_has_no_ev_oi', 'a no-debt comparison says why'),
+    ('acc-01', '../tools/review_round.py', 'persona, prompt = ACCEPTANCE_PERSONA, ANALYST_PROMPT_HEAD + round_text', 'persona, prompt = ANALYST_PERSONA, ANALYST_PROMPT_HEAD + round_text', 'test_review_round.TAcceptance.test_acceptance_mode', 'acceptance mode sends ACCEPTANCE_PERSONA, not the analyst one'),
+    ('acc-02', '../tools/review_round.py', '"mode: acceptance\\n" if acceptance', '"mode: analyst\\n" if acceptance', 'test_review_round.TAcceptance.test_acceptance_mode', 'acceptance reply header says mode: acceptance'),
+    ('acc-03', '../tools/review_round.py', 'conflict = analyst and acceptance', 'conflict = False', 'test_review_round.TAcceptance.test_both_modes_refuse_named_reason_no_model_call', 'both modes at once is a named refusal, not a silent pick'),
+    ('acc-04', '../tools/review_round.py', 'if conflict:\n            body = f"REVIEW_UNAVAILABLE', 'if False:\n            body = f"REVIEW_UNAVAILABLE', 'test_review_round.TAcceptance.test_both_modes_refuse_named_reason_no_model_call', 'a mode conflict never reaches the model'),
+    ('acc-05', '../tools/review_round.py', 'ACCEPTANCE_MODE_LINE = "режим: приёмка"', 'ACCEPTANCE_MODE_LINE = "режим: приемка"', 'test_review_round.TAcceptance.test_acceptance_mode', 'acceptance mode line is exactly `режим: приёмка`'),
+    ('acc-06', '../tools/review_round.py', 'return any(l.strip() == line for l in', 'return any(line in l for l in', 'test_review_round.TAcceptance.test_substring_is_not_header_line', 'mode line must equal a whole header line, not a substring'),
+    ('acc-07', '../tools/review_round.py', '== line for l in round_text.splitlines()[:ANALYST_HEADER_LINES]', '== line for l in round_text.splitlines()', 'test_review_round.TAcceptance.test_line_31_is_regular', 'acceptance line is looked for in the first 30 lines only'),
+    ('acc-08', '../tools/review_round.py', 'Формулировок не смягчайте.', 'Формулировки смягчайте.', 'test_review_round.TAcceptance.test_persona_verbatim', 'ACCEPTANCE_PERSONA is pinned verbatim to the operator-approved text'),
+    ('acc-09', '../tools/review_round.py', 'elif acceptance:\n        persona,', 'elif False:\n        persona,', 'test_review_round.TAcceptance.test_acceptance_mode', 'acceptance mode is reachable'),
 ]
 
 
