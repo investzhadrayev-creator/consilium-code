@@ -61,7 +61,7 @@ if _REPO is None:
 sys.path.insert(0, os.path.join(_REPO, "microservice"))
 import edgar_facts as ef   # noqa: E402
 
-FLOW_FIELDS = ["revenue", "gross_profit", "operating_income", "net_income", "eps_diluted",
+FLOW_FIELDS = ["revenue", "gross_profit", "operating_income", "pretax_income", "net_income", "eps_diluted",
                "shares_diluted", "ocf", "capex"]
 STOCK_FIELDS = ["receivables", "inventory", "cash", "short_term_investments", "debt_total",
                 "shares_outstanding"]
@@ -75,6 +75,10 @@ TAGS = {f: list(ef.DURATION_TAGS[f]) for f in
 TAGS["shares_diluted"] = ["WeightedAverageNumberOfDilutedSharesOutstanding",
                           "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"]
 TAGS["eps_diluted"] = ["EarningsPerShareDiluted"]
+# Прибыль до налогов -- ОТДЕЛЬНЫЙ показатель, операционную прибыль не заменяет. Domestic+Foreign не
+# складываем: по живым данным (диагноз 2026-12-18) эти теги только годовые, квартальных нет.
+TAGS["pretax_income"] = ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+                         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"]
 TAGS["receivables"] = ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"]
 TAGS["inventory"] = ["InventoryNet"]
 TAGS["cash"] = list(ef.INSTANT_TAGS["cash"])
@@ -111,7 +115,13 @@ def _idx(days):
         return None
     if n == 1:
         return 1 if 80 <= days <= 100 else None
-    return n if abs(days - n * QDAYS) <= 12 else None
+    if abs(days - n * QDAYS) <= 12:
+        return n
+    # 52/53-недельный год (COST): кварталы 1-3 по 12 недель, итоги с начала года 24 и 36 недель
+    # (ef._days не включает последний день: 12 недель = 83, 24 = 167, 36 = 251).
+    if n in (2, 3) and abs(days - (n * 84 - 1)) <= 3:
+        return n
+    return None
 
 
 def _unit_rows(facts, taxonomy, tag, field):
@@ -191,14 +201,30 @@ def _flow_value(ser, tag, field, end, period_ends_prev=None):
     if (y["start"], end) in ser.conflicts or (p["start"], p["end"]) in ser.conflicts:
         raise Refuse("два разных значения поданы в один день: однозначного числа нет")
     qstart = _plus1(p["end"])
-    if not 80 <= ef._days(qstart, end) + 1 <= 105:
-        raise Refuse("длина полученного квартала неправдоподобна (%d дн.)" % (ef._days(qstart, end) + 1))
+    qlen = ef._days(qstart, end) + 1
+    # 16/17-недельный 4-й квартал допустим только как «год минус три квартала»; длинный остаток
+    # возможен лишь при 12-недельной сетке (_idx), иначе остаток <= 105 дней.
+    long_q4 = is_annual and 105 < qlen <= 119
+    if not (80 <= qlen <= 105 or long_q4):
+        raise Refuse("длина полученного квартала неправдоподобна (%d дн.)" % qlen)
     method = "fy_minus_9m" if is_annual else "ytd_diff"
     out = {"value": y["val"] - p["val"], "method": method,
            "sources": [_src(y, tag, "minuend"), _src(p, tag, "subtrahend")]}
     if field == "eps_diluted" and method == "fy_minus_9m":
         out["approx"] = True
+    if long_q4:
+        out["period_days"] = qlen      # квартал длиннее 13 недель: сравнивать с соседними осторожно
     return out, qstart
+
+
+def _last_val(ser, field, end):
+    """Значение поля в квартале end (число или None) -- только для сравнения конкурирующих тегов."""
+    if end is None:
+        return None
+    try:
+        return _flow_value(ser, "", field, end)[0]["value"]
+    except Refuse:
+        return None
 
 
 def _instant_value(ser, tag, end):
@@ -322,7 +348,7 @@ def _number(res):
     out["sources"] = res["sources"]
     if res.get("approx"):
         out["approx"] = True
-    for k in ("raw_value", "split_adjusted"):
+    for k in ("raw_value", "split_adjusted", "period_days"):
         if k in res:
             out[k] = res[k]
     return out
@@ -362,6 +388,7 @@ def build_company(ticker, as_of, n, deps):
 
     # серии и выбор одного тега на поле
     chosen = {}
+    conflicts = []
     accn_end = {}
     series_by_field = {}
     for field in ALL_FIELDS:
@@ -385,10 +412,27 @@ def build_company(ticker, as_of, n, deps):
                     got += 1
                 except Refuse:
                     pass
-            cands.append((-got, pri, tag, ser))
+            last = max((e for e in grid if e), default=None)
+            cands.append((-got, pri, tag, ser, _last_val(ser, field, last)))
         if cands:
             cands.sort(key=lambda c: (c[0], c[1]))
-            chosen[field] = (cands[0][2], cands[0][3])
+            top = [c for c in cands if c[0] == cands[0][0]]
+            pick = top[0]
+            if field == "revenue" and len(top) > 1:
+                # Один показатель -- итоговая выручка. При равном покрытии тег-подмножество (OSCR:
+                # ASC 606 даёт ~0.1% премий) не должен выигрывать по приоритету таблицы: берём тег с
+                # большим значением в последнем квартале и пишем конфликт в файл (громко).
+                vals = [(c[4], c) for c in top if c[4] is not None]
+                if len(vals) > 1:
+                    hi = max(vals, key=lambda v: v[0])
+                    lo = min(vals, key=lambda v: v[0])
+                    if lo[0] > 0 and hi[0] / lo[0] - 1 > RECON_TOL:
+                        pick = hi[1]
+                        conflicts.append({"field": field, "chosen": pick[2],
+                                          "rejected": [{"tag": c[2], "last_quarter_value": c[4]} for c in top if c is not pick],
+                                          "chosen_last_quarter_value": pick[4],
+                                          "reason": "теги с равным покрытием расходятся больше чем на 20% в последнем квартале; взят больший (итог, а не часть)"})
+            chosen[field] = (pick[2], pick[3])
     # ограничим accn_end датой <= обложки (обложка всегда позже конца периода) -- делается при поиске
 
     cells = {}   # (field, end) -> число или отказ
@@ -443,6 +487,8 @@ def build_company(ticker, as_of, n, deps):
         prev = e
     base["quarters"] = quarters
     base["tags_chosen"] = {f: chosen[f][0] for f in chosen}
+    if conflicts:
+        base["tag_conflicts"] = conflicts
     return base
 
 
@@ -502,6 +548,7 @@ def _apply_splits(grid, cells, facts, cik, as_of, deps):
 
 def coverage_md(as_of, n, results):
     names = [("revenue", "выручка"), ("operating_income", "операционная прибыль"),
+
              ("eps_diluted", "прибыль на акцию"), ("ocf", "деньги от основной деятельности"),
              ("capex", "покупка основных средств"), ("receivables", "долги покупателей")]
     L = ["# Покрытие квартальных данных на %s" % as_of, "",
