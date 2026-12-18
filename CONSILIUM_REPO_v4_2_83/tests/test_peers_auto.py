@@ -20,15 +20,15 @@ AS_OF = "2026-12-18"
 _cik = [0]
 
 
-def cand(ticker, sic, rev, has_10q=True, cik=None, name=None):
+def cand(ticker, sic, rev, has_10q=True, cik=None, name=None, year=2025):
     _cik[0] += 1
     return {"ticker": ticker, "cik": cik or "%010d" % _cik[0], "name": name or ticker + " Inc", "sic": sic,
-            "sic_description": "Отрасль " + str(sic), "has_10q": has_10q, "revenue": rev, "revenue_year": 2025,
+            "sic_description": "Отрасль " + str(sic), "has_10q": has_10q, "revenue": rev, "revenue_year": year if rev else None,
             "revenue_tag": "Revenues", "revenue_accession": "0000000000-26-%06d" % _cik[0]}
 
 
 def smap(cands, min_revenue=300e6, **kw):
-    return dict({"as_of": AS_OF, "min_revenue": min_revenue, "revenue_year": 2025, "tickers_not_found": [],
+    return dict({"as_of": AS_OF, "min_revenue": min_revenue, "revenue_years": [2025, 2026], "tickers_not_found": [],
                  "fetch_failures": [], "candidates": cands}, **kw)
 
 
@@ -63,6 +63,8 @@ class TestSelection(unittest.TestCase):
             for k in ("ticker", "name", "revenue", "revenue_ratio", "sic", "revenue_accession"):
                 self.assertTrue(p[k], k)
         self.assertEqual((r["sic"], r["revenue_year"], r["revenue_tag"]), ("7372", 2025, "Revenues"))
+        for p in r["peers"]:
+            self.assertEqual(p["revenue_year"], 2025)
 
 
 class TestWidening(unittest.TestCase):
@@ -119,6 +121,8 @@ class TestRefusals(unittest.TestCase):
     def test_no_company_revenue_is_named_refusal_not_empty_list(self):
         r = run([cand("CO", "7370", None), cand("A", "7370", 1e9), cand("B", "7370", 1e9), cand("C", "7370", 1e9)])
         self.assertIn("нет выручки", r["refusal"]["reason"])
+        self.assertIn("CY2025", r["refusal"]["reason"])
+        self.assertIn("CY2026", r["refusal"]["reason"])
         self.assertNotIn("peers", r)
 
     def test_no_candidate_even_at_two_digits_is_named_refusal(self):
@@ -191,7 +195,54 @@ class TestSicMapNoNetwork(unittest.TestCase):
                                      "--out-dir", d]), 2)
 
 
+class TestSicMapDate(unittest.TestCase):
+    def _run(self, map_as_of):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as d:
+            m = os.path.join(d, "m.json")
+            sm = smap([cand("CO", "7370", 1e9), cand("A", "7370", 1e9)])
+            if map_as_of is None:
+                del sm["as_of"]
+            else:
+                sm["as_of"] = map_as_of
+            json.dump(sm, open(m, "w"))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", os.path.join(d, "no.csv"),
+                             "--out-dir", d])
+            doc = json.load(open(os.path.join(d, "PEERS_%s.json" % AS_OF)))
+            md = open(os.path.join(d, "PEERS_%s.md" % AS_OF), encoding="utf-8").read()
+        return rc, err.getvalue(), doc, md
+
+    def test_map_with_other_date_warns_in_stderr_and_files_but_result_exists(self):
+        rc, err, doc, md = self._run("2026-01-01")
+        self.assertEqual(rc, 0)
+        self.assertIn("2026-01-01", err)
+        self.assertEqual(len(doc["warnings"]), 1)
+        self.assertIn("2026-01-01", md)
+        self.assertEqual([p["ticker"] for p in doc["companies"][0]["peers"]], ["A"])
+
+    def test_map_without_date_warns_too(self):
+        rc, err, doc, _ = self._run(None)
+        self.assertEqual((rc, len(doc["warnings"])), (0, 1))
+        self.assertIn("не указана", err)
+
+    def test_map_with_same_date_is_silent(self):
+        rc, err, doc, md = self._run(AS_OF)
+        self.assertEqual((rc, err, doc["warnings"]), (0, "", []))
+        self.assertNotIn("Предупреждения", md)
+
+
 class TestMd(unittest.TestCase):
+    def test_header_says_revenue_is_last_closed_year_per_company(self):
+        self.assertIn("за последний закрытый финансовый год каждой компании (срезы SEC за Y−1 и Y)", P.peers_md(AS_OF, []))
+
+    def test_peer_year_is_not_shown_in_md(self):
+        c = [cand("CO", "7370", 1e9)] + [cand("A%d" % i, "7370", 1e9, year=2024) for i in range(3)]
+        md = P.peers_md(AS_OF, [run(c)])
+        self.assertNotIn("2024", md)
+
     def test_md_has_a_row_per_company_including_refusals(self):
         c = [cand("CO", "7370", 1e9), cand("A", "7370", 1e9), cand("VOO", None, None)]
         res = [run(c, "CO"), run(c, "VOO"), run(c, "MISSING")]
@@ -238,13 +289,41 @@ class TestBuildSicMap(unittest.TestCase):
         get, calls = self.fake(frames)
         m = P.build_sic_map(get, AS_OF, 300e6, {"CO"})
         by = {c["ticker"]: c for c in m["candidates"]}
-        self.assertEqual(m["revenue_year"], 2025)
+        self.assertEqual(m["revenue_years"], [2025, 2026])
+        self.assertEqual(by["CO"]["revenue_year"], 2025)
         self.assertEqual((by["CO"]["revenue"], by["CO"]["revenue_tag"], by["CO"]["revenue_accession"]), (1000e6, R, "A1"))
         self.assertTrue(by["CO"]["has_10q"])
         self.assertFalse(by["AA"]["has_10q"])          # 10-Q подан после as-of
         self.assertFalse(by["FOR"]["has_10q"])         # только 20-F
         self.assertNotIn("SM", by)                     # ниже порога и не из списка: карточка не запрашивалась
         self.assertFalse([u for u in calls if "CIK0000000003" in u])
+
+    def test_company_only_in_prev_year_takes_prev_year_and_records_it(self):
+        frames = {("Revenues", "2025"): [{"cik": 1, "val": 1000e6, "accn": "P1"}]}
+        get, _ = self.fake(frames)
+        by = {c["ticker"]: c for c in P.build_sic_map(get, AS_OF, 300e6, {"CO"})["candidates"]}
+        self.assertEqual((by["CO"]["revenue"], by["CO"]["revenue_year"], by["CO"]["revenue_accession"]), (1000e6, 2025, "P1"))
+
+    def test_company_in_both_years_takes_the_later_year(self):
+        frames = {("Revenues", "2025"): [{"cik": 1, "val": 1000e6, "accn": "P1"}],
+                  ("Revenues", "2026"): [{"cik": 1, "val": 1200e6, "accn": "C1"}]}
+        get, _ = self.fake(frames)
+        by = {c["ticker"]: c for c in P.build_sic_map(get, AS_OF, 300e6, {"CO"})["candidates"]}
+        self.assertEqual((by["CO"]["revenue"], by["CO"]["revenue_year"], by["CO"]["revenue_accession"]), (1200e6, 2026, "C1"))
+
+    def test_circle_is_union_of_both_years_and_mixed_years_build_a_list(self):
+        frames = {("Revenues", "2025"): [{"cik": 1, "val": 1000e6, "accn": "P1"}],
+                  ("Revenues", "2026"): [{"cik": 2, "val": 900e6, "accn": "C2"}, {"cik": 3, "val": 950e6, "accn": "C3"}]}
+        get, _ = self.fake(frames)
+        m = P.build_sic_map(get, AS_OF, 300e6, {"CO"})
+        by = {c["ticker"]: c for c in m["candidates"]}
+        self.assertEqual((by["CO"]["revenue_year"], by["SM"]["revenue_year"], by["SM"]["revenue"]), (2025, 2026, 950e6))
+        self.assertEqual(sum(1 for c in m["candidates"] if c["ticker"] == "CO"), 1)    # одна компания -- одна запись
+        r = P.build_company("CO", m, 5, None)
+        self.assertEqual(r["revenue_year"], 2025)
+        self.assertTrue(r["peers"])
+        for p in r["peers"]:
+            self.assertEqual(p["revenue_year"], by[p["ticker"]]["revenue_year"])
 
     def test_network_failure_is_a_stop_not_an_empty_circle(self):
         get, _ = self.fake({}, fail=RuntimeError("timeout"))
