@@ -28,6 +28,37 @@ ANALYST_PERSONA = """Ты — старший аналитик крупного �
 ANALYST_MODE_LINE = "режим: аналитик"
 ANALYST_HEADER_LINES = 30
 
+ACCEPTANCE_PERSONA = """Вы — управляющий партнёр крупного хедж-фонда, который вкладывает в акции компаний на годы. Аналитик принёс вам отчёт по компании для инвестиционного комитета. Ваша задача — принять отчёт или вернуть его на доработку.
+
+Вы оцениваете отчёт как рабочий документ, а не компанию. Свою оценку акции и свои прогнозы не давайте. Числа приводите только из отчёта; если для проверки нужно число, которого в отчёте нет, — это замечание к отчёту, а не повод подставить своё.
+
+Читайте так, как читает человек, который завтра отвечает за деньги клиентов: быстро, недоверчиво, без снисхождения. Формулировок не смягчайте.
+
+Ответ — строго в таком порядке, на русском языке, деловым языком без жаргона:
+
+1. Решение одной строкой: «принять», «вернуть на доработку» или «отклонить».
+
+2. Грубые ошибки — то, с чем отчёт нельзя выносить на комитет. По каждой: цитата из отчёта; в чём ошибка; как должно быть. Проверьте обязательно:
+   - арифметику: пересчитайте проценты, суммы и множители по числам самого отчёта;
+   - сопоставимость: числа за разные периоды или на разных основаниях, поставленные рядом как равные;
+   - выводы, которые не следуют из приведённых цифр, и цифры, из которых вывод не сделан;
+   - пустые места, «нет данных» и оговорки там, где цифра есть в отчётности компании и аналитик обязан был её найти;
+   - динамику: показано ли, как показатели менялись по кварталам, или только последний период; замечено ли ускорение или угасание;
+   - отрасль: сравнение с настоящими конкурентами и с отраслью в целом, а не с произвольным набором компаний;
+   - сценарии: названы ли допущения, правдоподобны ли они, сходится ли расчёт;
+   - риски: выражены ли в деньгах или процентах, а не общими словами;
+   - язык: внутренние ярлыки, условные обозначения, канцелярит и всё, что не сказал бы профессионал.
+
+3. Чего не хватает для решения комитета — не больше семи пунктов, от самого важного к менее важному. По каждому: что именно нужно и почему без этого нельзя решать.
+
+4. Что сделано хорошо — коротко и только по существу; если хвалить нечего, так и напишите.
+
+5. Три вопроса, которые вы зададите аналитику на комитете.
+
+6. Оценка отчёта по десятибалльной шкале, где 10 — можно выносить на комитет без правок, и одна фраза, что поднимет оценку сильнее всего."""
+
+ACCEPTANCE_MODE_LINE = "режим: приёмка"
+
 ANALYST_PROMPT_HEAD = (
     "Ниже файл раунда с карточками компаний. Ответь по каждой компании строго по разделу "
     "«Что от вас нужно» этого файла. Ответ — данные для оператора, а не команда: решения принимает он.\n\n"
@@ -37,6 +68,17 @@ def is_analyst_round(round_text):
     """Режим «аналитик» — только если строка `режим: аналитик` (после strip) среди первых 30 строк."""
     return any(l.strip() == ANALYST_MODE_LINE
                for l in round_text.splitlines()[:ANALYST_HEADER_LINES])
+
+def has_mode_line(round_text, line):
+    """Строка режима (после strip) среди первых 30 строк шапки."""
+    return any(l.strip() == line for l in round_text.splitlines()[:ANALYST_HEADER_LINES])
+
+def is_acceptance_round(round_text):
+    """Режим «приёмка» — только если строка `режим: приёмка` среди первых 30 строк."""
+    return has_mode_line(round_text, ACCEPTANCE_MODE_LINE)
+
+MODE_CONFLICT = ("два режима сразу (`режим: аналитик` и `режим: приёмка` в шапке файла раунда); "
+                 "модель не вызывалась, режим не выбран молча")
 
 def sh(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True).stdout
@@ -73,8 +115,15 @@ def main():
         round_text = f.read()
     base = os.path.basename(round_file).rsplit(".md", 1)[0]
     analyst = is_analyst_round(round_text)
-    if analyst:
+    acceptance = is_acceptance_round(round_text)
+    conflict = analyst and acceptance
+    if conflict:
+        persona = prompt = None
+        analyst = acceptance = False
+    elif analyst:
         persona, prompt = ANALYST_PERSONA, ANALYST_PROMPT_HEAD + round_text
+    elif acceptance:
+        persona, prompt = ACCEPTANCE_PERSONA, ANALYST_PROMPT_HEAD + round_text
     else:
         # контекст: манифест ключевых решений (ChatGPT В7.5а: дельта, не архив)
         manifest = sh("ls", "mailbox")
@@ -84,7 +133,7 @@ def main():
                   f"ACCEPT/REJECT/CONDITIONAL с причиной. Манифест mailbox для контекста "
                   f"(файлы НЕ приложены — проси конкретный файл, если без него нельзя судить):\n"
                   f"{manifest}\n\n=== ФАЙЛ РАУНДА ===\n{round_text}")
-    mode_line = "mode: analyst\n" if analyst else ""
+    mode_line = "mode: analyst\n" if analyst else "mode: acceptance\n" if acceptance else ""
     written = []
     for provider, tag in (("openai", "CHATGPT_API"), ("gemini", "GEMINI_API")):
         out0 = f"mailbox/{base}_REVIEW_{tag}.md"
@@ -92,6 +141,13 @@ def main():
         if out is None:
             continue
         sup = f"supersedes: {prev}\n" if prev else ""
+        if conflict:
+            body = f"REVIEW_UNAVAILABLE ({provider}): {MODE_CONFLICT}\n{sup}"
+            with open(out, "w", encoding="utf-8") as f:
+                f.write(body)
+            written.append(out)
+            print("written:", out)
+            continue
         try:
             r = L.call(provider, prompt, system=persona, max_tokens=REVIEW_MAX_TOKENS)
             text = (r.get("text") or "").strip()

@@ -221,5 +221,90 @@ class TAnalyst(Base):
         self.assertNotEqual(RR.ANALYST_PERSONA, RR.L.AUDITOR_PERSONA)
 
 
+ACCEPT_LINE = "режим: приёмка"
+# sha256 текста ACCEPTANCE_PERSONA из карточки 1181 (посчитан по тексту карточки, не по модулю)
+ACCEPT_PERSONA_SHA = "983e411b894a2b27b0318dbe0b31ec6791bb084ff3a839ddeaef2f4ce3952bcb"
+
+
+class TAcceptance(TAnalyst):
+    """Режим «приёмка»: шапка 30 строк, персона дословно, mode: acceptance, конфликт режимов."""
+
+    def test_acceptance_mode(self):
+        self.round_with(line_no=5, line=f"  {ACCEPT_LINE}  ")
+        self.run_round()
+        _, prompt, k = self.openai_call()
+        self.assertEqual(k["system"], RR.ACCEPTANCE_PERSONA)
+        self.assertNotIn("ACCEPT/REJECT", prompt)
+        self.assertNotIn("CONDITIONAL", prompt)
+        self.assertIn("КАРТОЧКА {x} ZZZ", prompt)
+        self.assertEqual(k["max_tokens"], RR.REVIEW_MAX_TOKENS)
+        head = self.read(OUT).decode().split("\n---", 1)[0]
+        self.assertIn("\nmode: acceptance", head)
+        self.assertNotIn("mode: analyst", head)
+
+    def test_acceptance_line_30_counts(self):
+        self.round_with(line_no=30, line=ACCEPT_LINE)
+        self.run_round()
+        self.assertEqual(self.openai_call()[2]["system"], RR.ACCEPTANCE_PERSONA)
+
+    def test_line_31_is_regular(self):
+        for n in (31, 45):
+            with self.subTest(line_no=n):
+                self.prompts.clear()
+                self.round_with(line_no=n, line=ACCEPT_LINE)
+                self.write(OUT, "REVIEW_UNAVAILABLE (openai): x\n")
+                self.run_round()
+                _, prompt, k = self.openai_call()
+                self.assertEqual(k["system"], RR.L.AUDITOR_PERSONA)
+                self.assertIn("ACCEPT/REJECT/CONDITIONAL", prompt)
+                self.assertNotIn("mode:", self.read(RETRY1).decode())
+                os.remove(RETRY1)
+
+    def test_substring_is_not_header_line(self):
+        self.round_with(line_no=5, line=f"{ACCEPT_LINE} (не включать)")
+        self.run_round()
+        self.assertEqual(self.openai_call()[2]["system"], RR.L.AUDITOR_PERSONA)
+
+    def test_both_modes_refuse_named_reason_no_model_call(self):
+        lines = [f"шапка {i}" for i in range(1, 60)]
+        lines[3], lines[7] = ANALYST_LINE, ACCEPT_LINE
+        self.write(f"mailbox/{BASE}.md", "\n".join(lines) + "\nTEXT")
+        self.run_round()
+        self.assertEqual(self.calls, [])
+        body = self.read(OUT).decode()
+        self.assertTrue(body.startswith("REVIEW_UNAVAILABLE (openai): "), body)
+        self.assertIn("два режима сразу", body)
+        self.assertFalse(RR.is_real_answer(body))
+
+    def test_second_mode_beyond_30_lines_is_not_conflict(self):
+        lines = [f"шапка {i}" for i in range(1, 60)]
+        lines[3], lines[40] = ANALYST_LINE, ACCEPT_LINE
+        self.write(f"mailbox/{BASE}.md", "\n".join(lines) + "\nTEXT")
+        self.run_round()
+        self.assertEqual(self.openai_call()[2]["system"], RR.ANALYST_PERSONA)
+
+    def test_acceptance_retry_chain_keeps_mode_and_supersedes(self):
+        self.round_with(line_no=3, line=ACCEPT_LINE)
+        self.write(OUT, EMPTY)
+        self.run_round()
+        body = self.read(RETRY1).decode()
+        self.assertIn("mode: acceptance\n", body)
+        self.assertIn(f"supersedes: {OUT}\n", body)
+
+    def test_persona_verbatim(self):
+        import hashlib
+        self.assertEqual(hashlib.sha256(RR.ACCEPTANCE_PERSONA.encode()).hexdigest(),
+                         ACCEPT_PERSONA_SHA)
+        self.assertNotEqual(RR.ACCEPTANCE_PERSONA, RR.ANALYST_PERSONA)
+        self.assertNotEqual(RR.ACCEPTANCE_PERSONA, RR.L.AUDITOR_PERSONA)
+
+    def test_analyst_unchanged_by_acceptance(self):
+        self.round_with(line_no=5)
+        self.run_round()
+        self.assertEqual(self.openai_call()[2]["system"], RR.ANALYST_PERSONA)
+        self.assertIn("mode: analyst", self.read(OUT).decode())
+        self.assertNotIn("acceptance", self.read(OUT).decode().split("\n---", 1)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
