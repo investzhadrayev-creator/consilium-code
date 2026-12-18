@@ -103,6 +103,25 @@ class TestEligibility(unittest.TestCase):
         r = run(c)
         self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["BRKA", "X", "Y"])
 
+    def test_company_with_several_securities_layer1_takes_common_stock_not_the_odd_ticker(self):
+        # случай Block: BSQKZ стоит в company_tickers.json раньше -- берётся тикер без пятой буквы
+        bsq = dict(cand("BSQKZ", "7370", 1e9, cik="0000000077"), order=1)
+        xyz = dict(cand("XYZ", "7370", 1e9, cik="0000000077"), order=2)
+        r = run([cand("CO", "7370", 1e9), bsq, xyz])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["XYZ"])
+
+    def test_brk_b_stays_in_layer1(self):
+        odd = dict(cand("BRKZZ", "7370", 1e9, cik="0000000066"), order=1)       # пять букв -- не обыкновенная
+        brk = dict(cand("BRK-B", "7370", 1e9, cik="0000000066"), order=2)
+        r = run([cand("CO", "7370", 1e9), odd, brk])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["BRK-B"])
+
+    def test_non_common_suffixes_are_not_plain_but_class_letters_are(self):
+        for t in ("BAC-PL", "XYZ.PRA", "ABC-WT", "ABC-U", "ABC-R", "ABC.WS", "TOOLONG"):
+            self.assertFalse(P.is_plain_ticker(t), t)
+        for t in ("BRK-B", "BF.B", "AAPL", "GOOG"):
+            self.assertTrue(P.is_plain_ticker(t), t)
+
     def test_candidate_without_revenue_or_with_zero_revenue_is_not_taken(self):
         c = [cand("CO", "7370", 1e9), cand("NONE", "7370", None), cand("ZERO", "7370", 0), cand("A", "7370", 1e9)]
         self.assertEqual([p["ticker"] for p in run(c)["peers"]], ["A"])

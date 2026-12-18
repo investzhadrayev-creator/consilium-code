@@ -378,6 +378,39 @@ class TestMain(unittest.TestCase):
             self.assertIn("NAM", _read(os.path.join(d, "PEERS_%s_v3.md" % AS_OF)))
 
 
+class TestWarningsVisible(unittest.TestCase):
+    def _run(self, sic_as_of, graph_as_of):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ):
+            os.environ.pop("SEC_USER_AGENT", None)
+            cands, m, al = TestMain()._files(d)
+            sm = _load(m)
+            sm["as_of"] = sic_as_of
+            with open(m, "w", encoding="utf-8") as f:
+                json.dump(sm, f)
+            gp = os.path.join(d, "g.json")
+            with open(gp, "w", encoding="utf-8") as f:
+                json.dump(mk_graph([("TTT", "0000000001", "NAM", "0000000003")], as_of=graph_as_of), f)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                P.main(["--as-of", AS_OF, "--tickers", "TTT", "--sic-map", m, "--override", os.path.join(d, "no.csv"), "--out-dir", d,
+                        "--graph", gp])
+            return _load(os.path.join(d, "PEERS_%s_v3.json" % AS_OF)), _read(os.path.join(d, "PEERS_%s_v3.md" % AS_OF))
+
+    def test_every_warning_of_the_json_is_in_a_block_at_the_top_of_the_md(self):
+        v3, md = self._run("2026-01-01", "2026-02-02")
+        self.assertEqual(len(v3["warnings"]), 2)
+        self.assertIn("## Предупреждения", md)
+        self.assertLess(md.index("## Предупреждения"), md.index("## TTT"))
+        for w in v3["warnings"]:
+            self.assertIn(w, md)
+            self.assertLess(md.index(w), md.index("## TTT"))
+        self.assertIn("дата графа (2026-02-02)", md)
+
+    def test_no_warnings_no_block(self):
+        v3, md = self._run(AS_OF, AS_OF)
+        self.assertEqual(v3["warnings"], [])
+        self.assertNotIn("Предупреждения", md)
+
+
 class TestMainTicker(unittest.TestCase):
     def test_earlier_in_company_tickers_wins_when_plain(self):
         r = P.representatives([cand("AAB", "X", cik="0000000009", order=5), cand("AAA", "X", cik="0000000009", order=9)])
@@ -462,6 +495,51 @@ class TestPlausibility(unittest.TestCase):
             chk = P.make_revenue_check(lambda u: {"x": 1}, AS_OF, d)({"ticker": "NOF", "cik": "1", "revenue": 103.5e9})
         self.assertEqual(chk["status"], "unverified")
         self.assertIn("выручка не сверена", chk["reason"])
+
+    def _ends(self, *gaps):
+        import datetime as dt
+        e = [dt.date(2026, 1, 1)]
+        for g in gaps:
+            e.append(e[-1] + dt.timedelta(days=g))
+        return tuple(x.isoformat() for x in e)
+
+    def _ttm(self, ends):
+        with tempfile.TemporaryDirectory() as d:
+            qfile(d, "NC", [20e9] * 4, ends=ends)
+            return P.plausibility({"ticker": "NC", "revenue": 80e9}, AS_OF, d)
+
+    def test_four_quarters_not_in_a_row_are_a_named_reason_not_a_sum(self):
+        r = self._ttm(self._ends(100, 100, 126))          # соседние в пределах, но весь срез шире 300
+        self.assertEqual(r["status"], "unverified")
+        self.assertIn("кварталы не подряд", r["reason"])
+        self.assertIn("выручка не сверена", r["reason"])
+        r = self._ttm(self._ends(300, 10, 10))            # дыра между первым и вторым
+        self.assertIn("кварталы не подряд", r["reason"])
+        self.assertNotIn("ttm_revenue", r)
+
+    def test_quarter_gap_exactly_125_and_span_exactly_300_pass_just_over_fails(self):
+        self.assertEqual(self._ttm(self._ends(125, 50, 50))["status"], "ok")
+        self.assertEqual(self._ttm(self._ends(100, 100, 100))["status"], "ok")
+        self.assertIn("кварталы не подряд", self._ttm(self._ends(126, 50, 50))["reason"])
+        self.assertIn("кварталы не подряд", self._ttm(self._ends(101, 100, 100))["reason"])
+
+    def test_verify_not_in_a_row_is_unverified_not_mismatch_not_ok(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(P, "compare_revenue", return_value={"status": "ok"}):
+            qfile(d, "NC", [20e9] * 4, ends=self._ends(200, 10, 10))
+            chk = P.make_revenue_check(lambda u: {"x": 1}, AS_OF, d)({"ticker": "NC", "cik": "1", "revenue": 80e9})
+        self.assertEqual(chk["status"], "unverified")
+        self.assertIn("кварталы не подряд", chk["reason"])
+
+    def test_verify_without_as_of_is_unverified_with_reason_not_silently_ok(self):
+        with mock.patch.object(P, "compare_revenue", return_value={"status": "ok"}):
+            chk = P.make_revenue_check(lambda u: {"x": 1}, None, None)({"ticker": "AA", "cik": "1", "revenue": 1e9})
+        self.assertEqual(chk["status"], "unverified")
+        self.assertEqual(chk["reason"], "дата as-of не передана: правдоподобие выручки не проверено")
+
+    def test_verify_without_as_of_keeps_an_annual_mismatch(self):
+        with mock.patch.object(P, "compare_revenue", return_value={"status": "mismatch", "reason": "r"}):
+            chk = P.make_revenue_check(lambda u: {"x": 1}, None, None)({"ticker": "AA", "cik": "1", "revenue": 1e9})
+        self.assertEqual(chk["status"], "mismatch")
 
     def test_candidate_with_mismatch_is_not_taken_in_graph_merge_and_reason_is_recorded(self):
         with tempfile.TemporaryDirectory() as d:

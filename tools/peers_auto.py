@@ -276,6 +276,9 @@ def compare_revenue(c, facts):
 PLAUSIBILITY_REVENUE = 50e9        # выше этой выручки из сводного среза проверяем по четырём последним кварталам
 PLAUSIBILITY_RATIO = 3.0
 NOT_RECONCILED = "выручка не сверена"
+NO_AS_OF = "дата as-of не передана: правдоподобие выручки не проверено"
+QUARTERS_SPAN_DAYS = 300          # от period_end первого до последнего из четырёх кварталов
+QUARTERS_GAP_DAYS = 125           # между соседними period_end
 
 
 def quarterly_ttm(path, as_of):
@@ -292,6 +295,10 @@ def quarterly_ttm(path, as_of):
     qs = sorted((q for q in qs if isinstance(q.get("period_end"), str) and q["period_end"] <= as_of), key=lambda q: q["period_end"])[-4:]
     if len(qs) < 4:
         return None, None, "в квартальных данных меньше четырёх кварталов до %s" % as_of
+    ends = [_d(q["period_end"]) for q in qs]
+    if (ends[-1] - ends[0]).days > QUARTERS_SPAN_DAYS or any((b - a).days > QUARTERS_GAP_DAYS for a, b in zip(ends, ends[1:])):
+        return None, None, "кварталы не подряд: %s (между первым и последним %d дн., порог %d; между соседними не больше %d дн.)" % (
+            ", ".join(q["period_end"] for q in qs), (ends[-1] - ends[0]).days, QUARTERS_SPAN_DAYS, QUARTERS_GAP_DAYS)
     vals = []
     for q in qs:
         cell = ((q.get("fields") or {}).get("revenue")) or {}
@@ -336,8 +343,10 @@ def make_revenue_check(get, as_of=None, qdir=None):
             res = {"status": "unverified", "reason": err or "companyfacts пусты"}
         else:
             res = compare_revenue(c, facts)
-        if as_of is None or res["status"] == "mismatch":
+        if res["status"] == "mismatch":
             return res
+        if as_of is None:                              # проверку правдоподобия не пропускаем молча
+            return dict(res, status="unverified", reason=NO_AS_OF)
         pl = plausibility(c, as_of, qdir)
         if pl["status"] == "not_needed":
             return res
@@ -704,13 +713,15 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
     return out
 
 
-def graph_md(as_of, res, status):
+def graph_md(as_of, res, status, warnings=()):
     ok = [r for r in res if "refusal" not in r]
     L = ["# Конкуренты: граф упоминаний в годовых отчётах + отрасль SEC — на %s" % as_of, "",
          "Порядок: сначала те, кто называет друг друга конкурентами, затем названные в отчёте самой компании, затем те, кто называет "
          "конкурентом её; внутри группы — ближайшие по выручке. Выручка вне диапазона 1/10…10 от выручки компании идёт после всех "
          "и берётся только чтобы набрать три. Меньше трёх — добор по отрасли SEC. Компаний со списком: %d из %d." % (len(ok), len(res)),
          "Сверка выручки кандидатов с их собственными данными: %s." % status, ""]
+    if warnings:
+        L += ["## Предупреждения"] + ["- %s" % w for w in warnings] + [""]
     for r in res:
         L.append("## %s" % r["ticker"])
         L.append("- Граф: %s" % r["layer3_status"])
@@ -874,7 +885,7 @@ def _graph_output(a, tickers, res, smap, map_src, verify, check_status, warnings
     with open(os.path.join(a.out_dir, "PEERS_%s_v3.json" % a.as_of), "w", encoding="utf-8") as f:
         json.dump(v3, f, ensure_ascii=False, indent=1)
     with open(os.path.join(a.out_dir, "PEERS_%s_v3.md" % a.as_of), "w", encoding="utf-8") as f:
-        f.write(graph_md(a.as_of, merged, check_status))
+        f.write(graph_md(a.as_of, merged, check_status, warnings))
     got3 = sum(1 for r in merged if "refusal" not in r)
     print("итог по графу: компаний со списком %d из %d" % (got3, len(merged)))
     return 0 if got3 else 4
