@@ -22,7 +22,9 @@ CONSILIUM_REPO_v4_2_<новейший>/microservice/edgar_facts.py; теги в�
   * Срез frames SEC не фильтруется по дате подачи (в нём нет поля filed): as-of выбирает только год среза
     и отсечку формы 10-Q по дате подачи (filingDate <= as-of).
   * Две строки одного CIK (классы акций) -- одна компания: в списке остаётся тикер, первый в порядке
-    company_tickers.json (поле order у кандидата; в старом SIC_MAP без order -- по алфавиту, это пишется в файл).
+    company_tickers.json (поле order у кандидата), без суффикса привилегированных бумаг/варрантов/units/прав; «не больше четырёх букв»
+    при наличии order не применяется (CMCSA, GOOGL). В старом SIC_MAP без order -- прежняя эвристика (по алфавиту, не больше четырёх
+    букв), и в выходной файл пишется предупреждение «пересоберите SIC_MAP».
   * Проверка выручки отобранных кандидатов (и самой компании) по её собственным данным companyfacts (годовой код ef):
     расхождение больше чем в 2 раза -- не берём, причина в файле. Нет данных для сверки -- кандидат остаётся
     с пометкой «не сверена», а не с молчаливым «проверено».
@@ -197,14 +199,28 @@ def is_plain_ticker(t):
     return 1 <= len(base) <= 4 and base.isalpha() and not _NON_COMMON_SUFFIX.search(t)
 
 
+NO_ORDER_WARNING = "SIC_MAP без поля order: основной тикер выбран эвристикой, пересоберите SIC_MAP"
+
+
+def has_order(cands):
+    return any(_num(c.get("order")) for c in cands)
+
+
 def representatives(cands):
-    """{cik: основной тикер-строка}. Правило: из тикеров одного CIK берётся стоящий раньше в company_tickers.json (поле order;
-    без него -- по алфавиту); если он не «простой» (is_plain_ticker), берётся ближайший по тому же порядку простой;
-    простого нет -- остаётся первый (ничего не придумываем)."""
+    """{cik: основной тикер-строка}. Есть order у тикеров CIK (порядок company_tickers.json): берётся первый по order среди тикеров
+    без суффикса привилегированных бумаг/варрантов/units/прав; «не больше четырёх букв» НЕ применяется (CMCSA, GOOGL -- обыкновенные
+    акции); все с суффиксом -- остаётся первый (ничего не придумываем). Order нет ни у кого -- прежняя эвристика: первый по алфавиту
+    «простой» тикер (is_plain_ticker, в основе не больше четырёх букв); простого нет -- первый. Об эвристике предупреждает main."""
     by_cik = {}
     for c in sorted(cands, key=_share_class_key):
         by_cik.setdefault(c["cik"], []).append(c)
-    return {cik: next((c for c in rows if is_plain_ticker(c["ticker"])), rows[0]) for cik, rows in by_cik.items()}
+    out = {}
+    for cik, rows in by_cik.items():
+        if has_order(rows):
+            out[cik] = next((c for c in rows if not _NON_COMMON_SUFFIX.search(str(c["ticker"]).upper())), rows[0])
+        else:
+            out[cik] = next((c for c in rows if is_plain_ticker(c["ticker"])), rows[0])
+    return out
 
 
 def pick_peers_ex(company, cands, n, min_revenue, verify=None):
@@ -593,27 +609,43 @@ def bad_strength_edges(graph):
     return [e for e in (graph or {}).get("edges") or [] if e.get("strength") not in STRENGTHS]
 
 
-def _pair_strength(*edges):
-    """Сила кандидата: strong только если сильны ВСЕ рёбра пары; одно слабое -- считается по слабому."""
-    return "strong" if all(e["strength"] == "strong" for e in edges) else "weak"
-
-
 def graph_candidates(cik, graph):
-    """{cik кандидата: (группа, источник)}: «mutual» -- оба ребра, «named» -- ребро T->B, «calls» -- ребро A->T.
-    Источник: у mutual -- {"own": ребро T->B, "reverse": ребро B->T, "strength"}; у остальных -- {"edge": ребро, "strength"}.
-    Сила (strength): у взаимной пары -- по слабому из двух рёбер."""
+    """{cik кандидата: (группа, источник)}. Сильное хотя бы одно ребро между компанией T и кандидатом B -- кандидат сильный.
+    «mutual» -- сильны ОБА ребра (T->B и B->T); иначе группа по сильному ребру: «named» (T называет B) либо «calls» (B называет T).
+    Слабый кандидат -- только когда слабы ВСЕ рёбра: группа по наличию рёбер (оба -- mutual, T->B -- named, B->T -- calls).
+    Источник: у mutual -- {"own": ребро T->B, "reverse": ребро B->T, "strength"}; у остальных -- {"edge": ребро, "strength"}."""
     out, inc = _edge_index(graph)
     res = {}
-    for b, e in (out.get(cik) or {}).items():
+    for b in set(out.get(cik) or {}) | set(inc.get(cik) or {}):
         if b == cik:
             continue
-        back = (inc.get(cik) or {}).get(b)
-        res[b] = ("mutual", {"own": e, "reverse": back, "strength": _pair_strength(e, back)}) if back else \
-            ("named", {"edge": e, "strength": _pair_strength(e)})
-    for a, e in (inc.get(cik) or {}).items():
-        if a != cik and a not in res:
-            res[a] = ("calls", {"edge": e, "strength": _pair_strength(e)})
+        e, back = (out.get(cik) or {}).get(b), (inc.get(cik) or {}).get(b)
+        s_e, s_b = e is not None and e["strength"] == "strong", back is not None and back["strength"] == "strong"
+        if s_e and s_b:
+            res[b] = ("mutual", {"own": e, "reverse": back, "strength": "strong"})
+        elif s_e:
+            res[b] = ("named", {"edge": e, "strength": "strong"})
+        elif s_b:
+            res[b] = ("calls", {"edge": back, "strength": "strong"})
+        elif e is not None and back is not None:
+            res[b] = ("mutual", {"own": e, "reverse": back, "strength": "weak"})
+        elif e is not None:
+            res[b] = ("named", {"edge": e, "strength": "weak"})
+        else:
+            res[b] = ("calls", {"edge": back, "strength": "weak"})
     return res
+
+
+def industry_level(company, c):
+    """Уровень отрасли кандидата относительно компании: 0 -- совпадают 4 цифры SIC, 1 -- три, 2 -- две, 3 -- не совпадает.
+    Нет кода SIC у одной из сторон -- 3 (совпадение не доказано, не подставляем «близко»)."""
+    a, b = _sic4(company), _sic4(c)
+    if not a or not b:
+        return 3
+    for lvl, k in ((0, 4), (1, 3), (2, 2)):
+        if a[:k] == b[:k]:
+            return lvl
+    return 3
 
 
 def _closeness(c, comp_rev):
@@ -631,10 +663,12 @@ def _graph_source(group, src):
 
 
 def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
-    """Итог слоя 3 по компании T (правила -- в описании PR): кандидаты из рёбер графа, порядок «взаимные -> названные T -> называющие T»
-    с близостью выручки внутри группы, выручка вне 1/10..10 от выручки T -- после всех и только до трёх; без 10-Q не берутся.
-    Сначала сильные рёбра (в диапазоне, затем вне него до трёх); слабые -- только если сильных меньше трёх, в том же порядке, до трёх;
-    меньше трёх -- добор из слоя 1; рёбер нет совсем -- слой 1 целиком (до n) с пометкой."""
+    """Итог слоя 3 по компании T. Ступени (до n по ступеням подряд):
+      1. сильные «взаимные» и «названные T» (любая отрасль) и сильные «называющие T» с уровнем отрасли 0-2;
+      2. кандидаты слоя 1 (та же отрасль SEC, близкая выручка), которых ещё нет в списке;
+      3. (только чтобы добрать до трёх) сильные «называющие T» без совпадения отрасли, затем слабые.
+    Ключ сортировки внутри ступени: уровень отрасли -> группа (mutual, named, calls) -> в диапазоне выручки 1/10..10 раньше, чем вне его
+    -> близость выручки -> тикер. Диапазон НЕ отсекает: он только ключ. Без 10-Q кандидат не берётся. Рёбер нет совсем -- ступень 2 целиком."""
     out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "notes": [], "peers": []}
     reps = representatives(smap["candidates"])
     by_t = {c["ticker"]: c for c in smap["candidates"]}
@@ -677,18 +711,19 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
     def in_range(c):
         return comp_rev is not None and _valid_revenue(c) and comp_rev / RANGE <= c["revenue"] <= comp_rev * RANGE
 
-    def order(rows):
-        return sorted(rows, key=lambda r: (GROUPS.index(r[0]), _closeness(r[2], comp_rev), r[2]["ticker"]))
+    def sort_key(r):
+        return (industry_level(comp, r[2]), GROUPS.index(r[0]), 0 if (comp_rev is None or in_range(r[2])) else 1,
+                _closeness(r[2], comp_rev), r[2]["ticker"])
 
-    # диапазон применим, только если известна выручка T; иначе все кандидаты -- одна корзина (порядок: группа, тикер)
-    def part(strength, inside):
-        return order([r for r in usable if r[1]["strength"] == strength and (inside == (comp_rev is None or in_range(r[2])))])
+    def is_stage1(r):
+        return r[1]["strength"] == "strong" and (r[0] in ("mutual", "named") or industry_level(comp, r[2]) <= 2)
 
-    strong_near, strong_far = part("strong", True), part("strong", False)
-    weak_near, weak_far = part("weak", True), part("weak", False)
+    stage1 = sorted([r for r in usable if is_stage1(r)], key=sort_key)
+    strong_rest = sorted([r for r in usable if r[1]["strength"] == "strong" and not is_stage1(r)], key=sort_key)
+    weak_rows = sorted([r for r in usable if r[1]["strength"] == "weak"], key=sort_key)
     peers, have = [], set()
 
-    def take(rows, limit):
+    def take(rows, limit, stage):
         for group, src, c in rows:
             if len(peers) >= limit:
                 return
@@ -702,37 +737,35 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
                  "revenue_accession": c.get("revenue_accession")}
             row["revenue_check"] = chk
             row["source"] = _graph_source(group, src)
+            row.update(stage=stage, group=group, strength=src["strength"], industry_level=industry_level(comp, c))
             if comp_rev is not None and not in_range(c):
                 row["out_of_range"] = True
             peers.append(row)
             have.add(c["ticker"])
 
-    take(strong_near, n)
-    graph_found = bool(usable)
-    if len(peers) < min(MIN_NAMED, n):
-        take(strong_far, min(MIN_NAMED, n))
-    strong_taken = len(peers)
-    take(weak_near, min(MIN_NAMED, n))      # слабые -- только добор до трёх: лимит take не даёт взять их, если сильных уже три
-    take(weak_far, min(MIN_NAMED, n))
-    if len(peers) > strong_taken:
-        out["notes"].append("сильных рёбер набралось %d из %d: добавлено слабых (названия рядом со словом о конкуренции): %d"
-                            % (strong_taken, min(MIN_NAMED, n), len(peers) - strong_taken))
-    if dropped:
-        out["graph_dropped"] = dropped
-    if not graph_found:
-        fill, limit = l1_peers[:n], n
-        out["notes"].append("граф не дал кандидатов: список целиком из слоя 1" if fill else "граф не дал кандидатов, и слой 1 пуст")
-    else:
-        fill, limit = l1_peers, min(MIN_NAMED, n)
-        if len(peers) < limit:
-            out["notes"].append("из графа набралось меньше %d: добрано из слоя 1" % MIN_NAMED)
-    for p in fill:
-        if len(peers) >= limit:
+    take(stage1, n, 1)
+    n_stage1 = len(peers)
+    for p in l1_peers:                                         # ступень 2: слой 1
+        if len(peers) >= n:
             break
         if p["ticker"] in have:
             continue
         have.add(p["ticker"])
-        peers.append(dict(p, source={"type": "sic", "label": SRC_SIC, "sic": l1.get("sic"), "level": l1.get("level")}))
+        lvl = industry_level(comp, {"sic": p["sic"]}) if p.get("sic") else None
+        peers.append(dict(p, source={"type": "sic", "label": SRC_SIC, "sic": l1.get("sic"), "level": l1.get("level")},
+                          stage=2, group="sic", strength=None, industry_level=lvl))
+    n_stage2 = len(peers) - n_stage1
+    take(strong_rest + weak_rows, min(MIN_NAMED, n), 3)       # ступень 3: только чтобы добрать до трёх
+    n_weak = sum(1 for p in peers[n_stage1 + n_stage2:] if p["strength"] == "weak")
+    if n_weak:
+        out["notes"].append("сильных связей набралось %d из %d: добавлено слабых (названия рядом со словом о конкуренции): %d"
+                            % (len(peers) - n_stage2 - n_weak, min(MIN_NAMED, n), n_weak))
+    if dropped:
+        out["graph_dropped"] = dropped
+    if not usable:
+        out["notes"].append("граф не дал кандидатов: список целиком из слоя 1" if n_stage2 else "граф не дал кандидатов, и слой 1 пуст")
+    elif n_stage1 < min(MIN_NAMED, n) and n_stage2:
+        out["notes"].append("из графа набралось меньше %d: добрано из слоя 1" % MIN_NAMED)
     out["peers"] = peers
     if not peers:
         out["refusal"] = {"reason": "ни граф, ни слой 1 не дали конкурентов: " + out["layer3_status"] +
@@ -743,10 +776,11 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
 def graph_md(as_of, res, status, warnings=()):
     ok = [r for r in res if "refusal" not in r]
     L = ["# Конкуренты: граф упоминаний в годовых отчётах + отрасль SEC — на %s" % as_of, "",
-         "Сначала идут сильные связи (прямое «конкурируем с…» или список конкурентов); слабые — только если сильных меньше трёх. "
-         "Порядок: сначала те, кто называет друг друга конкурентами, затем названные в отчёте самой компании, затем те, кто называет "
-         "конкурентом её; внутри группы — ближайшие по выручке. Выручка вне диапазона 1/10…10 от выручки компании идёт после всех "
-         "и берётся только чтобы набрать три. Меньше трёх — добор по отрасли SEC. Компаний со списком: %d из %d." % (len(ok), len(res)),
+         "Ступень 1: сильные связи — те, кто называет друг друга конкурентами, названные самой компанией (любая отрасль) и те, кто "
+         "называет конкурентом её, если отрасль SEC совпадает хотя бы на две цифры; внутри ступени — уровень отрасли (0 — четыре цифры SIC, "
+         "1 — три, 2 — две, 3 — не совпадает), группа, выручка в диапазоне 1/10…10 раньше, чем вне его, близость выручки. "
+         "Ступень 2: та же отрасль SEC и близкая выручка. Ступень 3 (только чтобы набрать три): сильные без совпадения отрасли, затем слабые. "
+         "Компаний со списком: %d из %d." % (len(ok), len(res)),
          "Сверка выручки кандидатов с их собственными данными: %s." % status, ""]
     if warnings:
         L += ["## Предупреждения"] + ["- %s" % w for w in warnings] + [""]
@@ -771,7 +805,10 @@ def graph_md(as_of, res, status, warnings=()):
             chk = p.get("revenue_check") or {}
             warn = "; выручка не сверена: %s" % chk["reason"] if chk.get("status") == "unverified" else ""
             rng = "; выручка вне диапазона 1/10…10" if p.get("out_of_range") else ""
-            L.append("- %s (%s) — %s%s%s" % (p["ticker"], _money(p.get("revenue")), tail, rng, warn))
+            meta = "ступень %s, группа %s, сила %s, уровень отрасли %s" % (
+                p.get("stage"), src["type"], STRENGTH_RU.get(p.get("strength"), "не применимо"),
+                "не определён" if p.get("industry_level") is None else p["industry_level"])
+            L.append("- %s (%s) [%s] — %s%s%s" % (p["ticker"], _money(p.get("revenue")), meta, tail, rng, warn))
         for d in r.get("graph_dropped") or []:
             L.append("- Кандидат не взят: %s — %s" % (d.get("ticker") or d.get("cik"), d["reason"]))
         L.append("")
@@ -849,6 +886,9 @@ def main(argv, get=None):
         map_src = os.path.join(a.out_dir, "SIC_MAP_%s.json" % a.as_of)
         with open(map_src, "w", encoding="utf-8") as f:
             json.dump(smap, f, ensure_ascii=False, indent=1)
+    if smap.get("candidates") and not has_order(smap["candidates"]):
+        warnings.append(NO_ORDER_WARNING)
+        print("ПРЕДУПРЕЖДЕНИЕ: " + NO_ORDER_WARNING, file=sys.stderr, flush=True)
     override = read_override(a.override)
     if get is None and os.environ.get("SEC_USER_AGENT"):
         get = ef._get
@@ -879,7 +919,7 @@ def main(argv, get=None):
         nby = _named_by_ticker(named_doc)
         l1 = {r["ticker"]: r for r in res}
         merged = [merge_company(t, l1[t], nby.get(t), smap, a.n, verify) for t in tickers]
-        v2 = {"as_of": a.as_of, "n": a.n, "min_named": MIN_NAMED, "sic_map": map_src, "named_file": a.named,
+        v2 = {"as_of": a.as_of, "n": a.n, "min_named": MIN_NAMED, "sic_map": map_src, "named_file": a.named, "warnings": warnings,
               "revenue_check": check_status, "companies": merged}
         with open(os.path.join(a.out_dir, "PEERS_%s_v2.json" % a.as_of), "w", encoding="utf-8") as f:
             json.dump(v2, f, ensure_ascii=False, indent=1)

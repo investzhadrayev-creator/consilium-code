@@ -109,12 +109,18 @@ def read_aliases(path):
 
 # ---------------------------------------------------------------- текст отчёта
 
+# Строчные теги (текст внутри слова может лежать в соседних span/ix:*): граница такого тега -- не пробел. Остальные теги -- пробел.
+_INLINE_TAG = re.compile(r"(?is)</?(?:span|a|b|i|u|em|strong|font|sup|sub|small|big|ix:[a-z]+)(?=[\s/>])[^>]*>")
+
+
 def html_to_text(raw):
     raw = re.sub(r"(?is)<ix:header>.*?</ix:header>", " ", raw)
     raw = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", raw)
     raw = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li|h[1-6]|table)>", "\n", raw)
+    raw = _INLINE_TAG.sub("", raw)     # строчные теги слово не разрывают: «i</span><span>ncluding» -- одно слово, как в браузере
     raw = re.sub(r"(?s)<[^>]+>", " ", raw)
     lines = [re.sub(r"[ \t\r\f\v]+", " ", ln).strip() for ln in html.unescape(raw).replace(" ", " ").split("\n")]
+    lines = [re.sub(r"^([•·◦▪])(?=\S)", r"\1 ", ln) for ln in lines]      # маркер списка в своём span не склеивается с пунктом
     return "\n".join(ln for ln in lines if ln)
 
 
