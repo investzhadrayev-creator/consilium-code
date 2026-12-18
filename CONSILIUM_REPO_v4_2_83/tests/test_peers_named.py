@@ -392,10 +392,11 @@ class TestMerge(unittest.TestCase):
 class TestLayer1Defects(unittest.TestCase):
     def test_share_class_ticker_is_first_in_company_tickers_order_not_alphabetical(self):
         co = cand("CO", "Company One Inc", 1e9)
-        x = cand("XYZ", "Block Inc", 1e9, cik="0000099999", order=5)
-        bsq = cand("BSQKZ", "Block Inc", 1e9, cik="0000099999", order=900)
+        # оба тикера «простые» (правило основного тикера их не различает): решает только порядок company_tickers.json
+        x = cand("ZZZ", "Block Inc", 1e9, cik="0000099999", order=5)
+        bsq = cand("AAA", "Block Inc", 1e9, cik="0000099999", order=900)
         r = P.build_company("CO", smap([co, bsq, x]), 5, None)
-        self.assertEqual([p["ticker"] for p in r["peers"]], ["XYZ"])
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["ZZZ"])
 
     def test_old_map_without_order_falls_back_to_alphabet_and_says_so(self):
         co = cand("CO", "Company One Inc", 1e9)
