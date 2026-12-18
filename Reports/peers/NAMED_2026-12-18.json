@@ -1,0 +1,1002 @@
+{
+ "as_of": "2026-12-18",
+ "sic_map": "Reports/peers/SIC_MAP_2026-12-18.json",
+ "aliases_file": "/home/runner/work/consilium-code/consilium-code/config/brand_aliases.csv",
+ "aliases_count": 63,
+ "tickers_list_available": true,
+ "companies": [
+  {
+   "ticker": "ADBE",
+   "cik": "0000796343",
+   "name": "ADOBE INC.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-01-15",
+    "accession": "0000796343-26-000003",
+    "primary_document": "adbe-20251128.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/796343/000079634326000003/adbe-20251128.htm"
+   },
+   "refusal": {
+    "reason": "в части «Business» не найден заголовок Competition/Competitive/Competitors с текстом под ним"
+   }
+  },
+  {
+   "ticker": "AMZN",
+   "cik": "0001018724",
+   "name": "AMAZON COM INC",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-06",
+    "accession": "0001018724-26-000004",
+    "primary_document": "amzn-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1018724/000101872426000004/amzn-20251231.htm"
+   },
+   "section_chars": 3255,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "ASTS",
+   "cik": "0001780312",
+   "name": "AST SpaceMobile, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-03-02",
+    "accession": "0001780312-26-000006",
+    "primary_document": "asts-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1780312/000178031226000006/asts-20251231.htm"
+   },
+   "section_chars": 5989,
+   "named": [
+    {
+     "ticker": "T",
+     "name": "AT&T INC.",
+     "matched_by": {
+      "kind": "name",
+      "key": "AT&T"
+     },
+     "sentence": "reements with MNOs Enabling Access to Key Markets and Potentially Large Number of Subscribers: We believe our definitive commercial agreements with AT&T and Verizon provide us a significant opportunity to provide SpaceMobile Service to the majority of end-users in the United States. Similarly, our d",
+     "accession": "0001780312-26-000006"
+    },
+    {
+     "ticker": "BSQKZ",
+     "name": "Block, Inc.",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Block"
+     },
+     "sentence": "We own the IP and control the manufacturing process either internally or through third-party contract manufacturers for approximately 95% of all the sub-systems used in our Block 2 BB satellites.",
+     "accession": "0001780312-26-000006"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "AVGO",
+   "cik": "0001730168",
+   "name": "Broadcom Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-12-16",
+    "accession": "0001730168-26-000094",
+    "primary_document": "avgo-20261101.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016826000094/avgo-20261101.htm"
+   },
+   "section_chars": 1538,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "CBRS",
+   "cik": "0002021728",
+   "name": "Cerebras Systems Inc.",
+   "refusal": {
+    "reason": "10-K с датой подачи не позже 2026-12-18 не найден среди последних подач эмитента"
+   }
+  },
+  {
+   "ticker": "CELH",
+   "cik": "0001341766",
+   "name": "Celsius Holdings, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-03-02",
+    "accession": "0001341766-26-000024",
+    "primary_document": "celh-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1341766/000134176626000024/celh-20251231.htm"
+   },
+   "section_chars": 569,
+   "named": [
+    {
+     "ticker": "MNST",
+     "name": "Monster Beverage Corp",
+     "matched_by": {
+      "kind": "name",
+      "key": "Monster Beverage"
+     },
+     "sentence": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors.",
+     "accession": "0001341766-26-000024"
+    },
+    {
+     "ticker": "KO",
+     "name": "COCA COLA CO",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Coca-Cola"
+     },
+     "sentence": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors.",
+     "accession": "0001341766-26-000024"
+    },
+    {
+     "ticker": "KDP",
+     "name": "Keurig Dr Pepper Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Keurig Dr Pepper"
+     },
+     "sentence": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors.",
+     "accession": "0001341766-26-000024"
+    },
+    {
+     "ticker": "SBUX",
+     "name": "STARBUCKS CORP",
+     "matched_by": {
+      "kind": "name",
+      "key": "Starbucks"
+     },
+     "sentence": "Our direct competitors in the functional energy drink sector include but are not limited to Monster Beverage Corporation, Red Bull GmbH, The Coca-Cola Company, Pepsi, Keurig Dr Pepper Inc., Nestlé S.A., BlueTriton Brands, Starbucks Corporation, Congo Brands and Molson Coors.",
+     "accession": "0001341766-26-000024"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "DLO",
+   "cik": "0001846832",
+   "name": "dLocal Ltd",
+   "refusal": {
+    "reason": "годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)"
+   }
+  },
+  {
+   "ticker": "EAT",
+   "cik": "0000703351",
+   "name": "BRINKER INTERNATIONAL, INC",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-08-19",
+    "accession": "0000703351-26-000029",
+    "primary_document": "eat-20260624.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/703351/000070335126000029/eat-20260624.htm"
+   },
+   "refusal": {
+    "reason": "в части «Business» не найден заголовок Competition/Competitive/Competitors с текстом под ним"
+   }
+  },
+  {
+   "ticker": "FOUR",
+   "cik": "0001794669",
+   "name": "Shift4 Payments, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-27",
+    "accession": "0001794669-26-000010",
+    "primary_document": "four-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1794669/000179466926000010/four-20251231.htm"
+   },
+   "section_chars": 1041,
+   "named": [
+    {
+     "ticker": "FISV",
+     "name": "FISERV INC",
+     "matched_by": {
+      "kind": "name",
+      "key": "Fiserv"
+     },
+     "sentence": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast).",
+     "accession": "0001794669-26-000010"
+    },
+    {
+     "ticker": "GPN",
+     "name": "GLOBAL PAYMENTS INC",
+     "matched_by": {
+      "kind": "name",
+      "key": "Global Payments"
+     },
+     "sentence": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast).",
+     "accession": "0001794669-26-000010"
+    },
+    {
+     "ticker": "SHOP",
+     "name": "SHOPIFY INC.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Shopify"
+     },
+     "sentence": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast).",
+     "accession": "0001794669-26-000010"
+    },
+    {
+     "ticker": "BSQKZ",
+     "name": "Block, Inc.",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Square"
+     },
+     "sentence": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast).",
+     "accession": "0001794669-26-000010"
+    },
+    {
+     "ticker": "TOST",
+     "name": "Toast, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Toast"
+     },
+     "sentence": "For certain services and solutions, including end-to-end payments, we compete with non-integrated payment processors (such as Chase Paymentech, Elavon, Worldpay, Fiserv and Global Payments) and integrated payment providers (such as Adyen, Lightspeed, Shopify, Square and Toast).",
+     "accession": "0001794669-26-000010"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "GOOG",
+   "cik": "0001652044",
+   "name": "Alphabet Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-05",
+    "accession": "0001652044-26-000018",
+    "primary_document": "goog-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000018/goog-20251231.htm"
+   },
+   "section_chars": 2365,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "IONQ",
+   "cik": "0001824920",
+   "name": "IonQ, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-25",
+    "accession": "0001193125-26-071562",
+    "primary_document": "ionq-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1824920/000119312526071562/ionq-20251231.htm"
+   },
+   "section_chars": 4342,
+   "named": [
+    {
+     "ticker": "GOOG",
+     "name": "Alphabet Inc.",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Google"
+     },
+     "sentence": "Large technology companies such as Google and IBM, and startup companies such as Rigetti Computing, are adopting a superconducting circuit technology approach, in which small amounts of electrical current circulate in a loop of superconducting material (usually metal where the electrical resistance",
+     "accession": "0001193125-26-071562"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "ISRG",
+   "cik": "0001035267",
+   "name": "INTUITIVE SURGICAL INC",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-03",
+    "accession": "0001035267-26-000010",
+    "primary_document": "isrg-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1035267/000103526726000010/isrg-20251231.htm"
+   },
+   "section_chars": 622,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "LLY",
+   "cik": "0000059478",
+   "name": "ELI LILLY & Co",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-12",
+    "accession": "0000059478-26-000013",
+    "primary_document": "lly-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/59478/000005947826000013/lly-20251231.htm"
+   },
+   "section_chars": 2735,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "MA",
+   "cik": "0001141391",
+   "name": "Mastercard Inc",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-11",
+    "accession": "0001141391-26-000013",
+    "primary_document": "ma-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1141391/000114139126000013/ma-20251231.htm"
+   },
+   "section_chars": 1148,
+   "named": [
+    {
+     "ticker": "V",
+     "name": "VISA INC.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Visa"
+     },
+     "sentence": "We compete worldwide with payments networks such as Visa, American Express, JCB, China UnionPay and Discover, among others.",
+     "accession": "0001141391-26-000013"
+    },
+    {
+     "ticker": "AXP",
+     "name": "AMERICAN EXPRESS CO",
+     "matched_by": {
+      "kind": "name",
+      "key": "American Express"
+     },
+     "sentence": "We compete worldwide with payments networks such as Visa, American Express, JCB, China UnionPay and Discover, among others.",
+     "accession": "0001141391-26-000013"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "MELI",
+   "cik": "0001099590",
+   "name": "MERCADOLIBRE INC",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-25",
+    "accession": "0001099590-26-000006",
+    "primary_document": "meli-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1099590/000109959026000006/meli-20251231.htm"
+   },
+   "section_chars": 2479,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "META",
+   "cik": "0001326801",
+   "name": "Meta Platforms, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-01-29",
+    "accession": "0001628280-26-003942",
+    "primary_document": "meta-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1326801/000162828026003942/meta-20251231.htm"
+   },
+   "section_chars": 1535,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "MP",
+   "cik": "0001801368",
+   "name": "MP Materials Corp. / DE",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-26",
+    "accession": "0001801368-26-000008",
+    "primary_document": "mp-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1801368/000180136826000008/mp-20251231.htm"
+   },
+   "section_chars": 931,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "MSFT",
+   "cik": "0000789019",
+   "name": "MICROSOFT CORP",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-07-29",
+    "accession": "0001193125-26-323660",
+    "primary_document": "msft-20260630.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm"
+   },
+   "section_chars": 1313,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "NBIS",
+   "cik": "0001513845",
+   "name": "Nebius Group N.V.",
+   "refusal": {
+    "reason": "годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)"
+   }
+  },
+  {
+   "ticker": "NFLX",
+   "cik": "0001065280",
+   "name": "NETFLIX INC",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-01-23",
+    "accession": "0001065280-26-000034",
+    "primary_document": "nflx-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1065280/000106528026000034/nflx-20251231.htm"
+   },
+   "refusal": {
+    "reason": "в части «Business» не найден заголовок Competition/Competitive/Competitors с текстом под ним"
+   }
+  },
+  {
+   "ticker": "NVDA",
+   "cik": "0001045810",
+   "name": "NVIDIA CORP",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-25",
+    "accession": "0001045810-26-000021",
+    "primary_document": "nvda-20260125.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm"
+   },
+   "section_chars": 597,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "NVO",
+   "cik": "0000353278",
+   "name": "NOVO NORDISK A S",
+   "refusal": {
+    "reason": "годового отчёта 10-K нет (подаёт 20-F/40-F -- иностранный эмитент)"
+   }
+  },
+  {
+   "ticker": "OKLO",
+   "cik": "0001849056",
+   "name": "Oklo Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-03-17",
+    "accession": "0001628280-26-018698",
+    "primary_document": "oklo-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1849056/000162828026018698/oklo-20251231.htm"
+   },
+   "section_chars": 1146,
+   "named": [
+    {
+     "ticker": "FOSL",
+     "name": "Fossil Group, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Fossil"
+     },
+     "sentence": "• Fossil fuels with carbon capture — Sources provide firm, baseload power but require carbon capture technology to provide clean power.",
+     "accession": "0001628280-26-018698"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "ORCL",
+   "cik": "0001341439",
+   "name": "ORACLE CORP",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-06-22",
+    "accession": "0001193125-26-277521",
+    "primary_document": "orcl-20260531.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1341439/000119312526277521/orcl-20260531.htm"
+   },
+   "section_chars": 2088,
+   "named": [
+    {
+     "ticker": "ADBE",
+     "name": "ADOBE INC.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Adobe"
+     },
+     "sentence": "are and hardware offerings compete directly with certain offerings from some of the largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microso",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "GOOG",
+     "name": "Alphabet Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Alphabet"
+     },
+     "sentence": "mpete directly with certain offerings from some of the largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, I",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "AMZN",
+     "name": "AMAZON COM INC",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Amazon"
+     },
+     "sentence": "with certain offerings from some of the largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "CSCO",
+     "name": "CISCO SYSTEMS, INC.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Cisco Systems"
+     },
+     "sentence": "s from some of the largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other com",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "INTC",
+     "name": "INTEL CORP",
+     "matched_by": {
+      "kind": "name",
+      "key": "Intel"
+     },
+     "sentence": "e largest and most competitive companies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewle",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "IBM",
+     "name": "INTERNATIONAL BUSINESS MACHINES CORP",
+     "matched_by": {
+      "kind": "name",
+      "key": "International Business Machines"
+     },
+     "sentence": "ompanies in the world, including Adobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workda",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "MSFT",
+     "name": "MICROSOFT CORP",
+     "matched_by": {
+      "kind": "name",
+      "key": "Microsoft"
+     },
+     "sentence": "dobe Systems Incorporated, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workday, Inc. In addition, due to the lo",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "CRM",
+     "name": "Salesforce, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Salesforce"
+     },
+     "sentence": "ed, Alphabet Inc., Amazon.com, Inc., Cisco Systems, Inc., Intel Corporation, International Business Machines Corporation, Microsoft Corporation, Salesforce, Inc. and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workday, Inc. In addition, due to the low barriers to entry in",
+     "accession": "0001193125-26-277521"
+    },
+    {
+     "ticker": "WDAY",
+     "name": "Workday, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Workday"
+     },
+     "sentence": "and SAP SE, as well as other companies like Hewlett-Packard Enterprise and Workday, Inc.",
+     "accession": "0001193125-26-277521"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "OSCR",
+   "cik": "0001568651",
+   "name": "Oscar Health, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-13",
+    "accession": "0001568651-26-000011",
+    "primary_document": "oscr-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1568651/000156865126000011/oscr-20251231.htm"
+   },
+   "refusal": {
+    "reason": "в части «Business» не найден заголовок Competition/Competitive/Competitors с текстом под ним"
+   }
+  },
+  {
+   "ticker": "PLTR",
+   "cik": "0001321655",
+   "name": "Palantir Technologies Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-17",
+    "accession": "0001321655-26-000011",
+    "primary_document": "pltr-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1321655/000132165526000011/pltr-20251231.htm"
+   },
+   "section_chars": 1036,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "RDDT",
+   "cik": "0001713445",
+   "name": "Reddit, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-06",
+    "accession": "0001713445-26-000022",
+    "primary_document": "rddt-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1713445/000171344526000022/rddt-20251231.htm"
+   },
+   "section_chars": 1474,
+   "named": [
+    {
+     "ticker": "PPLI",
+     "name": "People Inc",
+     "matched_by": {
+      "kind": "name",
+      "key": "People"
+     },
+     "sentence": "People may choose to spend their time using other products when looking to fulfill the needs Reddit provides, such as being entertained, seeking information, diving into current events, exploring passions and hobbies, or peer-to-peer commerce.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "GOOG",
+     "name": "Alphabet Inc.",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Google"
+     },
+     "sentence": "• For Seeking Information —Google, Amazon, YouTube, Wikipedia, X, other news sites, and LLMs like ChatGPT, Gemini, and Anthropic.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "AMZN",
+     "name": "AMAZON COM INC",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Amazon"
+     },
+     "sentence": "• For Seeking Information —Google, Amazon, YouTube, Wikipedia, X, other news sites, and LLMs like ChatGPT, Gemini, and Anthropic.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "META",
+     "name": "Meta Platforms, Inc.",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Meta"
+     },
+     "sentence": "• For Entertainment —Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "SNAP",
+     "name": "Snap Inc",
+     "matched_by": {
+      "kind": "name",
+      "key": "Snap"
+     },
+     "sentence": "• For Entertainment —Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "RBLX",
+     "name": "Roblox Corp",
+     "matched_by": {
+      "kind": "name",
+      "key": "Roblox"
+     },
+     "sentence": "• For Entertainment —Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "PINS",
+     "name": "PINTEREST, INC.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Pinterest"
+     },
+     "sentence": "• For Passions and Hobbies —Facebook Groups, Discord, X, and Pinterest.",
+     "accession": "0001713445-26-000022"
+    },
+    {
+     "ticker": "ETSY",
+     "name": "ETSY INC",
+     "matched_by": {
+      "kind": "name",
+      "key": "Etsy"
+     },
+     "sentence": "• For Peer-to-peer Commerce —Facebook Marketplace, Nextdoor, Craigslist, Poshmark, Etsy, and Roblox.",
+     "accession": "0001713445-26-000022"
+    }
+   ],
+   "named_without_sec": [
+    {
+     "alias": "TikTok",
+     "note": "названа, но без отчётности SEC",
+     "sentence": "• For Entertainment —Meta (including Facebook, Instagram, Threads, and WhatsApp), YouTube, Snap, X, TikTok, Roblox, and Twitch."
+    },
+    {
+     "alias": "Anthropic",
+     "note": "названа, но без отчётности SEC",
+     "sentence": "• For Seeking Information —Google, Amazon, YouTube, Wikipedia, X, other news sites, and LLMs like ChatGPT, Gemini, and Anthropic."
+    }
+   ],
+   "excluded": []
+  },
+  {
+   "ticker": "RKLB",
+   "cik": "0001819994",
+   "name": "Rocket Lab Corp",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-26",
+    "accession": "0001819994-26-000013",
+    "primary_document": "rklb-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1819994/000181999426000013/rklb-20251231.htm"
+   },
+   "refusal": {
+    "reason": "в части «Business» не найден заголовок Competition/Competitive/Competitors с текстом под ним"
+   }
+  },
+  {
+   "ticker": "SHOP",
+   "cik": "0001594805",
+   "name": "SHOPIFY INC.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-11",
+    "accession": "0001594805-26-000007",
+    "primary_document": "shop-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1594805/000159480526000007/shop-20251231.htm"
+   },
+   "section_chars": 1552,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "SMR",
+   "cik": "0001822966",
+   "name": "NUSCALE POWER Corp",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-26",
+    "accession": "0001822966-26-000018",
+    "primary_document": "smr-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1822966/000182296626000018/smr-20251231.htm"
+   },
+   "section_chars": 6867,
+   "named": [
+    {
+     "ticker": "TISI",
+     "name": "TEAM INC",
+     "matched_by": {
+      "kind": "name",
+      "key": "Team"
+     },
+     "sentence": "Visionary Management Team.",
+     "accession": "0001822966-26-000018"
+    },
+    {
+     "ticker": "GE",
+     "name": "GENERAL ELECTRIC CO",
+     "matched_by": {
+      "kind": "name",
+      "key": "General Electric"
+     },
+     "sentence": "The Company's executives have extensive prior management experience in nuclear and engineering organizations, such as the NRC, United States Navy, DOE, General Electric Company, Exelon Corporation, Framatome and others.",
+     "accession": "0001822966-26-000018"
+    },
+    {
+     "ticker": "EXC",
+     "name": "EXELON CORP",
+     "matched_by": {
+      "kind": "name",
+      "key": "Exelon"
+     },
+     "sentence": "The Company's executives have extensive prior management experience in nuclear and engineering organizations, such as the NRC, United States Navy, DOE, General Electric Company, Exelon Corporation, Framatome and others.",
+     "accession": "0001822966-26-000018"
+    },
+    {
+     "ticker": "FOSL",
+     "name": "Fossil Group, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Fossil"
+     },
+     "sentence": "Fossil Fuels.",
+     "accession": "0001822966-26-000018"
+    }
+   ],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "SNPS",
+   "cik": "0000883241",
+   "name": "SYNOPSYS INC",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-12-17",
+    "accession": "0000883241-26-000027",
+    "primary_document": "snps-20261031.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/883241/000088324126000027/snps-20261031.htm"
+   },
+   "section_chars": 1603,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "SOFI",
+   "cik": "0001818874",
+   "name": "SoFi Technologies, Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-17",
+    "accession": "0001818874-26-000013",
+    "primary_document": "sofi-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1818874/000181887426000013/sofi-20251231.htm"
+   },
+   "section_chars": 1541,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "SPCX",
+   "cik": "0001181412",
+   "name": "SPACE EXPLORATION TECHNOLOGIES CORP",
+   "refusal": {
+    "reason": "10-K с датой подачи не позже 2026-12-18 не найден среди последних подач эмитента"
+   }
+  },
+  {
+   "ticker": "SPGI",
+   "cik": "0000064040",
+   "name": "S&P Global Inc.",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-11",
+    "accession": "0000064040-26-000013",
+    "primary_document": "spgi-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/64040/000006404026000013/spgi-20251231.htm"
+   },
+   "section_chars": 1003,
+   "named": [],
+   "named_without_sec": [],
+   "excluded": []
+  },
+  {
+   "ticker": "UBER",
+   "cik": "0001543151",
+   "name": "Uber Technologies, Inc",
+   "filing": {
+    "form": "10-K",
+    "filed": "2026-02-13",
+    "accession": "0001543151-26-000015",
+    "primary_document": "uber-20251231.htm",
+    "url": "https://www.sec.gov/Archives/edgar/data/1543151/000154315126000015/uber-20251231.htm"
+   },
+   "section_chars": 2425,
+   "named": [
+    {
+     "ticker": "LYFT",
+     "name": "Lyft, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Lyft"
+     },
+     "sentence": "We also compete with other ridesharing companies for Drivers and Riders, including Bolt, Didi, Lyft, and Ola.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "GOOG",
+     "name": "Alphabet Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Alphabet"
+     },
+     "sentence": "There are also a number of companies developing and introducing autonomous vehicles and technologies that either are competing with us or may compete with us in the future, including Alphabet (Waymo), Amazon (Zoox), and Tesla.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "AMZN",
+     "name": "AMAZON COM INC",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Amazon"
+     },
+     "sentence": "There are also a number of companies developing and introducing autonomous vehicles and technologies that either are competing with us or may compete with us in the future, including Alphabet (Waymo), Amazon (Zoox), and Tesla.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "TSLA",
+     "name": "Tesla, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "Tesla"
+     },
+     "sentence": "There are also a number of companies developing and introducing autonomous vehicles and technologies that either are competing with us or may compete with us in the future, including Alphabet (Waymo), Amazon (Zoox), and Tesla.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "DASH",
+     "name": "DoorDash, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "DoorDash"
+     },
+     "sentence": "Our Delivery offering competes with numerous companies in the meal, grocery and other delivery space in various regions for Drivers, consumers, and merchants, including DoorDash, Instacart, Gopuff, Rappi, Delivery Hero, Just Eat Takeaway, and Amazon.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "CART",
+     "name": "Maplebear Inc.",
+     "matched_by": {
+      "kind": "brand",
+      "key": "Instacart"
+     },
+     "sentence": "Our Delivery offering competes with numerous companies in the meal, grocery and other delivery space in various regions for Drivers, consumers, and merchants, including DoorDash, Instacart, Gopuff, Rappi, Delivery Hero, Just Eat Takeaway, and Amazon.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "RXO",
+     "name": "RXO, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "RXO"
+     },
+     "sentence": "Robinson, Total Quality Logistics, RXO, XPO, Echo Global Logistics, and DHL.",
+     "accession": "0001543151-26-000015"
+    },
+    {
+     "ticker": "XPO",
+     "name": "XPO, Inc.",
+     "matched_by": {
+      "kind": "name",
+      "key": "XPO"
+     },
+     "sentence": "Robinson, Total Quality Logistics, RXO, XPO, Echo Global Logistics, and DHL.",
+     "accession": "0001543151-26-000015"
+    }
+   ],
+   "named_without_sec": [
+    {
+     "alias": "Didi",
+     "note": "названа, но без отчётности SEC",
+     "sentence": "We also compete with other ridesharing companies for Drivers and Riders, including Bolt, Didi, Lyft, and Ola."
+    },
+    {
+     "alias": "Bolt",
+     "note": "названа, но без отчётности SEC",
+     "sentence": "We also compete with other ridesharing companies for Drivers and Riders, including Bolt, Didi, Lyft, and Ola."
+    }
+   ],
+   "excluded": []
+  },
+  {
+   "ticker": "VOO",
+   "refusal": {
+    "reason": "тикера нет в круге кандидатов SIC_MAP"
+   }
+  }
+ ]
+}
