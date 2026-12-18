@@ -97,6 +97,11 @@ class TestEligibility(unittest.TestCase):
         r = run(c, ticker="GOOG")
         self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["EDGE", "OK1", "OK2"])
 
+    def test_company_given_by_its_second_class_does_not_get_its_own_main_ticker_as_a_peer(self):
+        co = cand("GOOGL", "7370", 1e9, cik="0000000001")
+        c = [co, cand("GOOG", "7370", 1e9, cik="0000000001"), cand("OK1", "7370", 1e9), cand("OK2", "7370", 1e9), cand("OK3", "7370", 1e9)]
+        self.assertEqual(sorted(p["ticker"] for p in run(c, ticker="GOOGL")["peers"]), ["OK1", "OK2", "OK3"])
+
     def test_two_share_classes_of_a_candidate_are_one_company(self):
         c = [cand("CO", "7370", 1e9), cand("BRKB", "7370", 1e9, cik="0000000099"), cand("BRKA", "7370", 1e9, cik="0000000099"),
              cand("X", "7370", 1e9), cand("Y", "7370", 1e9)]
