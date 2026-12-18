@@ -17,6 +17,8 @@ CONSILIUM_REPO_v4_2_<новейший>/microservice/edgar_facts.py; теги в�
   * Выручка кандидата при нескольких тегах: первый по приоритету тег таблицы, у которого в срезе есть
     значение (в годовом коде при отсутствии одного тега на всё окно -- тоже приоритет). Тег пишется в файл.
     Нулевая и отрицательная выручка -- отсутствие (как DROP_ZERO_FIELDS в годовом коде).
+  * Выручка -- из двух срезов: календарный год as-of (Y) и предыдущий (Y-1). Есть оба -- берётся Y, один -- он;
+    год пишется у каждой компании (revenue_year), а не один на файл. Круг кандидатов -- объединение обоих срезов.
   * Срез frames SEC не фильтруется по дате подачи (в нём нет поля filed): as-of выбирает только год среза
     и отсечку формы 10-Q по дате подачи (filingDate <= as-of).
   * Две строки одного CIK (классы акций) -- одна компания: в списке остаётся тикер, первый по алфавиту.
@@ -55,7 +57,6 @@ REVENUE_TAGS = list(ef.DURATION_TAGS["revenue"])
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 FRAMES_URL = "https://data.sec.gov/api/xbrl/frames/us-gaap/%s/USD/CY%d.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK%s.json"
-FRAME_YEARS_BACK = 5
 MIN_POOL = 3
 LEVELS = (4, 3, 2)
 NOT_OPERATING = "не операционная компания (у эмитента нет кода SIC)"
@@ -87,20 +88,27 @@ def _frame(get, tag, year):
     return rows if isinstance(rows, list) else []
 
 
+def revenue_for_year(get, year):
+    """{cik: {revenue, tag, accession, year}} за один календарный год; приоритет тегов -- по таблице."""
+    out = {}
+    for tag in REVENUE_TAGS:
+        for r in _frame(get, tag, year):
+            cik = r.get("cik")
+            if cik is None or not _num(r.get("val")) or r["val"] <= 0:
+                continue
+            out.setdefault(int(cik), {"revenue": r["val"], "tag": tag, "accession": r.get("accn"), "year": year})
+    return out
+
+
 def revenue_by_cik(get, as_of):
-    """(год, {cik: {revenue, tag, accession}}): последний календарный год не позже года as-of с непустым срезом."""
-    y0 = _d(as_of).year
-    for year in range(y0, y0 - FRAME_YEARS_BACK, -1):
-        out = {}
-        for tag in REVENUE_TAGS:                        # порядок приоритета таблицы
-            for r in _frame(get, tag, year):
-                cik = r.get("cik")
-                if cik is None or not _num(r.get("val")) or r["val"] <= 0:
-                    continue
-                out.setdefault(int(cik), {"revenue": r["val"], "tag": tag, "accession": r.get("accn")})
-        if out:
-            return year, out
-    raise MapError("срез выручки пуст за %d лет до %s" % (FRAME_YEARS_BACK, as_of))
+    """((Y-1, Y), {cik: запись}): у компании есть Y -- берём Y, иначе Y-1; год пишется в запись. Оба среза пусты -- MapError."""
+    y = _d(as_of).year
+    cur, prev = revenue_for_year(get, y), revenue_for_year(get, y - 1)
+    if not cur and not prev:
+        raise MapError("срезы выручки SEC за CY%d и CY%d пусты" % (y - 1, y))
+    merged = dict(prev)
+    merged.update(cur)          # Y перекрывает Y-1
+    return (y - 1, y), merged
 
 
 def _has_10q(sub, as_of):
@@ -110,7 +118,7 @@ def _has_10q(sub, as_of):
 
 
 def build_sic_map(get, as_of, min_revenue, targets, progress=None):
-    year, rev = revenue_by_cik(get, as_of)
+    years, rev = revenue_by_cik(get, as_of)
     try:
         trows = list(get(TICKERS_URL).values())
     except Exception as e:
@@ -136,9 +144,9 @@ def build_sic_map(get, as_of, min_revenue, targets, progress=None):
         s, r = subs[cik], rev.get(int(cik)) or {}
         cands.append({"ticker": tkr, "cik": cik, "name": s.get("name") or title, "sic": (s.get("sic") or "").strip() or None,
                       "sic_description": s.get("sicDescription") or None, "has_10q": _has_10q(s, as_of),
-                      "revenue": r.get("revenue"), "revenue_year": year if r else None,
+                      "revenue": r.get("revenue"), "revenue_year": r.get("year"),
                       "revenue_tag": r.get("tag"), "revenue_accession": r.get("accession")})
-    return {"as_of": as_of, "min_revenue": min_revenue, "revenue_year": year, "revenue_tags": REVENUE_TAGS,
+    return {"as_of": as_of, "min_revenue": min_revenue, "revenue_years": list(years), "revenue_tags": REVENUE_TAGS,
             "tickers_not_found": not_found, "fetch_failures": failures, "candidates": cands}
 
 
@@ -175,7 +183,7 @@ def pick_peers(company, cands, n, min_revenue):
 def _peer_row(c, company):
     return {"ticker": c["ticker"], "name": c.get("name"), "revenue": c["revenue"],
             "revenue_ratio": c["revenue"] / company["revenue"], "sic": _sic4(c),
-            "revenue_accession": c.get("revenue_accession")}
+            "revenue_year": c.get("revenue_year"), "revenue_accession": c.get("revenue_accession")}
 
 
 def read_override(path):
@@ -207,7 +215,9 @@ def build_company(ticker, smap, n, override):
         return dict(base, refusal={"reason": NOT_OPERATING})
     base.update(sic=_sic4(comp), sic_description=comp.get("sic_description"))
     if not _valid_revenue(comp):
-        return dict(base, refusal={"reason": "нет выручки компании в сводном срезе SEC за CY%s (ни по одному тегу)" % smap.get("revenue_year")})
+        ys = smap.get("revenue_years") or [smap.get("revenue_year")]
+        return dict(base, refusal={"reason": "нет выручки компании в сводных срезах SEC за %s (ни по одному тегу)"
+                                   % " и ".join("CY%s" % y for y in ys)})
     base.update(revenue=comp["revenue"], revenue_year=comp.get("revenue_year"), revenue_tag=comp.get("revenue_tag"),
                 revenue_accession=comp.get("revenue_accession"))
     level, picked = pick_peers(comp, smap["candidates"], n, smap["min_revenue"])
@@ -230,7 +240,7 @@ def build_company(ticker, smap, n, override):
                 peers.append(_peer_row(c, comp))
             else:   # данных нет -- строка без чисел, не подстановка
                 peers.append({"ticker": t, "name": None, "revenue": None, "revenue_ratio": None, "sic": None,
-                              "revenue_accession": None, "manual_unverified": True})
+                              "revenue_year": None, "revenue_accession": None, "manual_unverified": True})
                 applied["add_not_in_circle"].append(t)
             applied["add"].append(t)
         base["peers"], base["manual_override"] = peers, applied
@@ -243,12 +253,13 @@ def _money(v):
     return "нет данных" if v is None else "%.1f млрд $" % (v / 1e9) if v >= 1e9 else "%.0f млн $" % (v / 1e6)
 
 
-def peers_md(as_of, res):
+def peers_md(as_of, res, warnings=()):
     ok = [r for r in res if "refusal" not in r]
     L = ["# Конкуренты по отрасли SEC — на %s" % as_of, "",
          "Подобраны автоматически: та же отрасль по классификации SEC, ближайшие по размеру выручки. "
          "Уровень отрасли: 4 цифры кода — самая узкая, 3 — шире, 2 — самая широкая (набрано мало кандидатов). "
          "Компаний с готовым списком: %d из %d." % (len(ok), len(res)), "",
+         "Выручка — за последний закрытый финансовый год каждой компании (срезы SEC за Y−1 и Y).", "",
          "| Компания | Отрасль | Конкуренты | Уровень отрасли | Отказ и причина |", "|---|---|---|---|---|"]
     for r in res:
         if "refusal" in r:
@@ -262,6 +273,8 @@ def peers_md(as_of, res):
         if mo:
             lvl += "; применена ручная поправка оператора: добавлено [%s], убрано [%s]" % (", ".join(mo["add"]), ", ".join(mo["remove"]))
         L.append("| %s | %s (%s) | %s | %s | — |" % (r["ticker"], r["sic_description"], r["sic"], pe, lvl))
+    if warnings:
+        L += ["", "**Предупреждения:**"] + ["- " + w for w in warnings]
     return "\n".join(L) + "\n"
 
 
@@ -305,6 +318,7 @@ def main(argv, get=None):
         print("не заданы тикеры (--tickers / --watchlist), либо --n < 1, либо --min-revenue < 0")
         return 2
     os.makedirs(a.out_dir, exist_ok=True)
+    warnings = []
     if a.sic_map:
         with open(a.sic_map, encoding="utf-8") as f:
             smap = json.load(f)
@@ -313,6 +327,11 @@ def main(argv, get=None):
                   % (a.min_revenue, smap["min_revenue"]))
             return 2
         map_src = a.sic_map
+        if smap.get("as_of") != a.as_of:
+            w = "дата готового круга (%s) не совпадает с --as-of (%s): годы выручки и отсечка 10-Q могут не соответствовать запросу" \
+                % (smap.get("as_of") or "не указана", a.as_of)
+            warnings.append(w)
+            print("ПРЕДУПРЕЖДЕНИЕ: " + w, file=sys.stderr, flush=True)
     else:
         if get is None:
             if not os.environ.get("SEC_USER_AGENT"):
@@ -336,11 +355,12 @@ def main(argv, get=None):
             r = {"ticker": t, "refusal": {"reason": "внутренняя ошибка: %s" % str(e)[:120]}}
         res.append(r)
     doc = {"as_of": a.as_of, "n": a.n, "min_revenue": smap["min_revenue"], "sic_map": map_src,
-           "revenue_year": smap.get("revenue_year"), "override_file_present": override is not None, "companies": res}
+           "revenue_years": smap.get("revenue_years"), "warnings": warnings,
+           "override_file_present": override is not None, "companies": res}
     with open(os.path.join(a.out_dir, "PEERS_%s.json" % a.as_of), "w", encoding="utf-8") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)
     with open(os.path.join(a.out_dir, "PEERS_%s.md" % a.as_of), "w", encoding="utf-8") as f:
-        f.write(peers_md(a.as_of, res))
+        f.write(peers_md(a.as_of, res, warnings))
     got = sum(1 for r in res if "refusal" not in r)
     print("компаний со списком: %d из %d" % (got, len(res)))
     return 0 if got else 4
