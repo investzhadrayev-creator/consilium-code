@@ -62,6 +62,8 @@ OUTLOOK_RE = re.compile("|".join(OUTLOOK_PATTERNS), re.I)
 PASSAGE_MAX = 8000         # предел длины блока / абзаца с контекстом в режиме --passages-only
 CAND_TEXT_MAX = 300        # предел текста кандидата в обычном режиме
 CONTEXT_PARAS = 2          # абзацев до и после кандидата в режиме --passages-only
+CLUSTER_DAYS = 45          # два конца периода ближе этого -- один квартал (52/53-недельный год)
+QUARTER_DAYS = Q.QDAYS     # длина квартала в днях для подсчёта дыр сетки
 PERIOD_TOL_DAYS = 7        # расхождение сетки и текста релиза больше этого -- period_mismatch
 # Заголовок блока прогноза: короткая строка-заголовок, содержащая одно из этих слов. Список выведен по живым релизам
 # (NVDA «Outlook», MSFT «Business Outlook», EFX «2026 Third Quarter and Full Year Guidance», «Forward-Looking Guidance»);
@@ -281,13 +283,29 @@ def _cut(text, a, b, limit):
     return text[a:b][:limit], full, full > limit
 
 
+def _fit(a, b, cs, ce, limit):
+    """Какой отрезок контекста [cs, ce) сохранить, чтобы найденный фрагмент [a, b) лежал внутри целиком.
+    Режется окружение: сначала дальний край «до» (cs вперёд), потом хвост «после» (ce назад). Фрагмент длиннее лимита --
+    сохраняется весь без окружения. -> (cs, ce, фрагмент_длиннее_лимита)."""
+    if ce - cs <= limit:
+        return cs, ce, False
+    if b - a >= limit:
+        return a, b, b - a > limit
+    excess = (ce - cs) - limit
+    cut_before = min(excess, a - cs)
+    return cs + cut_before, ce - (excess - cut_before), False
+
+
 def outlook_candidates(text, context=False):
     """Строки текста (абзац или строка таблицы) с признаками прогноза. start/end -- символы текста.
     Абзац-кандидат (не строка таблицы) захватывает примыкающие за ним строки таблицы: прогноз часто стоит
     таблицей под заголовком «Guidance», а в строках таблицы («Reported Revenue ... $6.710 billion») слов-признаков нет.
     Каждый кандидат несёт chars (полная длина) и truncated (текст обрезан до CAND_TEXT_MAX).
     context=True (--passages-only): текст кандидата -- с CONTEXT_PARAS соседними абзацами до и после, не длиннее
-    PASSAGE_MAX; context_start/context_end -- границы этого фрагмента. Абзац = строка; подряд идущие строки таблицы -- один абзац."""
+    PASSAGE_MAX; context_start/context_end -- границы СОХРАНЁННОГО фрагмента, в нём всегда лежит весь отрезок [start, end)
+    (при усечении режется окружение, см. _fit); chars -- полная длина контекста до усечения; trimmed_before/trimmed_after --
+    сколько символов окружения отрезано; fragment_over_limit -- сам отрезок длиннее PASSAGE_MAX и сохранён целиком.
+    Абзац = строка; подряд идущие строки таблицы -- один абзац."""
     lines = _lines(text)
     units = []      # абзацы: (индекс первой строки, индекс последней строки)
     for i, (_s, _e, line) in enumerate(lines):
@@ -318,8 +336,13 @@ def outlook_candidates(text, context=False):
             first = units[max(0, ui - CONTEXT_PARAS)][0]
             last = units[min(len(units) - 1, uj + CONTEXT_PARAS)][1]
             cs, ce = lines[first][0], lines[last][1]
-            c["context_start"], c["context_end"] = cs, ce
-            c["text"], c["chars"], c["truncated"] = _cut(text, cs, ce, PASSAGE_MAX)
+            ks, ke, over = _fit(start, end, cs, ce, PASSAGE_MAX)
+            c["context_start"], c["context_end"] = ks, ke
+            c["text"], c["chars"], c["truncated"] = text[ks:ke], ce - cs, (ks, ke) != (cs, ce)
+            if c["truncated"]:
+                c["trimmed_before"], c["trimmed_after"] = ks - cs, ce - ke
+            if over:
+                c["fragment_over_limit"] = True
         else:
             c["text"], c["chars"], c["truncated"] = _cut(text, start, end, CAND_TEXT_MAX)
         if SAFE_HARBOR_RE.search(line):
@@ -465,10 +488,13 @@ def _undetermined(r):
     return None
 
 
-def find_filings(cik, as_of, n, deps):
-    """8-K с пунктом 2.02, поданные не позже as-of; последние n. 8-K/A -- отдельно, не входят в n.
-    -> (chosen, amend, undetermined): undetermined -- [(строка, причина)] строк, которые нельзя ни отобрать, ни исключить
-    (рассинхрон массивов, нет даты подачи); такой релиз не пропадает молча -- по нему пишется отказ."""
+def find_filings(cik, as_of, n, deps, ends=None):
+    """8-K с пунктом 2.02, поданные не позже as-of, за последние n РАЗНЫХ кварталов сетки (ends): подачи привязываются к кварталу
+    (bind_quarter), и берутся все подачи n самых свежих кварталов -- предварительные результаты и вторая подача за тот же квартал
+    не «съедают» глубину. Подача, не привязанная к кварталу, берётся (с отказом period_end), но квартал не занимает.
+    ends=None (сетка недоступна): n подач, как раньше -- build_company пишет это в quarters_basis. 8-K/A -- отдельно, в n не входят.
+    -> (chosen, amend, undetermined, rows): undetermined -- [(строка, причина)] строк, которые нельзя ни отобрать, ни исключить
+    (рассинхрон массивов, нет даты подачи); такой релиз не пропадает молча -- по нему пишется отказ. rows -- все прочитанные строки."""
     sub = deps["submissions"](cik)
     pages = list(((sub.get("filings") or {}).get("files")) or [])
     rows = list(_rows((sub.get("filings") or {}).get("recent") or {}))
@@ -477,19 +503,39 @@ def find_filings(cik, as_of, n, deps):
         base = [r for r in rows if r["form"] == "8-K" and _is_202(r) and r["filingDate"] and r["filingDate"] <= as_of]
         return sorted(base, key=lambda r: (r["filingDate"], r["accessionNumber"]), reverse=True)
 
-    # старые страницы -- только если последних не хватает
-    while len(pick()) < n and pages:
+    def select():
+        """-> (подачи, достаточно ли прочитано): достаточно, когда виден (n+1)-й квартал (подачи идут от новых к старым)."""
+        base = pick()
+        if ends is None:
+            return base[:n], len(base) >= n
+        got, seen = [], []
+        for r in base:
+            try:
+                q = bind_quarter(r["filingDate"], ends)
+            except Refuse:
+                got.append(r)
+                continue
+            if q not in seen:
+                if len(seen) == n:
+                    return got, True
+                seen.append(q)
+            got.append(r)
+        return got, False
+
+    # старые страницы -- только если свежих не хватает
+    chosen, enough = select()
+    while not enough and pages:
         pg = pages.pop(0)
         rows += list(_rows(deps["submissions_page"](pg["name"])))
-    chosen = pick()[:n]
+        chosen, enough = select()
     und = [(r, _undetermined(r)) for r in rows if _undetermined(r)]
     if not chosen:
-        return [], [], und
+        return [], [], und, rows
     floor = chosen[-1]["filingDate"]
     amend = [r for r in rows if r["form"] == "8-K/A" and _is_202(r) and r["filingDate"]
              and floor <= r["filingDate"] <= as_of]
     amend.sort(key=lambda r: (r["filingDate"], r["accessionNumber"]), reverse=True)
-    return chosen, amend, und
+    return chosen, amend, und, rows
 
 
 def _slug(typ):
@@ -543,7 +589,12 @@ def _primary(saved):
     def num(e):
         m = EX_RE.match(e["type"])
         return m and m.group(2)
-    p = next((e for e in saved if num(e) is not None and int(num(e)) == 1), None)
+    firsts = [e for e in saved if num(e) is not None and int(num(e)) == 1]
+    if len(firsts) > 1:
+        # два приложения с порядковым номером 1 (например, два EX-99.1): выбрать «первичное» по имени файла -- значит угадать
+        return None, "несколько приложений с порядковым номером 1 (%s): первичное не определено, сохранены все" % ", ".join(
+            "%s «%s»" % (e["type"], e.get("name")) for e in firsts)
+    p = firsts[0] if firsts else None
     if p is not None:
         return p, (None if p["type"].upper() == "EX-99.1" else "тип «%s» (порядковый номер 1) принят за EX-99.1" % p["type"])
     un = [e for e in saved if EX_RE.match(e["type"]) and num(e) is None]
@@ -579,7 +630,8 @@ def process_release(r, cik, ticker, ends, out_dir, deps, passages=False):
     nodash = accn.replace("-", "")
     base = "https://www.sec.gov/Archives/edgar/data/%d/%s/" % (int(cik), nodash)
     rec["index_url"] = base + "%s-index.htm" % accn
-    texts = {}      # тип приложения -> текст, нужен для периода из текста релиза
+    texts = {}      # id записи приложения -> текст (не по типу: два приложения одного типа не затирают друг друга)
+    primary_text = None
     try:
         docs = parse_index(deps["text"](rec["index_url"]))
     except IndexNotRecognized as e:
@@ -612,9 +664,11 @@ def process_release(r, cik, ticker, ends, out_dir, deps, passages=False):
                                   "refusal": refuse("exhibit_text:%s" % d["type"], "после преобразования текст пуст")})
                     continue
                 saved.append(_exhibit_entry(d, url, txt, ticker, filed, accn, out_dir, passages))
-                texts[d["type"].upper()] = txt
+                texts[id(saved[-1])] = txt
             prim, note = _primary(saved)
-            if prim is None:
+            if prim is None and note:
+                rec["exhibit"] = refuse("exhibit", note)
+            elif prim is None:
                 rec["exhibit"] = refuse("exhibit", "нет приложения EX-99.1 (есть: %s)" % ", ".join(e["type"] for e in saved))
             elif "refusal" in prim:
                 rec["exhibit"] = prim["refusal"]
@@ -625,14 +679,14 @@ def process_release(r, cik, ticker, ends, out_dir, deps, passages=False):
                 for k in COPY_KEYS:
                     if k in prim:
                         rec[k] = prim[k]
+            primary_text = texts.get(id(prim)) if prim is not None else None
             others = [e for e in saved if e is not prim]
             if others:
                 rec["other_exhibits"] = others
     # период, названный в самом релизе (первичное приложение): рядом с сеткой, не вместо неё
-    ptype = rec["exhibit"].get("type", "").upper() if isinstance(rec.get("exhibit"), dict) and "refusal" not in rec["exhibit"] else None
-    if ptype in texts:
+    if primary_text is not None:
         try:
-            st = stated_period(texts[ptype], filed)
+            st = stated_period(primary_text, filed)
             rec["period_end_stated"] = st["date"]
             rec["period_end_stated_kind"] = st["kind"]
             rec["period_end_stated_all"] = st["all"]
@@ -653,6 +707,101 @@ def process_release(r, cik, ticker, ends, out_dir, deps, passages=False):
     return rec, refs
 
 
+def _clusters(ends):
+    """Концы кварталов -> группы: концы ближе CLUSTER_DAYS друг к другу -- один квартал (52/53-недельный год и конец месяца
+    дают два конца в пределах нескольких дней). -> [[конец, ...], ...]."""
+    out = []
+    for e in sorted(set(ends)):
+        if out and (_d(e) - _d(out[-1][-1])).days < CLUSTER_DAYS:
+            out[-1].append(e)
+        else:
+            out.append([e])
+    return out
+
+
+def quarter_gaps(ends, releases, rows):
+    """Кварталы сетки между первым и последним найденным релизом компании, по которым нет релиза (8-K, не поправка).
+    -> [{"quarter_end", "refusal", ...}]: именованный отказ на каждый такой квартал, молчаливого пропуска нет.
+    Дыра самой сетки (между соседними концами больше полутора квартала) -- отдельная запись «grid_hole»: назвать квартал нельзя,
+    но пропуск назван. other_8k_in_window -- 8-K компании без пункта 2.02, поданные в окне этого квартала (СПИСОК, не прочитаны,
+    в серию не включены): релиз о результатах бывает подан под пунктом 7.01 или без указания пункта."""
+    have = {r["period_end"] for r in releases if not r.get("amendment") and isinstance(r.get("period_end"), str)}
+    amended = {}
+    for r in releases:
+        if r.get("amendment") and isinstance(r.get("period_end"), str):
+            amended.setdefault(r["period_end"], []).append(r["accn"])
+    if not have:
+        return []
+    lo, hi = min(have), max(have)
+    cl = _clusters([e for e in ends if lo <= e <= hi])
+    used = {r["accn"] for r in releases}
+    out = []
+    for k, c in enumerate(cl):
+        if k and (_d(c[0]) - _d(cl[k - 1][-1])).days > QUARTER_DAYS * 1.5:
+            miss = round((_d(c[0]) - _d(cl[k - 1][-1])).days / QUARTER_DAYS) - 1
+            out.append({"grid_hole": [cl[k - 1][-1], c[0]], "missing_grid_quarters": miss, "refusal":
+                        "в сетке кварталов между %s и %s нет концов %d кварталов (дыра самой сетки): релиз за них искать не по чему" % (
+                            cl[k - 1][-1], c[0], miss)})
+        if have & set(c):
+            continue
+        q = max(c)
+        other = []
+        for r in rows:
+            if r["form"] in ("8-K", "8-K/A") and r["filingDate"] and r["accessionNumber"] not in used:
+                try:
+                    if bind_quarter(r["filingDate"], ends) in c:
+                        other.append({"accn": r["accessionNumber"], "form": r["form"], "filed": r["filingDate"], "items": r["items"]})
+                except Refuse:
+                    pass
+        other.sort(key=lambda x: (x["filed"], x["accn"]))
+        am = sorted({a for e in c for a in amended.get(e, [])})
+        if am:
+            why = ("релиз за квартал %s не найден: в выборке только 8-K/A (%s), исходной подачи 8-K с пунктом 2.02 за этот квартал "
+                   "в списке подач SEC нет" % (q, ", ".join(am)))
+        else:
+            why = "релиз за квартал %s не найден: 8-K с пунктом 2.02, привязанных к этому концу квартала, в списке подач SEC нет" % q
+        g = {"quarter_end": q, "refusal": why}
+        if other:
+            g["other_8k_in_window"] = other
+            g["other_8k_note"] = "8-K без пункта 2.02 в окне квартала: не прочитаны и в серию не включены; в них может быть релиз о результатах"
+        out.append(g)
+    return out
+
+
+def quarter_order(releases):
+    """Поля порядка внутри квартала: filings_in_quarter -- сколько подач (8-K и 8-K/A) в манифесте привязано к тому же концу квартала,
+    seq_in_quarter -- номер по времени приёма (1 -- самая ранняя). Ничего не выбрасывается и «главный» не выбирается -- решает
+    потребитель. Нельзя определить (нет привязки к кварталу, нет времени приёма, времена совпали) -- именованный отказ."""
+    groups = {}
+    for r in releases:
+        if isinstance(r.get("period_end"), str):
+            groups.setdefault(r["period_end"], []).append(r)
+    for r in releases:
+        if "refusal" in r and "accn" in r and "period_end" not in r:     # запись «внутренняя ошибка»
+            r["filings_in_quarter"] = {"refusal": "нет привязки к кварталу: запись релиза не построена"}
+            r["seq_in_quarter"] = {"refusal": "нет привязки к кварталу: запись релиза не построена"}
+        elif not isinstance(r.get("period_end"), str):
+            why = "подача не привязана к кварталу сетки (см. period_end)"
+            r["filings_in_quarter"] = {"refusal": why}
+            r["seq_in_quarter"] = {"refusal": why}
+    for g in groups.values():
+        for r in g:
+            r["filings_in_quarter"] = len(g)
+        times = [r.get("acceptance_datetime") for r in g]
+        if not all(isinstance(t, str) for t in times):
+            why = "у подачи этого квартала нет времени приёма (acceptance_datetime): порядок не определить"
+        elif len(set(times)) != len(times):
+            why = "в квартале есть подачи с одинаковым временем приёма: порядок не определить"
+        else:
+            why = None
+        if why:
+            for r in g:
+                r["seq_in_quarter"] = {"refusal": why}
+        else:
+            for k, r in enumerate(sorted(g, key=lambda x: x["acceptance_datetime"]), 1):
+                r["seq_in_quarter"] = k
+
+
 def build_company(ticker, as_of, n, out_dir, deps, passages=False):
     base = {"ticker": ticker, "as_of": as_of, "quarters_requested": n, "releases": [], "refusals": []}
     if passages:
@@ -664,8 +813,16 @@ def build_company(ticker, as_of, n, out_dir, deps, passages=False):
     if not cik:
         return dict(base, company_refusal={"reason": "неизвестный тикер: нет в списке SEC"})
     base["cik"] = cik
+    # сетка нужна ДО отбора: --quarters считается по кварталам сетки, а не по подачам
+    ends = None
     try:
-        chosen, amend, und = find_filings(cik, as_of, n, deps)
+        raw = deps["companyfacts"](cik)
+        ends = quarter_ends(ef._filter_facts_as_of(raw, as_of))
+    except Exception as e:
+        grid_why = "ошибка сети/данных при загрузке сетки кварталов: %s" % str(e)[:120]
+    base["quarters_basis"] = "grid" if ends is not None else "filings: сетка кварталов недоступна, взяты последние %d подач (%s)" % (n, grid_why)
+    try:
+        chosen, amend, und, rows = find_filings(cik, as_of, n, deps, ends)
     except Exception as e:
         return dict(base, company_refusal={"reason": "ошибка сети при загрузке списка документов: %s" % str(e)[:120]})
     base["undetermined"] = []       # не отобрано и не исключено: запись с причиной, а не молчание; в «найдено из N» не входит
@@ -678,12 +835,6 @@ def build_company(ticker, as_of, n, out_dir, deps, passages=False):
         if und:
             why += "; строк списка с неопределённым составом: %d (рассинхрон массивов или нет даты подачи, см. undetermined)" % len(und)
         return dict(base, company_refusal={"reason": why})
-    ends = None
-    try:
-        raw = deps["companyfacts"](cik)
-        ends = quarter_ends(ef._filter_facts_as_of(raw, as_of))
-    except Exception as e:
-        grid_why = "ошибка сети/данных при загрузке сетки кварталов: %s" % str(e)[:120]
     for r in chosen + amend:
         if ends is None:
             rec, refs = process_release_no_grid(r, cik, ticker, grid_why, out_dir, deps, passages)
@@ -696,6 +847,10 @@ def build_company(ticker, as_of, n, out_dir, deps, passages=False):
                 refs = [{"accn": r["accessionNumber"], "field": "release", "reason": rec["refusal"]}]
         base["releases"].append(rec)
         base["refusals"] += refs
+    quarter_order(base["releases"])
+    base["quarter_gaps"] = quarter_gaps(ends, base["releases"], rows) if ends is not None else []
+    for g in base["quarter_gaps"]:
+        base["refusals"].append({"accn": None, "field": "quarter:%s" % (g.get("quarter_end") or "grid_hole"), "reason": g["refusal"]})
     return base
 
 
@@ -713,17 +868,19 @@ def process_release_no_grid(r, cik, ticker, why, out_dir, deps, passages=False):
 
 def coverage_md(as_of, n, results):
     L = ["# Покрытие пресс-релизов о результатах на %s" % as_of, "",
-         "Релиз = 8-K с пунктом 2.02, поданный не позже as-of; берутся последние %d. 8-K/A считаются отдельно и в %d не входят. "
+         "Релиз = 8-K с пунктом 2.02, поданный не позже as-of; берутся подачи последних %d РАЗНЫХ кварталов сетки (вторая подача за тот же квартал глубину "
+         "не съедает; порядок внутри квартала -- filings_in_quarter / seq_in_quarter в манифесте). 8-K/A считаются отдельно и в %d не входят. "
+         "Пропущенный квартал между первым и последним найденным релизом -- именованный отказ (список ниже), не молчание. "
          "Кандидаты прогноза — места текста с признаками прогноза (список слов), не извлечённый прогноз. Блок прогноза — текст от заголовка "
          "Outlook/Guidance до следующего заголовка (только --passages-only; в обычном режиме «—»). period_mismatch — сетка кварталов и "
          "период из текста релиза расходятся больше чем на %d дней. «Без того и другого» — релиз (включая релизы без текста), в котором нет ни блока, "
          "ни кандидата. Отказы — с причиной, подстановок нет." % (n, n, PERIOD_TOL_DAYS), "",
-         "| Компания | Релизов найдено из %d | С текстом EX-99.1 | Привязано к кварталу | С кандидатами прогноза | 8-K/A | Отказов | "
+         "| Компания | Кварталов с релизом из %d | Подач 8-K | Самый ранний квартал | Пропущено кварталов | С текстом EX-99.1 | Привязано к кварталу | С кандидатами прогноза | 8-K/A | Отказов | "
          "С period_mismatch | С блоком прогноза | Только кандидаты | Без того и другого | Неопределённых строк | Первая причина отказа |" % n,
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for t, r in results:
         if r.get("company_refusal"):
-            L.append("| %s | — | — | — | — | — | компания целиком | — | — | — | — | — | %s |" % (t, r["company_refusal"]["reason"]))
+            L.append("| %s | — | — | — | — | — | — | — | — | компания целиком | — | — | — | — | — | %s |" % (t, r["company_refusal"]["reason"]))
             continue
         rels = [x for x in r["releases"] if not x.get("amendment")]
         am = [x for x in r["releases"] if x.get("amendment")]
@@ -739,8 +896,21 @@ def coverage_md(as_of, n, results):
             extra = "%d | %d | %d | %d" % (mism, blk, only, nei)
         else:
             extra = "— | — | — | —"
-        L.append("| %s | %d из %d | %d | %d | %d | %d | %d | %s | %d | %s |" % (
-            t, len(rels), n, txt, bound, cand, len(am), len(r["refusals"]), extra, len(r.get("undetermined") or []), first))
+        qs = sorted({x["period_end"] for x in rels if isinstance(x.get("period_end"), str)})
+        gaps = r.get("quarter_gaps") or []
+        L.append("| %s | %d из %d | %d | %s | %d | %d | %d | %d | %d | %d | %s | %d | %s |" % (
+            t, len(qs), n, len(rels), qs[0] if qs else "—", len(gaps), txt, bound, cand, len(am), len(r["refusals"]), extra,
+            len(r.get("undetermined") or []), first))
+    gl = [(t, g) for t, r in results for g in (r.get("quarter_gaps") or [])]
+    L += ["", "## Пропущенные кварталы (между первым и последним найденным релизом компании)", ""]
+    if not gl:
+        L.append("Нет.")
+    for t, g in gl:
+        extra = ""
+        if g.get("other_8k_in_window"):
+            extra = " Другие 8-K в окне квартала (без пункта 2.02, не прочитаны): %s." % "; ".join(
+                "%s %s [%s]" % (x["filed"], x["accn"], x["items"]) for x in g["other_8k_in_window"])
+        L.append("- %s: %s.%s" % (t, g["refusal"], extra))
     return "\n".join(L) + "\n"
 
 

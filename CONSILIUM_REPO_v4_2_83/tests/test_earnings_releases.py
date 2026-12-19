@@ -105,10 +105,11 @@ class TestSelection(unittest.TestCase):
                   filing("A-26-6", "2026-10-19"), filing("A-26-5", "2026-07-20", form="10-Q", items="2.02"),
                   filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19")]
         deps, _ = std(recent)
-        rc, d = run(deps, n=3)
+        rc, d = run(deps, n=2)
         self.assertEqual(rc, 0)
         got = [r["accn"] for r in load(d)["releases"]]
-        self.assertEqual(got, ["A-26-8", "A-26-6", "A-26-4"])    # после as-of нет, без 2.02 нет, 10-Q нет, только 3
+        # после as-of нет, без 2.02 нет, 10-Q нет; --quarters 2 = два РАЗНЫХ квартала (09-30: две подачи, 06-30: одна), A-26-3 -- третий
+        self.assertEqual(got, ["A-26-8", "A-26-6", "A-26-4"])
 
     def test_amendment_is_separate_flagged_and_not_counted_in_n(self):
         recent = [filing("A-26-6", "2026-10-19"), filing("A-26-5", "2026-10-25", form="8-K/A"), filing("A-26-4", "2026-07-19")]
@@ -120,13 +121,15 @@ class TestSelection(unittest.TestCase):
     def test_old_pages_are_read_only_when_recent_is_not_enough(self):
         recent = [filing("A-26-6", "2026-10-19")]
         pages = {"old.json": [filing("A-20-1", "2020-10-19"), filing("A-20-0", "2020-07-19")]}
+        recent = recent + [filing("A-26-4", "2026-07-19")]      # виден второй квартал -> первый заведомо полон
         deps, calls = make_deps(recent, pages=pages, docs={}, texts={})
         run(deps, n=1)
         self.assertEqual(calls["pages"], [])
         deps, calls = make_deps(recent, pages=pages, docs={}, texts={})
         rc, d = run(deps, n=3)
         self.assertEqual(calls["pages"], ["old.json"])
-        self.assertEqual([r["accn"] for r in load(d)["releases"]], ["A-26-6", "A-20-1", "A-20-0"])
+        # подачи 2020 года вне сетки фикстуры: берутся (с отказом period_end), но квартала не занимают
+        self.assertEqual([r["accn"] for r in load(d)["releases"]], ["A-26-6", "A-26-4", "A-20-1", "A-20-0"])
 
     def test_no_item_202_at_all_is_company_refusal_and_exit_4(self):
         deps, _ = std([filing("A-26-6", "2026-10-19", items="5.02")])
@@ -328,7 +331,10 @@ class TestMainAndCoverage(unittest.TestCase):
         cells = [c.strip() for c in row.strip("|").split("|")]
         # найдено; с текстом EX-99.1 (A-26-4 без приложения); привязано (A-26-3 подан до сетки); кандидаты (только A-26-6); 8-K/A;
         # отказов: A-26-4 приложение, A-26-3 период по сетке + 4 отказа period_end_stated (в фикстурах периода в тексте нет, у A-26-4 нет текста)
-        self.assertEqual(cells[1:7], ["3 из 3", "2", "2", "1", "1", "6"])
+        # кварталов 3 из 3 (A-26-3 не привязан -- квартала не занимает: 2), подач 3, ... см. индексы ниже
+        self.assertEqual(cells[1], "2 из 3")
+        self.assertEqual(cells[2], "3")
+        self.assertEqual(cells[5:10], ["2", "2", "1", "1", "6"])
 
 
 # ---------- режим --passages-only и замечания аудита #1195 ----------
@@ -462,7 +468,8 @@ class TestPassagesOnly(unittest.TestCase):
         d, r = self.runs(doc)
         c = r["outlook_candidates"][0]
         self.assertTrue(c["truncated"])
-        self.assertEqual(len(c["text"]), 8000)
+        self.assertTrue(c["fragment_over_limit"])        # сам отрезок длиннее лимита: сохранён целиком, не обрезан
+        self.assertEqual(len(c["text"]), c["end"] - c["start"])
         self.assertEqual(c["chars"], len("We expect %s.\nTail." % ("x" * 9000)))
 
     def test_nothing_found_is_stated(self):
@@ -771,8 +778,8 @@ class TestCoveragePassages(unittest.TestCase):
         # A-26-6 блок; A-26-4 только кандидат; A-26-3 текст без признаков; A-26-2 приложения нет -> без того и другого = 2
         # привязаны: A-26-6 (09-30), A-26-4 (06-30), A-26-3 (03-31 -- в тексте 01-31: расхождение), A-26-2 (2025-12-31, 19 янв)
         self.assertEqual(cells[1], "4 из 4")
-        self.assertEqual(cells[7:11], ["1", "1", "1", "2"])    # mismatch, блок, только кандидаты, без того и другого
-        self.assertEqual(cells[11], "0")                        # неопределённых строк списка
+        self.assertEqual(cells[10:14], ["1", "1", "1", "2"])    # mismatch, блок, только кандидаты, без того и другого
+        self.assertEqual(cells[14], "0")                        # неопределённых строк списка
 
     def test_coverage_only_rebuilds_from_manifests_without_network_and_refuses_when_one_is_missing(self):
         rc, d = self.two_company_run(None)
@@ -785,6 +792,139 @@ class TestCoveragePassages(unittest.TestCase):
         os.remove(os.path.join(d, "COVERAGE_%s.md" % AS_OF))
         self.assertEqual(R.main(["--as-of", AS_OF, "--tickers", "ACME,MISSING", "--quarters", "4", "--out-dir", d, "--coverage-only"], None), 4)
         self.assertFalse(os.path.exists(os.path.join(d, "COVERAGE_%s.md" % AS_OF)))
+
+
+# ---------- доработка #1222: усечение, дыры в ряду кварталов, счёт по кварталам ----------
+
+class TestFragmentSurvivesTruncation(unittest.TestCase):
+    """Свойство: при любом положении кандидата в контексте отрезок [start, end) лежит ЦЕЛИКОМ внутри сохранённого text."""
+    def assert_inside(self, c, doc):
+        self.assertLessEqual(c["context_start"], c["start"])
+        self.assertLessEqual(c["end"], c["context_start"] + len(c["text"]))
+        self.assertEqual(c["text"], doc[c["context_start"]:c["context_start"] + len(c["text"])])      # текст -- действительно кусок документа
+        self.assertEqual(c["context_end"], c["context_start"] + len(c["text"]))
+
+    def test_two_long_paragraphs_before_the_candidate(self):
+        doc = "A" * 5000 + "\n" + "B" * 5000 + "\nWe expect revenue of 5.\nAfter."
+        c = R.outlook_candidates(doc, context=True)[0]
+        self.assertTrue(c["truncated"])
+        self.assert_inside(c, doc)
+        self.assertGreater(c["trimmed_before"], 0)         # режется дальний край «до»
+
+    def test_far_edge_before_is_cut_first_then_the_tail_after(self):
+        doc = "Before.\nWe expect revenue of 5.\n" + "C" * 5000 + "\n" + "D" * 5000
+        c = R.outlook_candidates(doc, context=True)[0]
+        self.assert_inside(c, doc)
+        self.assertEqual(c["trimmed_before"], len("Before.\n"))      # сначала «до» вырезано целиком, и только затем хвост «после»
+        self.assertGreater(c["trimmed_after"], 0)
+        self.assertTrue(c["text"].startswith("We expect"))
+
+    def test_fragment_longer_than_limit_is_kept_whole_and_flagged(self):
+        doc = "Intro.\nWe expect " + "x" * 9000 + ".\nTail."
+        c = R.outlook_candidates(doc, context=True)[0]
+        self.assert_inside(c, doc)
+        self.assertEqual(c["text"], doc[c["start"]:c["end"]])
+        self.assertTrue(c["fragment_over_limit"])
+
+    def test_property_over_many_layouts(self):
+        for before in (0, 1, 3000, 7000, 12000):
+            for after in (0, 1, 3000, 7000, 12000):
+                for own in (10, 4000, 8000, 8500):
+                    doc = ("B" * before + "\n" if before else "") + "We expect " + "y" * own + ("\n" + "T" * after if after else "")
+                    for c in R.outlook_candidates(doc, context=True):
+                        self.assert_inside(c, doc)
+                        if not c.get("fragment_over_limit"):
+                            self.assertLessEqual(len(c["text"]), R.PASSAGE_MAX)
+
+
+class TestQuartersCountedByGrid(unittest.TestCase):
+    def test_second_filing_in_a_quarter_does_not_eat_depth_and_order_is_recorded(self):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-5", "2026-10-02"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19")]
+        deps, _ = std(recent)
+        rc, d = run(deps, n=2)
+        rels = load(d)["releases"]
+        self.assertEqual([r["accn"] for r in rels], ["A-26-6", "A-26-5", "A-26-4"])
+        self.assertEqual([(r["filings_in_quarter"], r["seq_in_quarter"]) for r in rels], [(2, 2), (2, 1), (1, 1)])    # 1 -- самая ранняя по приёму
+
+    def test_unbound_filing_has_named_refusal_for_order_fields_not_a_number(self):
+        deps, _ = std([filing("A-20-1", "2020-10-19")])
+        rc, d = run(deps, n=2)
+        r = load(d)["releases"][0]
+        self.assertIn("refusal", r["seq_in_quarter"])
+        self.assertIn("refusal", r["filings_in_quarter"])
+
+    def test_missing_or_equal_acceptance_time_refuses_the_order(self):
+        recent = [filing("A-26-6", "2026-10-19", acc=None), filing("A-26-5", "2026-10-02")]
+        deps, _ = std(recent)
+        rc, d = run(deps, n=1)
+        for r in load(d)["releases"]:
+            self.assertEqual(r["filings_in_quarter"], 2)
+            self.assertIn("refusal", r["seq_in_quarter"])
+        same = [filing("A-26-6", "2026-10-19", acc="2026-10-19T10:00:00.000Z"), filing("A-26-5", "2026-10-19", acc="2026-10-19T10:00:00.000Z")]
+        deps, _ = std(same)
+        rc, d = run(deps, n=1)
+        self.assertTrue(all("refusal" in r["seq_in_quarter"] for r in load(d)["releases"]))
+
+
+class TestQuarterGaps(unittest.TestCase):
+    def gaps(self, recent, n=8, **kw):
+        deps, _ = std(recent, **kw)
+        rc, d = run(deps, n=n)
+        return load(d), d
+
+    def test_skipped_quarter_between_first_and_last_is_named_with_its_other_8k(self):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19", items="7.01,9.01"),
+                  filing("A-26-2", "2026-01-19")]
+        j, d = self.gaps(recent)
+        self.assertEqual([g["quarter_end"] for g in j["quarter_gaps"]], ["2026-03-31"])
+        g = j["quarter_gaps"][0]
+        self.assertIn("не найден", g["refusal"])
+        self.assertEqual([x["accn"] for x in g["other_8k_in_window"]], ["A-26-3"])
+        self.assertIn(("quarter:2026-03-31"), [x["field"] for x in j["refusals"]])          # и в общих отказах
+        with open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8") as f:
+            md = f.read()
+        self.assertIn("2026-03-31", md.split("## Пропущенные кварталы")[1])
+
+    def test_no_gap_when_every_grid_quarter_has_a_release_and_none_outside_the_range(self):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19")]
+        j, _ = self.gaps(recent)
+        self.assertEqual(j["quarter_gaps"], [])      # кварталы сетки до первого релиза (2025) пропуском не считаются
+
+    def test_quarter_with_only_an_amendment_is_a_named_gap(self):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19", form="8-K/A"),
+                  filing("A-26-2", "2026-01-19")]
+        j, _ = self.gaps(recent)
+        g = j["quarter_gaps"][0]
+        self.assertEqual(g["quarter_end"], "2026-03-31")
+        self.assertIn("только 8-K/A (A-26-3)", g["refusal"])
+
+    def test_two_ends_a_few_days_apart_are_one_quarter(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19"), filing("A-26-2", "2026-01-19")],
+                      ends=ENDS + ["2026-04-02"])
+        rc, d = run(deps, n=8)
+        self.assertEqual(load(d)["quarter_gaps"], [])
+
+    def test_hole_inside_the_grid_itself_is_named(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19"), filing("A-26-3", "2026-04-19"), filing("A-25-9", "2025-10-19")],
+                      ends=["2025-09-30", "2026-03-31", "2026-09-30"])
+        rc, d = run(deps, n=8)
+        h = [g for g in load(d)["quarter_gaps"] if "grid_hole" in g]
+        self.assertEqual(len(h), 2)
+        self.assertEqual(h[0]["missing_grid_quarters"], 1)
+
+
+class TestDuplicateExhibitTypes(unittest.TestCase):
+    def test_two_ex991_are_both_kept_and_primary_is_a_named_refusal(self):
+        recent = [filing("A-26-6", "2026-10-19")]
+        deps, _ = std(recent, extra_docs={"A-26-6": [("a.htm", "8-K"), ("one.htm", "EX-99.1"), ("two.htm", "EX-99.1")]},
+                      extra_texts={"one.htm": "<p>Quarter ended September 30, 2026. First.</p>", "two.htm": "<p>Second.</p>"})
+        rc, d = run(deps, extra=("--passages-only",))
+        r = load(d)["releases"][0]
+        self.assertIn("refusal", r["exhibit"])
+        self.assertIn("первичное не определено", r["exhibit"]["refusal"])
+        self.assertEqual(sorted(e["name"] for e in r["other_exhibits"]), ["one.htm", "two.htm"])
+        self.assertEqual(len({e["sha256"] for e in r["other_exhibits"]}), 2)      # тексты не затёрли друг друга
+        self.assertIn("refusal", r["period_end_stated"])
 
 
 if __name__ == "__main__":
