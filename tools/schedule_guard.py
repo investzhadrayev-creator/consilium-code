@@ -47,6 +47,11 @@ SPECS = {
     "panel-weekly": {"file": "panel_weekly.yml", "period": "week", "panel": True},
     # письмо не оставляет файла в репозитории: результат периода = успешный прогон
     "weekly-digest": {"file": "weekly_digest.yml", "period": "week", "by_runs": True},
+    # снимки ожиданий аналитиков: слоты 23:23 и 00:53 UTC — ОДИН «день снимка» (граница дня 03:00 UTC, day_cut_h),
+    # иначе резерв 00:53 засчитался бы как следующий день и сдвинул основной слот на 00:53
+    "estimates-snapshot": {"file": "estimates_snapshot.yml", "period": "day", "day_cut_h": 3,
+                           "on_time": (23, 3), "until_installed": True,
+                           "paths": lambda p: [f"Reports/estimates_snapshots/{p}/MANIFEST.json"]},
     "monthly-architect-audit": {"file": "monthly_audit.yml", "period": "month",
                                 "paths": lambda p: [f"journal/audits/MONTHLY_ARCHITECT_AUDIT_{p:%Y-%m}.md"]},
 }
@@ -174,9 +179,32 @@ def _dt(d):
     return dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc)
 
 
+def _cut(name):
+    return dt.timedelta(hours=SPECS[name].get("day_cut_h", 0))
+
+
 def period_slots(name, p):
     kind = SPECS[name]["period"]
-    return slots(name, _dt(p), _dt(period_end(kind, p)))
+    c = _cut(name)                           # день снимка = [p + cut, p+1 + cut): слот 00:53 — резерв ПРЕДЫДУЩЕГО дня
+    return slots(name, _dt(p) + c, _dt(period_end(kind, p)) + c)
+
+
+def snapshot_day(name, now, event="schedule"):
+    """Дата результата для запуска в момент now. Слоты с day_cut_h: расписание -> (now - cut).date();
+    ручной запуск -> now.date() (оператор просит снимок за сегодня; повтор за тот же день отсекает проверка)."""
+    if event != "schedule":
+        return now.date()
+    return (now - _cut(name)).date()
+
+
+def late_slot(name, now, event):
+    """True — запуск по расписанию вне окна spec['on_time'] (часы UTC [от, до), через полночь): это слот,
+    который GitHub исполнил слишком поздно; он ничего не делает. Ручной запуск/будильник — никогда не опоздавший."""
+    win = SPECS[name].get("on_time")
+    if event != "schedule" or not win:
+        return False
+    lo, hi = win
+    return not (now.hour >= lo or now.hour < hi)
 
 
 def latest_closed_period(name, now):
@@ -353,7 +381,7 @@ def result_state(name, p, check_activity=False):
 
 
 # ---------------------------------------------------------------- idempotency -----------------
-def already_published(name, now=None):
+def already_published(name, now=None, event="schedule"):
     """Результат ТЕКУЩЕГО периода уже на main? -> dict(published: bool, state, detail, row, card).
     UNKNOWN не равен «опубликовано»: слот работает (валидатор отсекает дубль недели)."""
     now = now or utcnow()
@@ -362,7 +390,7 @@ def already_published(name, now=None):
         return {"published": False, "state": NOT_REQUIRED, "detail": "у workflow нет результата периода",
                 "row": False, "card": False}
     err = ensure_main()
-    p = period_start(spec["period"], now.date())
+    p = period_start(spec["period"], snapshot_day(name, now, event))
     if err and not spec.get("by_runs"):
         return {"published": False, "state": UNKNOWN, "detail": err, "row": False, "card": False}
     if spec.get("panel"):
@@ -407,6 +435,10 @@ def watch(now=None, only=None, wait=GRACE, self_name=None):
         row = {"name": name, "expected": None, "actual": None, "period": "—", "state": UNKNOWN,
                "detail": "", "alert": None, "truncated": False}
         rows.append(row)
+        if spec.get("until_installed") and not os.path.exists(os.path.join(WF_DIR, spec["file"])):
+            # бот не может писать в .github/workflows: файл ставит оператор из отчёта. Пока его нет, это названо, не UNKNOWN
+            row["state"], row["detail"] = NOT_REQUIRED, f"workflow {spec['file']} ещё не установлен оператором (mailbox/REPORT_2026-12-19_ESTIMATES_SNAPSHOT_WORKFLOW.md)"
+            continue
         try:
             exp = slots(name, now - dt.timedelta(hours=24), now)
             row["expected"] = len(exp)
@@ -497,8 +529,17 @@ def _set_env(**kv):
 
 def main(argv):
     if len(argv) >= 3 and argv[1] == "check" and argv[2] in SPECS:
-        r = already_published(argv[2])
-        print(f"{argv[2]}: {r['state']} — {r['detail']}")
+        name, now = argv[2], utcnow()
+        event = os.environ.get("GITHUB_EVENT_NAME", "schedule")
+        if late_slot(name, now, event):
+            print(f"{name}: опоздавший слот расписания ({now:%H:%M}Z вне окна {SPECS[name]['on_time']}): пропуск")
+            _set_env(LATE_SLOT="1")
+            return 0
+        r = already_published(name, now, event)
+        if "day_cut_h" in SPECS[name]:
+            _set_env(AS_OF=snapshot_day(name, now, event).isoformat())
+            print(f"{name}: день снимка {snapshot_day(name, now, event)}")
+        print(f"{name}: {r['state']} — {r['detail']}")
         if r["published"]:
             print("уже опубликовано")
             _set_env(ALREADY_PUBLISHED="1")

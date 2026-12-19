@@ -48,6 +48,17 @@ def at(y, m, d, hh, mm):
     return dt.datetime(y, m, d, hh, mm, tzinfo=UTC)
 
 
+ESTIMATES_WF = os.path.join(REPO, "mailbox", "REPORT_2026-12-19_ESTIMATES_SNAPSHOT_WORKFLOW.md")
+
+
+def delivered_workflows():
+    """Блоки отчёта 2026-10-19 + блок estimates_snapshot.yml из отчёта 2026-12-19."""
+    out = dict(report_blocks())
+    with open(ESTIMATES_WF, encoding="utf-8") as f:
+        out.update(re.findall(r"### `\.github/workflows/([^`]+)`[^\n]*\n\s*```yaml\n(.*?)```", f.read(), re.S))
+    return out
+
+
 def report_blocks():
     with open(REPORT, encoding="utf-8") as f:
         text = f.read()
@@ -117,7 +128,7 @@ class Base(unittest.TestCase):
         self.addCleanup(os.chdir, self.old_cwd)
         wf = os.path.join(self.tmp, "wf")
         os.makedirs(wf)
-        for name, text in report_blocks().items():
+        for name, text in delivered_workflows().items():
             with open(os.path.join(wf, name), "w", encoding="utf-8") as f:
                 f.write(text)
         self.patch(G, "WF_DIR", wf)
@@ -140,7 +151,8 @@ class Base(unittest.TestCase):
 
     # world helpers (now = Monday 2026-10-19 15:40Z unless a test moves it)
     def publish_day(self, day):
-        self.w.files |= {f"journal/digests/DAILY_{day}.md", f"journal/audits/DAILY_AUDIT_{day}.md"}
+        self.w.files |= {f"journal/digests/DAILY_{day}.md", f"journal/audits/DAILY_AUDIT_{day}.md",
+                         f"Reports/estimates_snapshots/{day}/MANIFEST.json"}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -228,7 +240,7 @@ class TestDeliveredWorkflows(Base):
             self.assertIn(n, text)
 
     def test_every_workflow_name_in_the_blocks_matches_the_guard_spec(self):
-        blocks = report_blocks()
+        blocks = delivered_workflows()
         for name, spec in G.SPECS.items():
             m = re.search(r"^name:\s*(\S+)", blocks[spec["file"]], re.M)
             self.assertEqual(m.group(1), name)
@@ -453,6 +465,7 @@ class TestWatchdog(Base):
         """Monday 2026-10-19 15:40Z with everything of the closed periods published."""
         self.publish_day("2026-10-18")
         self.w.files.add("journal/audits/MONTHLY_ARCHITECT_AUDIT_2026-10.md")
+        self.w.files.add("Reports/estimates_snapshots/2026-10-18/MANIFEST.json")
         self.w.add_panel_row("2026-10-18")
         self.w.runs["weekly_digest.yml"] = runs_at("2026-10-17T07:44:10Z")
         self.w.runs["mail_bridge.yml"] = bridge_ok_runs()
