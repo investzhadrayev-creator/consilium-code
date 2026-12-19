@@ -2,7 +2,7 @@
 """Квартальные показатели компаний из отчётности SEC (companyfacts) с происхождением каждого числа.
 
     python3 tools/quarterly_facts.py --as-of YYYY-MM-DD --tickers NVDA,META [--watchlist config/watchlist.csv]
-                                     [--quarters 12] --out-dir Reports/quarterly
+                                     [--quarters 12] [--compact] --out-dir Reports/quarterly
 
 Инструмент только читает SEC и пишет файлы данных. В оценки, вердикты и цены не подключён.
 Сетевой код, фильтр as-of, таблицы тегов и обнаружение подтверждённых сплитов берутся из
@@ -19,6 +19,28 @@ CONSILIUM_REPO_v4_2_<новейший>/microservice/edgar_facts.py (не дуб�
                   предыдущего квартала; первый квартал -- reported.
   eps_diluted в четвёртом квартале (fy_minus_9m) помечается approx=true: прибыль на акцию не
   складывается по кварталам.
+
+Первая публикация (first_*). У каждого числа и у каждого элемента sources: first_filed -- самая ранняя
+дата подачи среди всех фактов того же тега, единицы и периода (start,end), прошедших фильтр форм и as-of;
+first_accn, first_form -- из той же подачи; first_value и restated=true пишутся только если первое значение
+отличается от текущего. Для расчётных способов (fy_minus_9m, ytd_diff) first_filed -- самая поздняя из
+first_filed слагаемых (день, когда число впервые можно было посчитать), first_value -- та же арифметика над
+первыми значениями. Нет filed у факта -- first_filed_refusal с причиной, даты по умолчанию нет.
+Приведение к базе сплита restated не вызывает (сравнивается raw_value).
+
+Режим «как было известно на дату» (--as-of): подачи позже даты отсекаются, в прогоне виден только тот
+отчёт, который уже был опубликован. Для периода, поданного к этой дате один раз, значение прогона на
+прошлую дату равно first_value (или value, если пересчёта не было) сегодняшнего прогона. Дата подачи
+отчёта (10-Q/10-K) обычно ПОЗЖЕ пресс-релиза о результатах: first_filed -- верхняя граница момента, когда число
+стало известно рынку, а не сам момент. Дата пресс-релиза здесь не собирается (отдельная задача).
+
+--compact: у чисел method=reported, собранных из одного факта, массив sources не пишется (те же данные
+лежат в самом значении: tag, unit, form, accn, filed, period_*, first_*). Расчётные способы и сумма двух
+частей долга оставляют sources. Без флага вывод прежний плюс first_*.
+
+Длинная история (--quarters 40): сетка строится из самих отчётов; у компании с короткой историей кварталов
+меньше запрошенных, кварталов раньше самого раннего просто нет (не отказы по полям), это видно в сводке
+покрытия («Кварталов в сетке», «Самый ранний квартал»).
 
 Решения, принятые здесь (подробности -- в описании PR):
   * Один тег на поле на компанию (тег, покрывающий больше кварталов; при равенстве -- по приоритету
@@ -134,12 +156,31 @@ def _unit_rows(facts, taxonomy, tag, field):
     return [], None
 
 
+def _first_info(group):
+    """Самая ранняя подача среди всех фактов одного периода (после фильтров форм и as-of).
+    Нет filed хотя бы у одного факта группы -- раннюю подачу установить нельзя: именованный отказ,
+    даты «по умолчанию» нет. Две самые ранние подачи в один день с разными значениями --
+    дата известна, значение нет (first_value_refusal)."""
+    if any(not f.get("filed") for f in group):
+        return {"first_filed_refusal": "у факта нет даты подачи (filed): самую раннюю подачу установить нельзя"}
+    first = min(f["filed"] for f in group)
+    top = [f for f in group if f["filed"] == first]
+    out = {"first_filed": first, "first_accn": top[0].get("accn"), "first_form": top[0].get("form")}
+    if len({f["val"] for f in top}) > 1:
+        out["first_value_refusal"] = "в самую раннюю дату подачи поданы два разных значения: однозначного первого значения нет"
+    else:
+        out["first_value"] = top[0]["val"]
+    return out
+
+
 class _Series:
     """Факты одного тега: по ключу (start,end) -- последний поданный. Пересчёт одного периода
-    в нескольких отчётах: побеждает более поздняя подача (на as-of фильтр уже применён)."""
+    в нескольких отчётах: побеждает более поздняя подача (на as-of фильтр уже применён).
+    К выбранному факту прикладывается _first -- сведения о самой ранней подаче того же периода."""
 
     def __init__(self, rows, drop_zero):
         by, self.zero_ends, self.conflicts = {}, set(), set()
+        groups = {}
         for f in rows:
             if not _forms_ok(f) or f.get("end") is None or f.get("val") is None:
                 continue
@@ -147,12 +188,16 @@ class _Series:
                 self.zero_ends.add(f["end"])
                 continue
             k = (f.get("start"), f["end"])
+            groups.setdefault(k, []).append(f)
             cur = by.get(k)
             if cur is None or (f.get("filed") or "") > (cur.get("filed") or ""):
                 by[k] = f
-            elif (f.get("filed") or "") == (cur.get("filed") or "") and f["val"] != cur["val"]:
+        for k, g in groups.items():
+            # спор «два значения в один день» -- только если он в ПОСЛЕДНЕЙ подаче (выбранной); спор более
+            # ранней подачи, которую позже перекрыл пересчёт, текущее число не делает неоднозначным
+            if any((f.get("filed") or "") == (by[k].get("filed") or "") and f["val"] != by[k]["val"] for f in g):
                 self.conflicts.add(k)
-        self.by = by
+        self.by = {k: dict(f, _first=_first_info(groups[k])) for k, f in by.items()}
 
     def dur(self):
         return [f for (s, e), f in self.by.items() if s is not None]
@@ -170,6 +215,13 @@ def _src(f, tag, role=None):
          "filed": f.get("filed"), "start": f.get("start"), "end": f.get("end"), "value": f.get("val")}
     if role:
         d["role"] = role
+    fi = f.get("_first") or {}
+    for k in ("first_filed", "first_accn", "first_form", "first_filed_refusal", "first_value_refusal"):
+        if k in fi:
+            d[k] = fi[k]
+    if "first_value" in fi and fi["first_value"] != f.get("val"):
+        d["first_value"] = fi["first_value"]
+        d["restated"] = True
     return d
 
 
@@ -333,19 +385,53 @@ def _cover_shares(facts, end, accn_end, concept_getter, cik, as_of):
     if len(vals) > 1:
         raise Refuse("на обложке несколько значений (классы акций); однозначного числа нет, суммировать без разметки нельзя")
     f = sorted(rows, key=lambda r: r.get("filed") or "")[-1]
-    f = dict(f, _unit="shares")
+    f = dict(f, _unit="shares", _first=_first_info(rows))
     return {"value": f["val"], "method": "reported",
             "sources": [_src(f, COVER[0] + ":" + COVER[1])]}
 
 
-def _number(res):
+def _first_of(res):
+    """Первая публикация числа из первых публикаций слагаемых. Дата -- самая ПОЗДНЯЯ из first_filed
+    слагаемых (день, когда число впервые можно было посчитать); accn/form -- той подачи; значение
+    считается тем же способом (вычитание / сумма частей долга), что и текущее."""
+    srcs = res["sources"]
+    bad = [s_ for s_ in srcs if "first_filed" not in s_]
+    if bad:
+        reason = bad[0].get("first_filed_refusal") or "нет сведений о первой подаче"
+        if len(srcs) > 1:
+            reason = "слагаемое %s: %s" % (bad[0].get("role") or bad[0]["tag"], reason)
+        return {"first_filed_refusal": reason}
+    last = max(srcs, key=lambda s_: s_["first_filed"])
+    out = {"first_filed": last["first_filed"], "first_accn": last["first_accn"], "first_form": last["first_form"]}
+    if any("first_value_refusal" in s_ for s_ in srcs):
+        out["first_value_refusal"] = next(s_["first_value_refusal"] for s_ in srcs if "first_value_refusal" in s_)
+        return out
+    fv = {(s_.get("role") or "single"): s_.get("first_value", s_["value"]) for s_ in srcs}
+    if len(srcs) == 1:
+        first = fv["single"]
+    elif "minuend" in fv:
+        first = fv["minuend"] - fv["subtrahend"]
+    else:
+        first = sum(fv.values())          # части долга: noncurrent + current
+    # сравниваем с числом ДО приведения к базе сплита: first_value хранится в базе первой подачи
+    cur = res.get("raw_value", res["value"])
+    if first != cur:
+        out["first_value"], out["restated"] = first, True
+    return out
+
+
+def _number(res, compact=False):
     out = {"value": res["value"], "unit": res["sources"][0]["unit"], "tag": res["sources"][0]["tag"],
            "form": res["sources"][0]["form"], "accn": res["sources"][0]["accn"],
            "filed": max(s["filed"] or "" for s in res["sources"]) or None,
            "period_start": res.get("period_start"), "period_end": res.get("period_end"),
            "method": res["method"]}
+    out.update(_first_of(res))
     out["accns"] = [s["accn"] for s in res["sources"]]
-    out["sources"] = res["sources"]
+    # --compact: у числа «как есть» из одного факта sources дублирует поля самого значения.
+    # Расчётные способы и сумма двух частей долга оставляют sources: иначе слагаемые не видны.
+    if not (compact and res["method"] == "reported" and len(res["sources"]) == 1):
+        out["sources"] = res["sources"]
     if res.get("approx"):
         out["approx"] = True
     for k in ("raw_value", "split_adjusted", "period_days"):
@@ -354,7 +440,7 @@ def _number(res):
     return out
 
 
-def build_company(ticker, as_of, n, deps):
+def build_company(ticker, as_of, n, deps, compact=False):
     """Файл-словарь одной компании. Любой сбой компании -- company_refusal, не исключение."""
     base = {"ticker": ticker, "as_of": as_of, "quarters_requested": n, "quarters": []}
     try:
@@ -482,7 +568,7 @@ def build_company(ticker, as_of, n, deps):
             if "refusal" in c:
                 fields[field] = {"refusal": {"field": field, "quarter": e, "reason": c["refusal"]}}
             else:
-                fields[field] = _number(c)
+                fields[field] = _number(c, compact)
         quarters.append({"period_start": qs, "period_end": e, "fy": fy, "fp": fp, "fields": fields})
         prev = e
     base["quarters"] = quarters
@@ -553,17 +639,27 @@ def coverage_md(as_of, n, results):
              ("capex", "покупка основных средств"), ("receivables", "долги покупателей")]
     L = ["# Покрытие квартальных данных на %s" % as_of, "",
          "В ячейках: сколько кварталов из %d получено из отчётности. Остальное — отказ с причиной (нулей и подстановок нет)." % n, "",
-         "| Компания | " + " | ".join(h for _k, h in names) + " | Отказов | Первая причина отказа |",
-         "|---|" + "---|" * (len(names) + 2)]
+         "«Кварталов в сетке» — сколько кварталов вообще есть в отчётности компании (не больше %d). Если их меньше %d, "
+         "кварталов раньше самого раннего просто нет: это не отказы, по ним полей в файле нет. "
+         "«restated» — сколько чисел имеют первое опубликованное значение, отличное от текущего." % (n, n), "",
+         "| Компания | Кварталов в сетке | Самый ранний квартал | " + " | ".join(h for _k, h in names) +
+         " | restated | Без даты первой подачи | Отказов | Первая причина отказа |",
+         "|---|---|---|" + "---|" * (len(names) + 4)]
     for t, r in results:
         if r.get("company_refusal"):
-            L.append("| %s | " % t + " | ".join("—" for _ in names) + " | компания целиком | %s |" % r["company_refusal"]["reason"])
+            L.append("| %s | — | — | " % t + " | ".join("—" for _ in names) +
+                     " | — | — | компания целиком | %s |" % r["company_refusal"]["reason"])
             continue
         qs = r["quarters"]
+        real = [q for q in qs if q["period_end"]]
         cnt = ["%d/%d" % (sum(1 for q in qs if "value" in q["fields"][k]), n) for k, _h in names]
+        nums = [v for q in qs for v in q["fields"].values() if "value" in v]
+        restated = sum(1 for v in nums if v.get("restated"))
+        nofirst = sum(1 for v in nums if "first_filed_refusal" in v)
         refs = [(q, f, v["refusal"]) for q in qs for f, v in q["fields"].items() if "refusal" in v]
         first = ("%s, %s: %s" % (refs[0][1], refs[0][0]["period_end"] or "пропущенный квартал", refs[0][2]["reason"])) if refs else "—"
-        L.append("| %s | %s | %d | %s |" % (t, " | ".join(cnt), len(refs), first))
+        L.append("| %s | %d | %s | %s | %d | %d | %d | %s |" % (
+            t, len(real), real[0]["period_end"] if real else "—", " | ".join(cnt), restated, nofirst, len(refs), first))
     return "\n".join(L) + "\n"
 
 
@@ -593,6 +689,8 @@ def main(argv, deps=None):
     ap.add_argument("--tickers", default="")
     ap.add_argument("--watchlist", default="")
     ap.add_argument("--quarters", type=int, default=12)
+    ap.add_argument("--compact", action="store_true",
+                    help="у чисел method=reported (один факт) не писать sources")
     ap.add_argument("--out-dir", required=True)
     a = ap.parse_args(argv)
     try:
@@ -613,7 +711,7 @@ def main(argv, deps=None):
     results, got = [], 0
     for t in tickers:
         try:
-            r = build_company(t, a.as_of, a.quarters, deps)
+            r = build_company(t, a.as_of, a.quarters, deps, a.compact)
         except Exception as e:      # сбой одной компании не останавливает остальные
             r = {"ticker": t, "as_of": a.as_of, "quarters": [],
                  "company_refusal": {"reason": "внутренняя ошибка: %s" % str(e)[:120]}}

@@ -356,14 +356,15 @@ class TestCoverageSummary(unittest.TestCase):
             Q.main(["--as-of", AS_OF, "--tickers", "AAA,OLD", "--quarters", "4", "--out-dir", d], deps)
             md = open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8").read()
         row = next(l for l in md.splitlines() if l.startswith("| AAA"))
-        cells = [c.strip() for c in row.strip("|").split("|")]
-        # AAA | выручка | операц.прибыль | EPS | ocf | capex | дебиторка | отказов | первая причина
-        self.assertEqual(cells[1], "3/4")          # выручка: 3 из 4 (Q2 отказ)
-        self.assertEqual(cells[2], "0/4")
-        self.assertEqual(cells[4], "4/4")          # ocf
-        self.assertEqual(cells[6], "4/4")          # дебиторка
-        self.assertEqual(int(cells[7]), refs)
-        self.assertIn("пропущенный", cells[8] + "x") if False else None
+        head = [c.strip() for c in next(l for l in md.splitlines() if l.startswith("| Компания")).strip("|").split("|")]
+        cells = dict(zip(head, [c.strip() for c in row.strip("|").split("|")]))
+        self.assertEqual(cells["выручка"], "3/4")          # выручка: 3 из 4 (Q2 отказ)
+        self.assertEqual(cells["операционная прибыль"], "0/4")
+        self.assertEqual(cells["деньги от основной деятельности"], "4/4")
+        self.assertEqual(cells["долги покупателей"], "4/4")
+        self.assertEqual(int(cells["Отказов"]), refs)
+        self.assertEqual(cells["Кварталов в сетке"], "4")
+        self.assertEqual(cells["Самый ранний квартал"], Q1E)
         old = next(l for l in md.splitlines() if l.startswith("| OLD"))
         self.assertIn("20-F", old)
         self.assertIn("компания целиком", old)
@@ -460,6 +461,234 @@ class TestRevenueTagTie(unittest.TestCase):
         r = run(fx)
         self.assertEqual(qby(r, Q1E)["fields"]["revenue"]["tag"], self.SUB)
         self.assertNotIn("tag_conflicts", r)
+
+
+REV = "RevenueFromContractWithCustomerExcludingAssessedTax"
+
+
+def run_c(fx, ticker="T", n=4, as_of=AS_OF, compact=False):
+    return Q.build_company(ticker, as_of, n, deps_for({ticker: fx}), compact)
+
+
+class TestFirstFiling(unittest.TestCase):
+    """first_* -- когда число впервые стало известно. Свойство: первая подача берётся по дате filed среди ВСЕХ
+    подач того же (тег, единица, start, end), а не из выбранной (последней)."""
+
+    def three_filings(self):
+        return flow_rows(100, 110, 120, 460, 330) + [
+            fact(Q1S, Q1E, 101, "Q2", filed="2024-08-28", accn="0000000001-24-000099"),
+            fact(Q1S, Q1E, 103, "Q3", filed="2025-02-26", accn="0000000001-25-000098")]
+
+    def test_three_filings_of_one_period_first_is_the_earliest_and_current_is_the_latest(self):
+        v = qby(run(base_facts(**{REV: ("USD", self.three_filings())})), Q1E)["fields"]["revenue"]
+        self.assertEqual((v["value"], v["accn"], v["filed"]), (103, "0000000001-25-000098", "2025-02-26"))
+        self.assertEqual((v["first_filed"], v["first_accn"], v["first_form"]), (FILED["Q1"], ACC["Q1"], "10-Q"))
+        self.assertEqual(v["first_value"], 100)
+        self.assertIs(v["restated"], True)
+        self.assertEqual((v["sources"][0]["first_value"], v["sources"][0]["first_filed"]), (100, FILED["Q1"]))
+
+    def test_earliest_is_found_regardless_of_row_order(self):
+        rows = list(reversed(self.three_filings()))
+        v = qby(run(base_facts(**{REV: ("USD", rows)})), Q1E)["fields"]["revenue"]
+        self.assertEqual((v["first_filed"], v["first_value"]), (FILED["Q1"], 100))
+
+    def test_filing_after_as_of_is_not_the_first_and_not_current(self):
+        v = qby(run(base_facts(**{REV: ("USD", self.three_filings())}), as_of="2024-09-01"), Q1E)["fields"]["revenue"]
+        self.assertEqual((v["value"], v["first_value"], v["first_filed"]), (101, 100, FILED["Q1"]))
+
+    def test_unrestated_number_has_first_filed_equal_filed_and_no_restated_flag(self):
+        v = qby(run(base_facts()), Q1E)["fields"]["revenue"]
+        self.assertEqual((v["first_filed"], v["first_accn"], v["first_form"]), (v["filed"], v["accn"], v["form"]))
+        self.assertNotIn("restated", v)
+        self.assertNotIn("first_value", v)
+
+    def test_computed_q4_first_filed_is_the_latest_first_filed_of_its_operands_and_first_value_from_first_values(self):
+        # девять месяцев пересчитаны позже: 330 -> 335; год подан один раз.
+        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q3E, 335, "FY", form="10-Q", filed="2025-03-15", accn="0000000001-25-000077")]
+        v = qby(run(base_facts(**{REV: ("USD", rows)})), Q4E)["fields"]["revenue"]
+        self.assertEqual((v["method"], v["value"]), ("fy_minus_9m", 125))
+        self.assertEqual((v["first_value"], v["restated"]), (130, True))
+        self.assertEqual((v["first_filed"], v["first_accn"]), (FILED["FY"], ACC["FY"]))   # FY подан позже, чем 9М
+        by_role = {s["role"]: s for s in v["sources"]}
+        self.assertEqual(by_role["subtrahend"]["first_value"], 330)
+        self.assertNotIn("restated", by_role["minuend"])
+
+    def test_computed_quarter_operands_filed_on_different_days_takes_the_later_first_filed(self):
+        v = qby(run(base_facts()), Q2E)["fields"]["ocf"]          # 6 мес. (подан в Q2) - 3 мес. (подан в Q1)
+        self.assertEqual(v["method"], "ytd_diff")
+        self.assertEqual((v["first_filed"], v["first_accn"]), (FILED["Q2"], ACC["Q2"]))
+        self.assertLess(FILED["Q1"], v["first_filed"])
+        self.assertNotIn("restated", v)
+
+    def test_missing_filed_is_a_named_refusal_never_a_default_date(self):
+        nofiled = dict(fact(Q1S, Q1E, 100, "Q1"), filed=None)
+        ser = Q._Series([dict(nofiled, _unit="USD"), dict(fact(Q1S, Q1E, 101, "Q2"), _unit="USD")], False)
+        first = ser.by[(Q1S, Q1E)]["_first"]
+        self.assertNotIn("first_filed", first)
+        self.assertIn("filed", first["first_filed_refusal"])
+        src = Q._src(ser.by[(Q1S, Q1E)], "X")
+        n = Q._number({"value": 101, "method": "reported", "sources": [src], "period_start": Q1S, "period_end": Q1E})
+        self.assertNotIn("first_filed", n)
+        self.assertNotIn("restated", n)
+        self.assertIn("filed", n["first_filed_refusal"])
+
+    def test_computed_number_with_one_operand_without_first_filed_refuses_whole_first_filed(self):
+        ok = Q._src(dict(fact(Q1S, Q4E, 460, "FY"), _unit="USD", _first=Q._first_info([fact(Q1S, Q4E, 460, "FY")])), "X", "minuend")
+        bad = Q._src(dict(fact(Q1S, Q3E, 330, "Q3"), _unit="USD", _first=Q._first_info([dict(fact(Q1S, Q3E, 330, "Q3"), filed=None)])), "X", "subtrahend")
+        n = Q._number({"value": 130, "method": "fy_minus_9m", "sources": [ok, bad], "period_start": Q4S, "period_end": Q4E})
+        self.assertNotIn("first_filed", n)
+        self.assertIn("subtrahend", n["first_filed_refusal"])
+
+    def test_same_day_conflict_of_a_superseded_filing_does_not_refuse_the_current_number(self):
+        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q1E, 777, "Q1", accn="0000000001-24-000555"),
+                                                    fact(Q1S, Q1E, 103, "Q3", filed="2025-02-26", accn="0000000001-25-000098")]
+        v = qby(run(base_facts(**{REV: ("USD", rows)})), Q1E)["fields"]["revenue"]
+        self.assertEqual(v["value"], 103)
+
+    def test_two_different_values_on_the_earliest_day_give_date_but_no_first_value(self):
+        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q1E, 777, "Q1", accn="0000000001-24-000555"),
+                                                    fact(Q1S, Q1E, 103, "Q3", filed="2025-02-26", accn="0000000001-25-000098")]
+        v = qby(run(base_facts(**{REV: ("USD", rows)})), Q1E)["fields"]["revenue"]
+        self.assertEqual((v["value"], v["first_filed"]), (103, FILED["Q1"]))
+        self.assertNotIn("first_value", v)
+        self.assertNotIn("restated", v)
+        self.assertIn("first_value_refusal", v)
+
+    def test_split_adjustment_alone_is_not_a_restatement(self):
+        # raw_value (до приведения к базе) сравнивается с первым значением, а не value
+        src = {"tag": "T", "unit": "shares", "form": "10-Q", "accn": "a", "filed": "2024-05-29", "start": Q1S, "end": Q1E,
+               "value": 100, "first_filed": "2024-05-29", "first_accn": "a", "first_form": "10-Q"}
+        n = Q._number({"value": 400, "raw_value": 100, "split_adjusted": {"factor": 4}, "method": "reported",
+                       "sources": [src], "period_start": Q1S, "period_end": Q1E})
+        self.assertNotIn("restated", n)
+
+    def test_debt_sum_first_value_is_sum_of_first_values(self):
+        def one(tag, v, later=None):
+            rows = [fact(None, Q1E, v, "Q1")]
+            if later is not None:
+                rows.append(fact(None, Q1E, later, "Q2", filed="2024-08-28", accn="0000000001-24-000099"))
+            return (("USD", rows))
+        fx = base_facts(LongTermDebtNoncurrent=one("n", 50, 55), LongTermDebtCurrent=one("c", 10))
+        v = qby(run(fx), Q1E)["fields"]["debt_total"]
+        self.assertEqual((v["value"], v["first_value"], v["restated"]), (65, 60, True))
+        self.assertEqual(len(v["sources"]), 2)
+
+
+class TestCompact(unittest.TestCase):
+    def test_compact_drops_sources_only_for_single_fact_reported_numbers(self):
+        full = run_c(base_facts())
+        comp = run_c(base_facts(), compact=True)
+        for qf, qc in zip(full["quarters"], comp["quarters"]):
+            for name, vf in qf["fields"].items():
+                vc = qc["fields"][name]
+                if "value" not in vf:
+                    self.assertEqual(vf, vc)
+                    continue
+                if vf["method"] == "reported" and len(vf["sources"]) == 1:
+                    self.assertNotIn("sources", vc, name)
+                else:
+                    self.assertEqual(vc["sources"], vf["sources"], name)
+                self.assertEqual({k: x for k, x in vf.items() if k != "sources"}, {k: x for k, x in vc.items() if k != "sources"}, name)
+
+    def test_compact_value_still_carries_its_own_provenance(self):
+        v = qby(run_c(base_facts(), compact=True), Q1E)["fields"]["revenue"]
+        self.assertNotIn("sources", v)
+        for k in ("tag", "unit", "form", "accn", "filed", "period_start", "period_end", "first_filed", "first_accn", "first_form"):
+            self.assertTrue(v[k], k)
+
+    def test_default_output_keeps_sources_for_reported(self):
+        self.assertIn("sources", qby(run(base_facts()), Q1E)["fields"]["revenue"])
+
+    def test_cli_flag_compact_reaches_the_files(self):
+        fx = base_facts()
+        with tempfile.TemporaryDirectory() as d:
+            Q.main(["--as-of", AS_OF, "--tickers", "AAA", "--quarters", "4", "--compact", "--out-dir", d], deps_for({"AAA": fx}))
+            res = json.load(open(os.path.join(d, "AAA_%s.json" % AS_OF), encoding="utf-8"))
+        self.assertNotIn("sources", qby(res, Q1E)["fields"]["revenue"])
+        self.assertIn("sources", qby(res, Q4E)["fields"]["revenue"])
+
+
+def _qends(year):
+    return [("%d-03-31" % year, "%d-01-01" % year), ("%d-06-30" % year, "%d-04-01" % year),
+            ("%d-09-30" % year, "%d-07-01" % year), ("%d-12-31" % year, "%d-01-01" % year)]
+
+
+def long_history(years=10, first=2015, restate_every=3):
+    """Календарные годы: квартальные факты Q1-Q3, девять месяцев, год. Q1 каждого restate_every-го года
+    пересчитывается в 10-Q Q1 следующего года (+1). Это вторая подача того же периода."""
+    rows, k = [], 0
+    for y in range(first, first + years):
+        q = [100 + 10 * (4 * (y - first) + i) for i in range(4)]
+        for i, (end, start) in enumerate(_qends(y)):
+            if i < 3:
+                st = "%d-%02d-01" % (y, 3 * i + 1)
+                rows.append({"start": st, "end": end, "val": q[i], "form": "10-Q", "accn": "A-%d-%d" % (y, i),
+                             "filed": (Q.dt.date.fromisoformat(end) + Q.dt.timedelta(days=40)).isoformat(), "fy": y, "fp": "Q%d" % (i + 1)})
+        rows.append({"start": "%d-01-01" % y, "end": "%d-09-30" % y, "val": sum(q[:3]), "form": "10-Q", "accn": "A-%d-2" % y,
+                     "filed": "%d-11-09" % y, "fy": y, "fp": "Q3"})
+        rows.append({"start": "%d-01-01" % y, "end": "%d-12-31" % y, "val": sum(q), "form": "10-K", "accn": "K-%d" % y,
+                     "filed": "%d-03-01" % (y + 1), "fy": y, "fp": "FY"})
+        k += 1
+        if k % restate_every == 0:
+            rows.append({"start": "%d-01-01" % y, "end": "%d-03-31" % y, "val": q[0] + 1, "form": "10-Q", "accn": "A-%d-0" % (y + 1),
+                         "filed": "%d-05-10" % (y + 1), "fy": y + 1, "fp": "Q1"})
+    return facts({REV: ("USD", rows)})
+
+
+class TestLongHistory(unittest.TestCase):
+    TODAY = "2026-12-19"
+
+    def test_forty_quarters_grid_derived_q4_and_nothing_extra(self):
+        res = run(long_history(), n=40, as_of=self.TODAY)
+        qs = res["quarters"]
+        self.assertEqual(len(qs), 40)
+        self.assertEqual((qs[0]["period_end"], qs[-1]["period_end"]), ("2015-03-31", "2024-12-31"))
+        self.assertTrue(all(q["period_end"] for q in qs))                      # дыр-пустышек нет
+        for q in qs:
+            v = q["fields"]["revenue"]
+            self.assertIn("value", v, q["period_end"])
+            self.assertEqual(v["method"], "fy_minus_9m" if q["period_end"].endswith("12-31") else "reported")
+        self.assertEqual(qs[3]["fields"]["revenue"]["value"], 130)
+
+    def test_history_shorter_than_requested_has_no_phantom_quarters_and_no_refusals_for_missing_years(self):
+        res = run(long_history(years=3), n=40, as_of=self.TODAY)
+        self.assertEqual(len(res["quarters"]), 12)
+        self.assertTrue(all(q["period_end"] for q in res["quarters"]))
+        with tempfile.TemporaryDirectory() as d:
+            Q.main(["--as-of", self.TODAY, "--tickers", "AAA", "--quarters", "40", "--out-dir", d], deps_for({"AAA": long_history(years=3)}))
+            md = open(os.path.join(d, "COVERAGE_%s.md" % self.TODAY), encoding="utf-8").read()
+        row = next(l for l in md.splitlines() if l.startswith("| AAA"))
+        self.assertIn("| 12 | 2015-03-31 |", row)
+        self.assertIn("12/40", row)
+
+    def test_restated_count_in_coverage_matches_the_file(self):
+        res = run(long_history(), n=40, as_of=self.TODAY)
+        want = sum(1 for q in res["quarters"] for v in q["fields"].values() if v.get("restated"))
+        self.assertGreater(want, 0)
+        row = next(l for l in Q.coverage_md(self.TODAY, 40, [("AAA", res)]).splitlines() if l.startswith("| AAA"))
+        head = next(l for l in Q.coverage_md(self.TODAY, 40, [("AAA", res)]).splitlines() if l.startswith("| Компания"))
+        cols = dict(zip([c.strip() for c in head.strip("|").split("|")], [c.strip() for c in row.strip("|").split("|")]))
+        self.assertEqual(int(cols["restated"]), want)
+
+    def test_as_of_in_the_past_reproduces_first_value_of_todays_run(self):
+        """Свойство режима «как было известно»: для периода, поданного на ту дату один раз, прогон --as-of в прошлом
+        даёт значение, равное first_value (или value, если пересчёта не было) сегодняшнего прогона."""
+        fx = long_history()
+        today = run(fx, n=40, as_of=self.TODAY)
+        compared = restated_cmp = 0
+        for as_of in ("2018-04-20", "2021-04-20", "2022-12-31"):
+            past = run(fx, n=40, as_of=as_of)
+            tq = {q["period_end"]: q for q in today["quarters"]}
+            for q in past["quarters"]:
+                p = q["fields"]["revenue"]
+                t = tq[q["period_end"]]["fields"]["revenue"]
+                if "value" not in p or "value" not in t or p["filed"] != t["first_filed"]:
+                    continue
+                self.assertEqual(p["value"], t.get("first_value", t["value"]), (as_of, q["period_end"]))
+                compared += 1
+                restated_cmp += bool(t.get("restated"))
+        self.assertGreater(compared, 20)
+        self.assertGreater(restated_cmp, 0)      # контроль: сравнение включало пересчитанные периоды, где value != first_value
 
 
 if __name__ == "__main__":
