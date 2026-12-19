@@ -80,9 +80,9 @@ def make_deps(recent, pages=None, docs=None, texts=None, ends=ENDS, fail_urls=()
             "submissions": lambda cik: sub, "submissions_page": page, "text": text}, calls
 
 
-def run(deps, tickers="ACME", n=8, as_of=AS_OF):
-    d = tempfile.mkdtemp()
-    rc = R.main(["--as-of", as_of, "--tickers", tickers, "--quarters", str(n), "--out-dir", d], deps)
+def run(deps, tickers="ACME", n=8, as_of=AS_OF, extra=(), out=None):
+    d = out or tempfile.mkdtemp()
+    rc = R.main(["--as-of", as_of, "--tickers", tickers, "--quarters", str(n), "--out-dir", d] + list(extra), deps)
     return rc, d
 
 
@@ -156,7 +156,8 @@ class TestExhibits(unittest.TestCase):
         self.assertIn("refusal", r6["exhibit"])
         self.assertNotIn("sha256", r6)
         self.assertIn("sha256", r4)
-        self.assertEqual([(x["accn"], x["field"]) for x in m["refusals"]], [("A-26-6", "exhibit")])
+        # period_end_stated -- отдельное поле с отдельным отказом (в фикстуре PR периода нет); здесь -- про приложение
+        self.assertEqual([(x["accn"], x["field"]) for x in m["refusals"] if x["field"] != "period_end_stated"], [("A-26-6", "exhibit")])
 
     def test_only_ex992_means_no_primary_but_text_is_saved(self):
         recent = [filing("A-26-6", "2026-10-19")]
@@ -325,8 +326,465 @@ class TestMainAndCoverage(unittest.TestCase):
             md = f.read()
         row = [l for l in md.split("\n") if l.startswith("| ACME")][0]
         cells = [c.strip() for c in row.strip("|").split("|")]
-        # найдено; с текстом EX-99.1 (A-26-4 без приложения); привязано (A-26-3 подан до сетки); кандидаты (только A-26-6); 8-K/A; отказов
-        self.assertEqual(cells[1:7], ["3 из 3", "2", "2", "1", "1", "2"])
+        # найдено; с текстом EX-99.1 (A-26-4 без приложения); привязано (A-26-3 подан до сетки); кандидаты (только A-26-6); 8-K/A;
+        # отказов: A-26-4 приложение, A-26-3 период по сетке + 4 отказа period_end_stated (в фикстурах периода в тексте нет, у A-26-4 нет текста)
+        self.assertEqual(cells[1:7], ["3 из 3", "2", "2", "1", "1", "6"])
+
+
+# ---------- режим --passages-only и замечания аудита #1195 ----------
+
+def para(text):
+    return "<div>%s</div>" % text
+
+
+OUTLOOK_DOC = ("<html><body>" + para("Acme reports results for the quarter ended September 30, 2026") + para("Intro paragraph.")
+               + para("Third Quarter Outlook") + para("Acme expects revenue to be $5.0 billion.")
+               + "<table><tr><td>Metric</td><td>Low</td><td>High</td></tr><tr><td>Revenue</td><td></td><td>$5.0</td><td>$5.2</td></tr></table>"
+               + para("About Acme") + para("Acme is a company.") + "</body></html>")
+
+
+def files_under(d):
+    return sorted(os.path.join(r, f) for r, _ds, fs in os.walk(d) for f in fs)
+
+
+class TestOutlookBlocks(unittest.TestCase):
+    def test_block_runs_from_heading_to_next_heading_and_keeps_table_rows_with_tabs(self):
+        txt = R.to_text("x.htm", OUTLOOK_DOC)
+        b = R.outlook_blocks(txt)
+        self.assertEqual(len(b), 1)
+        self.assertEqual(b[0]["heading"], "Third Quarter Outlook")
+        want = "Third Quarter Outlook\nAcme expects revenue to be $5.0 billion.\nMetric\tLow\tHigh\nRevenue\t$5.0\t$5.2"
+        self.assertEqual(b[0]["text"], want)
+        self.assertNotIn("About Acme", b[0]["text"])
+        self.assertEqual(txt[b[0]["start"]:b[0]["end"]], want)
+        self.assertIs(b[0]["truncated"], False)
+
+    def test_block_over_8000_chars_is_cut_flagged_and_full_length_kept(self):
+        txt = "Outlook\n" + "\n".join("Revenue line %05d\t$%d" % (i, i) for i in range(700)) + "\nAbout Us\nText.\n"
+        full = txt.index("About Us") - 1           # блок кончается перед строкой «About Us» без последнего перевода строки
+        b = R.outlook_blocks(txt)[0]
+        self.assertTrue(b["truncated"])
+        self.assertEqual(len(b["text"]), 8000)
+        self.assertEqual(b["chars"], full)
+        self.assertGreater(b["chars"], 8000)
+        self.assertEqual(b["text"], txt[:8000])
+
+    def test_block_exactly_8000_is_not_truncated(self):
+        body = "x" * (8000 - len("Outlook\n"))
+        txt = "Outlook\n" + body + "\nAbout Us\n"
+        b = R.outlook_blocks(txt)[0]
+        self.assertEqual(b["chars"], 8000)
+        self.assertFalse(b["truncated"])
+
+    def test_forward_looking_statements_is_not_an_outlook_heading_but_guidance_variants_are(self):
+        self.assertEqual(R.outlook_blocks("Forward-Looking Statements\nWe expect things.\n"), [])
+        for h in ("Business Outlook", "Financial Outlook", "Forward-Looking Guidance", "2026 Third Quarter and Full Year Guidance", "OUTLOOK"):
+            got = R.outlook_blocks("Intro sentence ends here.\n%s\nRevenue will be 5.\n" % h)
+            self.assertEqual([x["heading"] for x in got], [h], h)
+
+    def test_a_sentence_mentioning_outlook_is_not_a_heading(self):
+        self.assertEqual(R.outlook_blocks("Our outlook for the next quarter is as follows:\nRevenue 5.\n"), [])
+        self.assertEqual(R.outlook_blocks("The company raised its full year outlook.\nMore.\n"), [])
+
+    def test_subheadings_right_under_the_heading_do_not_end_the_block(self):
+        txt = "RECONCILIATION OF GAAP TO NON-GAAP OUTLOOK\nQ4 FY2027 Outlook\n($ in billions)\nGAAP gross margin\t71.0%\nHighlights\nData.\n"
+        b = R.outlook_blocks(txt)
+        self.assertEqual(len(b), 1)
+        self.assertIn("GAAP gross margin\t71.0%", b[0]["text"])
+        self.assertNotIn("Highlights", b[0]["text"])
+
+    def test_heading_without_any_body_is_reported_as_such_not_as_a_forecast(self):
+        b = R.outlook_blocks("Outlook\n")
+        self.assertEqual(len(b), 1)
+        self.assertIs(b[0]["has_body"], False)
+
+
+class TestPassagesOnly(unittest.TestCase):
+    def runs(self, doc, extra=("--passages-only",), **kw):
+        deps, _ = std([filing("A-26-6", "2026-10-19")], extra_texts={"ex991.htm": doc}, **kw)
+        rc, d = run(deps, extra=extra)
+        return d, load(d)["releases"][0]
+
+    def test_no_full_text_is_written_and_manifest_has_blocks_and_provenance(self):
+        d, r = self.runs(OUTLOOK_DOC)
+        self.assertEqual(files_under(d), sorted([os.path.join(d, "ACME_releases_%s.json" % AS_OF), os.path.join(d, "COVERAGE_%s.md" % AS_OF)]))
+        self.assertNotIn("file", r)
+        self.assertIs(r["full_text_stored"], False)
+        self.assertEqual(r["outlook_source"], "blocks")
+        self.assertNotIn("outlook_candidates", r)
+        self.assertEqual(r["outlook_blocks"][0]["heading"], "Third Quarter Outlook")
+        for k in ("accn", "filed", "acceptance_datetime", "url", "sha256", "chars"):
+            self.assertIn(k, r)
+
+    def test_sha_and_chars_describe_the_same_full_text_as_the_normal_mode(self):
+        _d, r = self.runs(OUTLOOK_DOC)
+        d2, r2 = self.runs(OUTLOOK_DOC, extra=())
+        with open(os.path.join(d2, r2["file"]), "rb") as f:
+            raw = f.read()
+        self.assertEqual(r["sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(r["chars"], len(raw.decode("utf-8")))
+        # смещения блока указывают в тот самый текст
+        self.assertEqual(raw.decode("utf-8")[r["outlook_blocks"][0]["start"]:r["outlook_blocks"][0]["end"]], r["outlook_blocks"][0]["text"])
+
+    def test_without_the_flag_behaviour_is_as_before(self):
+        d, r = self.runs(OUTLOOK_DOC, extra=())
+        self.assertIn("file", r)
+        self.assertNotIn("outlook_blocks", r)
+        self.assertNotIn("full_text_stored", r)
+        self.assertTrue(os.path.exists(os.path.join(d, r["file"])))
+        self.assertNotIn("mode", load(d))
+
+    def test_no_heading_gives_candidates_with_two_paragraphs_before_and_after(self):
+        doc = "<html><body>" + "".join(para(t) for t in ["P1 far before.", "P2 before.", "P3 just before.", "We expect revenue of $5 billion.",
+                                                          "P5 just after.", "P6 after.", "P7 far after."]) + "</body></html>"
+        d, r = self.runs(doc)
+        self.assertEqual(r["outlook_source"], "candidates")
+        c = r["outlook_candidates"]
+        self.assertEqual(len(c), 1)
+        self.assertEqual(c[0]["text"], "P2 before.\nP3 just before.\nWe expect revenue of $5 billion.\nP5 just after.\nP6 after.")
+        self.assertFalse(c[0]["truncated"])
+        txt = R.to_text("ex991.htm", doc)
+        self.assertEqual(txt[c[0]["start"]:c[0]["end"]], "We expect revenue of $5 billion.")
+        self.assertEqual(txt[c[0]["context_start"]:c[0]["context_end"]], c[0]["text"])
+
+    def test_candidate_context_at_document_edges_does_not_invent_neighbours(self):
+        d, r = self.runs("<p>We expect revenue of $5 billion.</p><p>After one.</p>")
+        self.assertEqual(r["outlook_candidates"][0]["text"], "We expect revenue of $5 billion.\nAfter one.")
+
+    def test_a_table_is_one_paragraph_in_candidate_context(self):
+        doc = ("<p>Before one.</p><table><tr><td>A</td><td>1</td></tr><tr><td>B</td><td>2</td></tr></table>"
+               "<p>We expect growth.</p><p>After one.</p>")
+        d, r = self.runs(doc)
+        self.assertEqual(r["outlook_candidates"][0]["text"], "Before one.\nA\t1\nB\t2\nWe expect growth.\nAfter one.")
+
+    def test_oversized_candidate_context_is_cut_flagged_with_full_length(self):
+        doc = "<p>We expect %s.</p><p>Tail.</p>" % ("x" * 9000)
+        d, r = self.runs(doc)
+        c = r["outlook_candidates"][0]
+        self.assertTrue(c["truncated"])
+        self.assertEqual(len(c["text"]), 8000)
+        self.assertEqual(c["chars"], len("We expect %s.\nTail." % ("x" * 9000)))
+
+    def test_nothing_found_is_stated(self):
+        d, r = self.runs("<p>Revenue was 5.</p>")
+        self.assertEqual(r["outlook_source"], "none")
+        self.assertEqual(r["outlook_candidates"], [])
+        self.assertEqual(r["outlook_candidates_note"], "признаков прогноза не найдено")
+
+    def test_unheaded_forecast_sentence_outside_a_block_is_not_lost(self):
+        doc = ("<p>NVIDIA outlook for the fourth quarter is as follows:</p><p>Revenue is expected to be $5 billion.</p><p>Highlights</p><p>Past.</p>"
+               "<p>RECONCILIATION OF GAAP TO NON-GAAP OUTLOOK</p><table><tr><td>GAAP margin</td><td>71%</td></tr></table><p>About Us</p><p>Text.</p>")
+        d, r = self.runs(doc)
+        self.assertEqual(r["outlook_source"], "blocks+candidates")
+        self.assertEqual([b["heading"] for b in r["outlook_blocks"]], ["RECONCILIATION OF GAAP TO NON-GAAP OUTLOOK"])
+        self.assertEqual(len(r["outlook_candidates"]), 2)
+        self.assertIn("outlook for the fourth quarter", r["outlook_candidates"][0]["text"])
+        txt = R.to_text("ex991.htm", doc)
+        blk = r["outlook_blocks"][0]
+        for c in r["outlook_candidates"]:      # ни один кандидат не лежит внутри блока
+            self.assertTrue(c["end"] < blk["start"] or c["start"] > blk["end"])
+
+    def test_candidate_inside_a_block_is_not_repeated_outside_it(self):
+        d, r = self.runs(OUTLOOK_DOC)
+        self.assertEqual(r["outlook_source"], "blocks")
+        self.assertNotIn("outlook_candidates", r)
+
+    def test_other_exhibits_get_blocks_too(self):
+        deps, _ = make_deps([filing("A-26-6", "2026-10-19")],
+                            docs={"A-26-6": [("a.htm", "8-K"), ("ex991.htm", "EX-99.1"), ("ex992.htm", "EX-99.2")]},
+                            texts={"ex991.htm": "<p>Plain.</p>", "ex992.htm": OUTLOOK_DOC})
+        rc, d = run(deps, extra=("--passages-only",))
+        o = load(d)["releases"][0]["other_exhibits"][0]
+        self.assertEqual(o["type"], "EX-99.2")
+        self.assertEqual(o["outlook_blocks"][0]["heading"], "Third Quarter Outlook")
+        self.assertNotIn("file", o)
+
+    def test_candidate_truncation_flag_exists_in_the_normal_mode_too(self):
+        c = R.outlook_candidates("We expect " + "y" * 400 + "\nWe expect more.\n")
+        self.assertEqual([(len(x["text"]), x["chars"], x["truncated"]) for x in c], [(300, 410, True), (15, 15, False)])
+
+
+class TestPeriodAudit(unittest.TestCase):
+    def test_grid_period_carries_its_basis_and_refusal_does_not(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19"), filing("A-26-4", "2025-04-19")])
+        rc, d = run(deps)
+        r6, r4 = load(d)["releases"]
+        self.assertEqual((r6["period_end"], r6["period_end_basis"]), ("2026-09-30", "grid"))
+        self.assertIn("refusal", r4["period_end"])
+        self.assertNotIn("period_end_basis", r4)
+
+    def test_stated_period_phrases(self):
+        f = "2026-10-19"
+        cases = [("results for the quarter ended September 30, 2026", "2026-09-30"),
+                 ("for the fiscal quarter ended Sept. 30, 2026.", "2026-09-30"),
+                 ("Three Months Ended June 30, 2026 and 2025", "2026-06-30"),
+                 ("for the fourth quarter and fiscal year ended January 31, 2026", "2026-01-31"),
+                 ("the thirteen weeks ended Oct 3rd, 2026", "2026-10-03"),
+                 ("quarter ended March 31, 2026 versus the quarter ended March 31, 2025", "2026-03-31")]
+        for text, want in cases:
+            self.assertEqual(R.stated_period("Intro. " + text + " more.", f)["date"], want, text)
+
+    def test_stated_period_quarter_and_year_phrase_is_a_quarter_phrase(self):
+        st = R.stated_period("fourth quarter and fiscal year ended January 31, 2026", "2026-02-20")
+        self.assertEqual((st["date"], st["kind"]), ("2026-01-31", "quarter"))
+
+    def test_stated_period_ignores_dates_after_filing_and_prefers_quarter_over_year_phrases(self):
+        st = R.stated_period("quarter ended March 31, 2026; year ended December 31, 2025; quarter ended December 31, 2026", "2026-04-20")
+        self.assertEqual((st["date"], st["kind"], st["all"]), ("2026-03-31", "quarter", ["2026-03-31"]))
+        st = R.stated_period("the year ended December 31, 2025", "2026-02-10")
+        self.assertEqual((st["date"], st["kind"]), ("2025-12-31", "year"))
+
+    def test_no_period_in_text_is_a_named_refusal(self):
+        with self.assertRaises(R.Refuse):
+            R.stated_period("Revenue grew. We expect more.", "2026-10-19")
+        with self.assertRaises(R.Refuse):
+            R.stated_period("quarter ended February 30, 2026", "2026-10-19")      # такой даты нет -- не угадываем
+
+    def test_mismatch_over_7_days_keeps_both_values_and_flags(self):
+        for stated, mism in (("September 23, 2026", False), ("September 22, 2026", True), ("September 30, 2026", False)):
+            deps, _ = std([filing("A-26-6", "2026-10-19")], extra_texts={"ex991.htm": "<p>for the quarter ended %s</p>" % stated})
+            rc, d = run(deps)
+            r = load(d)["releases"][0]
+            self.assertEqual(r["period_end"], "2026-09-30")
+            self.assertEqual(r["period_end_stated"], dt_iso(stated))
+            self.assertIs(r["period_mismatch"], mism, stated)
+        self.assertEqual(r.get("period_gap_days"), None)
+
+    def test_mismatch_gap_is_recorded_and_text_does_not_overwrite_the_grid(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19")], extra_texts={"ex991.htm": "<p>quarter ended June 30, 2026</p>"})
+        rc, d = run(deps)
+        r = load(d)["releases"][0]
+        self.assertEqual((r["period_end"], r["period_end_stated"], r["period_mismatch"], r["period_gap_days"]), ("2026-09-30", "2026-06-30", True, 92))
+
+    def test_missing_side_means_no_mismatch_verdict_at_all(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19")])       # в тексте периода нет
+        rc, d = run(deps)
+        r = load(d)["releases"][0]
+        self.assertIn("refusal", r["period_end_stated"])
+        self.assertNotIn("period_mismatch", r)
+        self.assertIn("period_end_stated", [x["field"] for x in load(d)["refusals"]])
+
+    def test_no_exhibit_text_gives_named_refusal_for_stated_period(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19")], extra_docs={"A-26-6": [("a.htm", "8-K")]})
+        rc, d = run(deps)
+        self.assertIn("refusal", load(d)["releases"][0]["period_end_stated"])
+
+
+def dt_iso(s):
+    import datetime as dt
+    return dt.datetime.strptime(s, "%B %d, %Y").date().isoformat()
+
+
+class TestPrimaryTypeVariants(unittest.TestCase):
+    def one(self, doc_rows):
+        deps, _ = make_deps([filing("A-26-6", "2026-10-19")], docs={"A-26-6": doc_rows},
+                            texts={"p.htm": PR, "q.htm": "<p>Second.</p>"})
+        rc, d = run(deps)
+        return load(d)["releases"][0]
+
+    def test_ex9901_is_the_primary_with_a_note(self):
+        r = self.one([("a.htm", "8-K"), ("p.htm", "EX-99.01")])
+        self.assertEqual(r["exhibit"]["type"], "EX-99.01")
+        self.assertIn("порядковый номер 1", r["exhibit"]["type_note"])
+        self.assertIn("sha256", r)
+
+    def test_single_unnumbered_ex99_is_the_primary_with_a_note(self):
+        r = self.one([("a.htm", "8-K"), ("p.htm", "EX-99")])
+        self.assertEqual(r["exhibit"]["type"], "EX-99")
+        self.assertIn("без номера", r["exhibit"]["type_note"])
+        self.assertIn("sha256", r)
+
+    def test_two_unnumbered_ex99_are_not_guessed_between(self):
+        r = self.one([("a.htm", "8-K"), ("p.htm", "EX-99"), ("q.htm", "EX-99")])
+        self.assertIn("refusal", r["exhibit"])
+        self.assertEqual(len(r["other_exhibits"]), 2)
+
+    def test_numbered_one_wins_over_unnumbered_and_plain_ex991_has_no_note(self):
+        r = self.one([("a.htm", "8-K"), ("q.htm", "EX-99"), ("p.htm", "EX-99.1")])
+        self.assertEqual(r["exhibit"], {"name": "p.htm", "type": "EX-99.1"})
+
+    def test_ex992_with_unnumbered_ex99_present_still_never_promoted(self):
+        r = self.one([("a.htm", "8-K"), ("p.htm", "EX-99.2")])
+        self.assertIn("refusal", r["exhibit"])
+
+
+class TestStatedPeriodRealPhrases(unittest.TestCase):
+    F = "2026-10-19"
+
+    def test_phrase_between_quarter_and_ended_and_prior_year_comparative(self):
+        t = ("results for its third quarter of fiscal year 2026, ended August 3, 2026, and "
+             "for the fiscal quarter and three fiscal quarters ended August 4, 2025.")
+        st = R.stated_period(t, self.F)
+        self.assertEqual((st["date"], st["kind"], st["all"]), ("2026-08-03", "quarter", ["2025-08-04", "2026-08-03"]))
+
+    def test_column_headers_in_a_row_before_the_date(self):
+        st = R.stated_period("Three Months Ended Nine Months Ended September 30, 2026 September 30, 2025", self.F)
+        self.assertEqual((st["date"], st["kind"]), ("2026-09-30", "quarter"))
+
+    def test_reference_to_a_filed_report_is_not_the_period(self):
+        t = ("see our Quarterly Report on Form 10-Q for the quarter ended March 31, 2026. Annual Report on Form 10-K for the "
+             "fiscal year ended December 31, 2025. Form 10-Q for the period ended June 30, 2026.")
+        with self.assertRaises(R.Refuse):
+            R.stated_period(t, self.F)
+        st = R.stated_period(t + "\nResults for the quarter ended September 30, 2026.", self.F)
+        self.assertEqual(st["date"], "2026-09-30")
+
+    def test_week_quarters_are_cumulative_tier_and_quarter_tier_outranks_them(self):
+        st = R.stated_period("Net sales for the 12 weeks ended November 23, 2026", "2026-12-10")
+        self.assertEqual((st["date"], st["kind"]), ("2026-11-23", "cumulative"))
+        st = R.stated_period("the 24 weeks ended March 1, 2026; the quarter ended December 31, 2025", "2026-04-01")
+        self.assertEqual((st["date"], st["kind"]), ("2025-12-31", "quarter"))
+
+    def test_short_month_end_sales_period_is_not_a_quarter_end(self):
+        t = "Net sales for the 12 weeks ended February 12, 2023; the retail month of February, the four weeks ended February 26, 2023, and the 4 weeks ended March 1, 2026"
+        st = R.stated_period(t, "2026-03-03")
+        self.assertEqual((st["date"], st["kind"], st["all"]), ("2023-02-12", "cumulative", ["2023-02-12"]))
+
+    def test_year_only_phrase_never_contradicts_the_grid_but_can_confirm_it(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19")], extra_texts={"ex991.htm": "<p>for the year ended December 31, 2025</p>"})
+        rc, d = run(deps)
+        r = load(d)["releases"][0]
+        self.assertEqual((r["period_end_stated"], r["period_end_stated_kind"]), ("2025-12-31", "year"))
+        self.assertNotIn("period_mismatch", r)
+        self.assertIn("только конец года", r["period_mismatch_note"])
+        deps, _ = std([filing("A-26-6", "2026-10-19")], extra_texts={"ex991.htm": "<p>for the fiscal year ended September 30, 2026</p>"})
+        rc, d = run(deps)
+        self.assertIs(load(d)["releases"][0]["period_mismatch"], False)
+
+
+class TestIndexRefusalReasons(unittest.TestCase):
+    def test_unrecognised_index_page_differs_from_no_ex99_in_document(self):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19")]
+        deps, _ = std(recent, extra_docs={"A-26-4": [("a.htm", "8-K")], "A-26-3": []})
+        base = deps["text"]
+
+        def text(url):
+            if url.endswith("A263-index.htm") or url.endswith("A-26-3-index.htm"):
+                return "<html><body>Request rate threshold exceeded</body></html>"
+            return base(url)
+        deps["text"] = text
+        rc, d = run(deps)
+        rels = {r["accn"]: r for r in load(d)["releases"]}
+        no99 = rels["A-26-4"]["exhibit"]["refusal"]
+        unrec = rels["A-26-3"]["exhibit"]["refusal"]
+        self.assertIn("EX-99.x в документе нет", no99)
+        self.assertNotIn("не распознана", no99)
+        self.assertIn("индекса фильтра не распознана", unrec)
+        self.assertNotIn("нет", unrec.split(":")[0])
+        self.assertNotEqual(no99, unrec)
+
+    def test_index_table_without_rows_is_unrecognised_not_empty_filing(self):
+        with self.assertRaisesRegex(R.IndexNotRecognized, "без строк"):
+            R.parse_index(index_html([]))
+        with self.assertRaisesRegex(R.IndexNotRecognized, "не найдена"):
+            R.parse_index("<html>nothing</html>")
+        self.assertEqual([x["type"] for x in R.parse_index(index_html([("a.htm", "8-K")]))], ["8-K"])
+
+    def test_ex99_row_without_link_is_a_refusal_not_a_silent_skip(self):
+        raw = ('<table summary="Document Format Files"><tr><th>1</th><th>2</th><th>3</th><th>4</th></tr>'
+               '<tr><td>1</td><td>d</td><td>no link</td><td>EX-99.1</td></tr></table>')
+        deps, _ = make_deps([filing("A-26-6", "2026-10-19")])
+        deps["text"] = lambda url: raw
+        rc, d = run(deps)
+        r = load(d)["releases"][0]
+        self.assertIn("нет ссылки", r["exhibit"]["refusal"])
+
+
+class TestListDesync(unittest.TestCase):
+    def deps_with(self, mutate, recent=None):
+        recent = recent or [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19")]
+        deps, _ = std(recent)
+        sub = deps["submissions"](CIK)
+        mutate(sub["filings"]["recent"])
+        return deps
+
+    def test_short_acceptance_array_is_a_named_desync_refusal_and_release_stays(self):
+        deps = self.deps_with(lambda b: b.update(acceptanceDateTime=b["acceptanceDateTime"][:1]))
+        rc, d = run(deps)
+        m = load(d)
+        self.assertEqual([r["accn"] for r in m["releases"]], ["A-26-6", "A-26-4"])
+        for r in m["releases"]:
+            self.assertIn("рассинхрон", r["acceptance_datetime"]["refusal"])
+            self.assertIn("длина 1, ожидалась 2", r["acceptance_datetime"]["refusal"])
+            self.assertNotIn("нет времени приёма", r["acceptance_datetime"]["refusal"])
+            self.assertIn("sha256", r)
+
+    def test_short_form_array_is_not_a_silent_loss_of_releases(self):
+        deps = self.deps_with(lambda b: b.update(form=b["form"][:1]))
+        rc, d = run(deps)
+        m = load(d)
+        # ни один релиз не отобран молча: нет выбранных -> отказ компании, а строки названы поимённо в undetermined
+        self.assertEqual(m["releases"], [])
+        self.assertEqual([(u["accn"], u["index_in_list"]) for u in m["undetermined"]], [("A-26-6", 0), ("A-26-4", 1)])
+        for u in m["undetermined"]:
+            self.assertIn("рассинхрон массивов", u["refusal"])
+            self.assertIn("form", u["refusal"])
+
+    def test_desync_rows_are_listed_next_to_normal_releases_and_do_not_count_as_found(self):
+        recent = [filing("A-26-6", "2026-10-19")]
+        deps, _ = std(recent)
+        sub = deps["submissions"](CIK)
+        sub["filings"]["recent"]["accessionNumber"].append("A-26-5")      # у accessionNumber на одну строку больше, чем у остальных
+        rc, d = run(deps)
+        m = load(d)
+        # accessionNumber на строку длиннее остальных массивов: рассинхрон -- обе строки неопределённы, релиз не отобран молча
+        self.assertEqual([(u["accn"], u["index_in_list"]) for u in m["undetermined"]], [("A-26-6", 0), ("A-26-5", 1)])
+        self.assertEqual(m["releases"], [])
+
+    def test_item_202_8k_without_filing_date_is_named(self):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19")]
+        recent[1]["filingDate"] = None
+        deps, _ = std([recent[0]])
+        sub = block(recent)
+        deps["submissions"] = lambda cik: {"filings": {"recent": sub, "files": []}}
+        rc, d = run(deps)
+        m = load(d)
+        self.assertEqual([r["accn"] for r in m["releases"]], ["A-26-6"])
+        self.assertEqual([(u["accn"], u["filed"]) for u in m["undetermined"]], [("A-26-4", None)])
+        self.assertIn("нет даты подачи", m["undetermined"][0]["refusal"])
+        self.assertIn(("A-26-4", "release"), [(x["accn"], x["field"]) for x in m["refusals"]])
+
+    def test_consistent_list_has_no_undetermined_rows(self):
+        deps, _ = std([filing("A-26-6", "2026-10-19")])
+        rc, d = run(deps)
+        self.assertEqual(load(d)["undetermined"], [])
+
+
+class TestCoveragePassages(unittest.TestCase):
+    def two_company_run(self, out):
+        recent = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-3", "2026-04-19"), filing("A-26-2", "2026-01-19")]
+        docs = {"A-26-6": [("a.htm", "8-K"), ("ex991.htm", "EX-99.1")], "A-26-4": [("a.htm", "8-K"), ("c.htm", "EX-99.1")],
+                "A-26-3": [("n.htm", "EX-99.1")], "A-26-2": [("a.htm", "8-K")]}
+        texts = {"ex991.htm": OUTLOOK_DOC, "c.htm": "<p>for the quarter ended June 30, 2026</p><p>We expect growth.</p>",
+                 "n.htm": "<p>for the quarter ended January 31, 2026</p><p>Revenue was 5.</p>"}
+        deps, _ = make_deps(recent, docs=docs, texts=texts)
+        return run(deps, n=4, extra=("--passages-only",), out=out)
+
+    def row(self, d):
+        with open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8") as f:
+            line = [l for l in f.read().split("\n") if l.startswith("| ACME")][0]
+        return [c.strip() for c in line.strip("|").split("|")]
+
+    def test_columns_block_candidate_neither_mismatch_are_counted_from_the_manifest(self):
+        rc, d = self.two_company_run(None)
+        cells = self.row(d)
+        # A-26-6 блок; A-26-4 только кандидат; A-26-3 текст без признаков; A-26-2 приложения нет -> без того и другого = 2
+        # привязаны: A-26-6 (09-30), A-26-4 (06-30), A-26-3 (03-31 -- в тексте 01-31: расхождение), A-26-2 (2025-12-31, 19 янв)
+        self.assertEqual(cells[1], "4 из 4")
+        self.assertEqual(cells[7:11], ["1", "1", "1", "2"])    # mismatch, блок, только кандидаты, без того и другого
+        self.assertEqual(cells[11], "0")                        # неопределённых строк списка
+
+    def test_coverage_only_rebuilds_from_manifests_without_network_and_refuses_when_one_is_missing(self):
+        rc, d = self.two_company_run(None)
+        with open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8") as f:
+            before = f.read()
+        os.remove(os.path.join(d, "COVERAGE_%s.md" % AS_OF))
+        self.assertEqual(R.main(["--as-of", AS_OF, "--tickers", "ACME", "--quarters", "4", "--out-dir", d, "--coverage-only"], None), 0)
+        with open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8") as f:
+            self.assertEqual(f.read(), before)
+        os.remove(os.path.join(d, "COVERAGE_%s.md" % AS_OF))
+        self.assertEqual(R.main(["--as-of", AS_OF, "--tickers", "ACME,MISSING", "--quarters", "4", "--out-dir", d, "--coverage-only"], None), 4)
+        self.assertFalse(os.path.exists(os.path.join(d, "COVERAGE_%s.md" % AS_OF)))
 
 
 if __name__ == "__main__":
