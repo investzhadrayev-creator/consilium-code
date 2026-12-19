@@ -64,18 +64,32 @@ def load_tickers(path=WATCHLIST):
         return [r["ticker"].strip() for r in csv.DictReader(f) if r.get("ticker", "").strip()]
 
 
-def fetch_tiingo(ticker, token, today):
-    """-> [(date_str, adjClose float|None)] по возрастанию дат. PriceError с именованным кодом."""
-    start = (today - dt.timedelta(days=LOOKBACK_CALENDAR_DAYS)).isoformat()
-    url = "https://api.tiingo.com/tiingo/daily/%s/prices?startDate=%s&token=%s" % (ticker, start, token)
+def fetch_tiingo_raw(ticker, token, start, end=None):
+    """Общий сетевой код Tiingo: -> список строк JSON как есть. PriceError с именованным кодом.
+    Токен и URL с токеном в исключения не попадают (общий код для price_watch и price_history)."""
+    url = "https://api.tiingo.com/tiingo/daily/%s/prices?startDate=%s" % (ticker, start)
+    if end:
+        url += "&endDate=%s" % end
+    url += "&token=%s" % token
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Consilium price_watch"})
         with urllib.request.urlopen(req, timeout=45) as r:
-            rows = json.loads(r.read().decode("utf-8"))
-        return sorted((x["date"][:10], None if x.get("adjClose") is None else float(x["adjClose"])) for x in rows)
+            return json.loads(r.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         code = LIMIT if e.code == 429 else NO_RESPONSE
         raise PriceError(code, "HTTP %s" % e.code)
+    except Exception as e:
+        raise PriceError(NO_RESPONSE, L._scrub(repr(e), token)[:120])
+
+
+def fetch_tiingo(ticker, token, today):
+    """-> [(date_str, adjClose float|None)] по возрастанию дат. PriceError с именованным кодом."""
+    start = (today - dt.timedelta(days=LOOKBACK_CALENDAR_DAYS)).isoformat()
+    try:
+        rows = fetch_tiingo_raw(ticker, token, start)
+        return sorted((x["date"][:10], None if x.get("adjClose") is None else float(x["adjClose"])) for x in rows)
+    except PriceError:
+        raise
     except Exception as e:
         raise PriceError(NO_RESPONSE, L._scrub(repr(e), token)[:120])
 
