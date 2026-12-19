@@ -197,6 +197,7 @@ class _Series:
             # ранней подачи, которую позже перекрыл пересчёт, текущее число не делает неоднозначным
             if any((f.get("filed") or "") == (by[k].get("filed") or "") and f["val"] != by[k]["val"] for f in g):
                 self.conflicts.add(k)
+        self.groups = groups
         self.by = {k: dict(f, _first=_first_info(groups[k])) for k, f in by.items()}
 
     def dur(self):
@@ -208,6 +209,16 @@ class _Series:
     def instant(self, end):
         got = [f for (s, e), f in self.by.items() if e == end and s is None]
         return got[0] if got else None
+
+
+def _first_union(f, first_sers):
+    """Первая публикация периода факта f среди подач под ЛЮБЫМ тегом из first_sers (теги поля, прошедшие
+    сверку шва для компании). Без шва first_sers -- серия самого факта, результат прежний."""
+    if not first_sers:
+        return f
+    k = (f.get("start"), f.get("end"))
+    group = [r for ser in first_sers for r in ser.groups.get(k, [])]
+    return dict(f, _first=_first_info(group)) if group else f
 
 
 def _src(f, tag, role=None):
@@ -225,7 +236,7 @@ def _src(f, tag, role=None):
     return d
 
 
-def _flow_value(ser, tag, field, end, period_ends_prev=None):
+def _flow_value(ser, tag, field, end, first_sers=None):
     """(number, qstart) либо Refuse. end -- конец квартала."""
     # 1) reported
     rep = [f for f in ser.at_end(end) if _idx(ef._days(f["start"], f["end"])) == 1]
@@ -233,7 +244,7 @@ def _flow_value(ser, tag, field, end, period_ends_prev=None):
         f = rep[0]
         if (f["start"], end) in ser.conflicts:
             raise Refuse("два разных значения поданы в один день: однозначного числа нет")
-        return {"value": f["val"], "method": "reported", "sources": [_src(f, tag)]}, f["start"]
+        return {"value": f["val"], "method": "reported", "sources": [_src(_first_union(f, first_sers), tag)]}, f["start"]
     # 2) разность нарастающих итогов / год минус девять месяцев
     ytd = [f for f in ser.at_end(end) if (_idx(ef._days(f["start"], f["end"])) or 0) >= 2]
     if not ytd:
@@ -261,7 +272,7 @@ def _flow_value(ser, tag, field, end, period_ends_prev=None):
         raise Refuse("длина полученного квартала неправдоподобна (%d дн.)" % qlen)
     method = "fy_minus_9m" if is_annual else "ytd_diff"
     out = {"value": y["val"] - p["val"], "method": method,
-           "sources": [_src(y, tag, "minuend"), _src(p, tag, "subtrahend")]}
+           "sources": [_src(_first_union(y, first_sers), tag, "minuend"), _src(_first_union(p, first_sers), tag, "subtrahend")]}
     if field == "eps_diluted" and method == "fy_minus_9m":
         out["approx"] = True
     if long_q4:
@@ -279,13 +290,13 @@ def _last_val(ser, field, end):
         return None
 
 
-def _instant_value(ser, tag, end):
+def _instant_value(ser, tag, end, first_sers=None):
     f = ser.instant(end)
     if not f:
         raise Refuse("нет факта на конец периода")
     if (None, end) in ser.conflicts:
         raise Refuse("два разных значения поданы в один день: однозначного числа нет")
-    return {"value": f["val"], "method": "reported", "sources": [_src(f, tag)]}
+    return {"value": f["val"], "method": "reported", "sources": [_src(_first_union(f, first_sers), tag)]}
 
 
 def _debt(facts, end):
@@ -316,6 +327,119 @@ def _debt(facts, end):
     if comb:
         return {"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)]}
     raise Refuse("нет факта на конец периода (ни полного долга, ни его частей)")
+
+# ---------------------------------------------------------------------------------------------
+# Шов тегов. Поле компании берётся из «основного» тега (больше кварталов в сетке); кварталы, где основной
+# тег отказывает, могут быть закрыты ДРУГИМ тегом таблицы поля только если шов между ними проверен.
+# Допуск сверки -- точное равенство (SEAM_TOL = 0): один и тот же показатель, поданный под двумя тегами,
+# совпадает до цента; любое расхождение означает другой охват (ProfitLoss включает долю неконтролирующих,
+# выручка до/после смены учёта и т. п.), а подгонять такие числа под допуск -- значит подмешивать «похожий» тег.
+SEAM_TOL = 0
+SEAM_NO_OVERLAP = "смена тега без проверяемого перекрытия"
+SEAM_DIVERGED = "смена тега: значения на общих периодах расходятся (шов не проверен)"
+
+
+def _cell(field, ser, tag, end, first_sers=None):
+    return (_flow_value(ser, tag, field, end, first_sers) if field in FLOW_FIELDS
+            else (_instant_value(ser, tag, end, first_sers), None))
+
+
+def _seam_check(field, tag_a, ser_a, tag_b, ser_b):
+    """Сверка шва двух тегов поля по ВСЕЙ истории (не только по окну сетки): на каждом периоде, где оба
+    тега дают число, значения должны совпасть. Проверен = есть хотя бы один общий период и расхождений нет."""
+    ends = sorted({f["end"] for ser in (ser_a, ser_b) for f in ser.by.values() if f.get("end")})
+    overlap, diverged = [], []
+    for e in ends:
+        try:
+            va = _cell(field, ser_a, tag_a, e)[0]["value"]
+            vb = _cell(field, ser_b, tag_b, e)[0]["value"]
+        except Refuse:
+            continue
+        overlap.append((e, va, vb))
+        if abs(va - vb) > SEAM_TOL:
+            diverged.append((e, va, vb))
+    return {"tags": [tag_a, tag_b], "overlap": overlap, "diverged": diverged,
+            "verified": bool(overlap) and not diverged}
+
+
+def _plan_field(field, primary, sers):
+    """sers: {tag: ser}; primary -- основной тег. Возвращает план: allowed (теги, связанные с основным цепочкой
+    ПРОВЕРЕННЫХ швов, в порядке присоединения), checks ({(a,b): результат сверки})."""
+    tags = list(sers)
+    checks = {}
+    for i, a in enumerate(tags):
+        for b in tags[i + 1:]:
+            checks[(a, b)] = _seam_check(field, a, sers[a], b, sers[b])
+
+    def chk(a, b):
+        return checks.get((a, b)) or checks.get((b, a))
+    allowed, grew = [primary], True
+    while grew:
+        grew = False
+        for t in tags:
+            if t not in allowed and any(chk(t, u)["verified"] for u in allowed):
+                allowed.append(t)
+                grew = True
+    return {"allowed": allowed, "checks": checks, "chk": chk, "sers": sers, "primary": primary}
+
+
+def _seam_reason(plan, tag):
+    c = plan["chk"](tag, plan["primary"])
+    why = SEAM_DIVERGED if (c and c["diverged"]) else SEAM_NO_OVERLAP
+    if c and c["diverged"]:
+        e, va, vb = c["diverged"][0]
+        det = "%s: %s=%s, %s=%s" % (e, c["tags"][0], va, c["tags"][1], vb)
+    else:
+        det = "общих периодов с основным тегом %s нет" % plan["primary"]
+    return "%s: тег %s даёт значение за этот квартал; %s" % (why, tag, det)
+
+
+def _planned_cell(field, plan, e):
+    """Ячейка (res, qstart) по плану шва либо Refuse. Основной тег побеждает; иначе -- тег с проверенным
+    швом (все такие теги за этот квартал обязаны совпасть); иначе -- отказ с названной причиной."""
+    sers, primary = plan["sers"], plan["primary"]
+    first_sers = [sers[t] for t in plan["allowed"]]
+    ser = sers[primary]
+    try:
+        return _cell(field, ser, primary, e, first_sers)
+    except Refuse as r:
+        base = r
+        if field in DROP_ZERO and e in ser.zero_ends:
+            base = Refuse("в отчёте значение 0; как в годовом коде ноль у этого поля считается отсутствием")
+    got = []
+    for t in plan["allowed"][1:]:
+        try:
+            got.append((t, _cell(field, sers[t], t, e, first_sers)))
+        except Refuse:
+            pass
+    if got:
+        if len({g[1][0]["value"] for g in got}) > 1:
+            raise Refuse("теги с проверенным швом дают за этот квартал разные значения: " +
+                         ", ".join("%s=%s" % (g[0], g[1][0]["value"]) for g in got))
+        return got[0][1]
+    for t in sers:
+        if t != primary and t not in plan["allowed"]:
+            try:
+                _cell(field, sers[t], t, e)
+            except Refuse:
+                continue
+            raise Refuse(_seam_reason(plan, t))
+    raise base
+
+
+def _seams_report(field, plan, used_dates):
+    """Список tag_seams поля: проверенные швы между тегами, из которых реально взяты числа (used_dates:
+    {tag: самый ранний квартал с этим тегом}). Дата шва -- первый квартал, где в ряду появился более поздний
+    из двух тегов; период сверки -- общий период ближе всего к дате."""
+    out = []
+    for (a, b), c in plan["checks"].items():
+        if not c["verified"] or a not in used_dates or b not in used_dates:
+            continue
+        date = max(used_dates[a], used_dates[b])
+        ov = min(c["overlap"], key=lambda o: abs((_d(o[0]) - _d(date)).days))
+        out.append({"date": date, "tags": [a, b], "check_period": ov[0], "values": {a: ov[1], b: ov[2]},
+                    "overlap_periods": len(c["overlap"]), "tolerance": SEAM_TOL})
+    return sorted(out, key=lambda x: x["date"])
 
 
 def _grid(facts, n):
@@ -476,7 +600,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
     chosen = {}
     conflicts = []
     accn_end = {}
-    series_by_field = {}
+    plans = {}
     for field in ALL_FIELDS:
         if field in ("debt_total", "shares_outstanding"):
             continue
@@ -519,6 +643,9 @@ def build_company(ticker, as_of, n, deps, compact=False):
                                           "chosen_last_quarter_value": pick[4],
                                           "reason": "теги с равным покрытием расходятся больше чем на 20% в последнем квартале; взят больший (итог, а не часть)"})
             chosen[field] = (pick[2], pick[3])
+            order = [pick] + [c for c in cands if c is not pick]
+            if len(order) > 1:
+                plans[field] = _plan_field(field, pick[2], {c[2]: c[3] for c in order})
     # ограничим accn_end датой <= обложки (обложка всегда позже конца периода) -- делается при поиске
 
     cells = {}   # (field, end) -> число или отказ
@@ -534,10 +661,12 @@ def build_company(ticker, as_of, n, deps, compact=False):
                     res, qs = _cover_shares(facts, e, accn_end, deps.get("concept"), cik, as_of), None
                 elif field not in chosen:
                     raise Refuse("нет ни одного факта по тегам: %s" % ", ".join(TAGS[field]))
+                elif field in plans:
+                    res, qs = _planned_cell(field, plans[field], e)
                 else:
                     tag, ser = chosen[field]
                     try:
-                        res, qs = (_flow_value(ser, tag, field, e) if field in FLOW_FIELDS else (_instant_value(ser, tag, e), None))
+                        res, qs = _cell(field, ser, tag, e)
                     except Refuse as r:
                         if field in DROP_ZERO and e in ser.zero_ends:
                             raise Refuse("в отчёте значение 0; как в годовом коде ноль у этого поля считается отсутствием")
@@ -573,6 +702,30 @@ def build_company(ticker, as_of, n, deps, compact=False):
         prev = e
     base["quarters"] = quarters
     base["tags_chosen"] = {f: chosen[f][0] for f in chosen}
+    seams, refused = {}, {}
+    for field, plan in plans.items():
+        used = {}
+        for e in grid:
+            c = cells.get((field, e)) if e else None
+            if c and "value" in c:
+                t = c["sources"][0]["tag"]
+                used[t] = min(used.get(t, e), e)
+        rep = _seams_report(field, plan, used)
+        if rep:
+            seams[field] = rep
+        un = []
+        for t, ser in plan["sers"].items():
+            if t in plan["allowed"]:
+                continue
+            n = sum(1 for e in grid if e and "refusal" in cells[(field, e)] and cells[(field, e)]["refusal"].startswith(("смена тега",)) and ("тег %s " % t) in cells[(field, e)]["refusal"])
+            if n:
+                un.append({"tag": t, "quarters_left_refused": n, "reason": _seam_reason(plan, t)})
+        if un:
+            refused[field] = un
+    if seams:
+        base["tag_seams"] = seams
+    if refused:
+        base["tag_seams_unverified"] = refused
     if conflicts:
         base["tag_conflicts"] = conflicts
     return base

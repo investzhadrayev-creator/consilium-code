@@ -691,5 +691,71 @@ class TestLongHistory(unittest.TestCase):
         self.assertGreater(restated_cmp, 0)      # контроль: сравнение включало пересчитанные периоды, где value != first_value
 
 
+class TestTagSeams(unittest.TestCase):
+    """Шов тегов: другой тег поля закрывает кварталы основного ТОЛЬКО при проверенном шве (общий период, значения равны).
+    Свойства: проверенный шов -> число своего тега + tag_seams; нет перекрытия / расхождение -> именованный отказ, значения
+    соседнего тега нет; first_filed берётся по всем тегам, прошедшим сверку, и ни по каким другим."""
+    OLD, NEW = REV, "Revenues"
+    QS = {1: (Q1S, Q1E), 2: (Q2S, Q2E), 3: (Q3S, Q3E), 4: (Q4S, Q4E)}
+
+    def rows(self, spec):
+        """spec: [(номер квартала, значение, filed)] -> квартальные факты как есть (10-Q; 4-й -- 10-K)."""
+        out = []
+        for n, v, filed in spec:
+            st, en = self.QS[n]
+            out.append(fact(st, en, v, "FY" if n == 4 else "Q%d" % n, filed=filed))
+        return out
+
+    def build(self, old, new):
+        return run(facts({self.OLD: ("USD", self.rows(old)), self.NEW: ("USD", self.rows(new))}))
+
+    def rev(self, res, end):
+        return qby(res, end)["fields"]["revenue"]
+
+    def test_verified_seam_fills_each_side_with_its_own_tag_and_records_the_seam(self):
+        r = self.build([(1, 100, FILED["Q1"]), (2, 110, FILED["Q2"]), (3, 120, FILED["Q3"])],
+                       [(3, 120, "2025-05-02"), (4, 130, FILED["FY"])])
+        self.assertEqual((self.rev(r, Q3E)["tag"], self.rev(r, Q3E)["value"]), (self.OLD, 120))
+        q4 = self.rev(r, Q4E)
+        self.assertEqual((q4["value"], q4["tag"]), (130, self.NEW))
+        s = r["tag_seams"]["revenue"][0]
+        self.assertEqual(sorted(s["tags"]), sorted([self.OLD, self.NEW]))
+        self.assertEqual((s["date"], s["check_period"]), (Q4E, Q3E))
+        self.assertEqual(s["values"], {self.OLD: 120, self.NEW: 120})
+
+    def test_seam_without_overlap_is_a_named_refusal_not_the_neighbours_number(self):
+        r = self.build([(1, 100, FILED["Q1"]), (2, 110, FILED["Q2"])], [(3, 120, FILED["Q3"]), (4, 130, FILED["FY"])])
+        for e in (Q3E, Q4E):
+            v = self.rev(r, e)
+            self.assertNotIn("value", v)
+            self.assertIn("смена тега без проверяемого перекрытия", v["refusal"]["reason"])
+        self.assertNotIn("tag_seams", r)
+
+    def test_seam_with_diverging_overlap_is_a_named_refusal(self):
+        r = self.build([(1, 100, FILED["Q1"]), (2, 110, FILED["Q2"]), (3, 120, FILED["Q3"])],
+                       [(3, 121, "2025-05-02"), (4, 130, FILED["FY"])])
+        v = self.rev(r, Q4E)
+        self.assertNotIn("value", v)
+        self.assertIn("расходятся", v["refusal"]["reason"])
+        self.assertEqual(self.rev(r, Q3E)["value"], 120)           # основной тег не тронут
+        self.assertNotIn("tag_seams", r)
+
+    def late_comparative(self, old_q2):
+        return self.build([(1, 100, FILED["Q1"]), (2, old_q2, FILED["Q2"])],
+                          [(2, 110, "2025-05-20"), (3, 120, FILED["Q3"]), (4, 130, FILED["FY"])])
+
+    def test_first_filed_goes_through_a_verified_seam(self):
+        v = self.rev(self.late_comparative(110), Q2E)
+        self.assertEqual((v["tag"], v["value"], v["filed"]), (self.NEW, 110, "2025-05-20"))
+        self.assertEqual((v["first_filed"], v["first_accn"]), (FILED["Q2"], ACC["Q2"]))
+        self.assertNotIn("restated", v)
+
+    def test_first_filed_does_not_borrow_from_a_tag_with_an_unverified_seam(self):
+        v = self.rev(self.late_comparative(111), Q2E)          # на перекрытии 111 != 110 -> шов не проверен
+        self.assertEqual((v["tag"], v["first_filed"]), (self.NEW, "2025-05-20"))
+        self.assertNotIn("value", self.rev(self.late_comparative(111), Q1E))     # и Q1 из старого тега не берётся
+
+
+
 if __name__ == "__main__":
     unittest.main()
