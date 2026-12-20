@@ -13,10 +13,12 @@ GitHub исполняет schedule «по мере возможности» и �
 UNKNOWN (источник недоступен) — не «зелёно» и не «пропуск»: называется причина.
 
 CLI:
-  python3 tools/schedule_guard.py check <workflow>   # exit 0 всегда; пишет флаги в $GITHUB_ENV
+  python3 tools/schedule_guard.py check <workflow>   # exit 0; пишет флаги в $GITHUB_ENV (exit 1 — только если
+                                                     # данные workflow лежат в закрытом хранилище и его состояние неизвестно)
   python3 tools/schedule_guard.py watch [--only <workflow>] [--notify]   # exit 1 при MISSING/UNKNOWN
 """
-import csv, datetime as dt, io, json, os, re, subprocess, sys
+import base64, csv, datetime as dt, io, json, os, re, subprocess, sys
+import urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import llm_clients as L
 
@@ -51,7 +53,10 @@ SPECS = {
     # иначе резерв 00:53 засчитался бы как следующий день и сдвинул основной слот на 00:53
     "estimates-snapshot": {"file": "estimates_snapshot.yml", "period": "day", "day_cut_h": 3,
                            "on_time": (23, 3), "until_installed": True,
-                           "paths": lambda p: [f"Reports/estimates_snapshots/{p}/MANIFEST.json"]},
+                           # данные поставщика (Alpha Vantage) лежат ТОЛЬКО в закрытом хранилище consilium-data;
+                           # «день опубликован» = estimates_snapshots/<дата>/MANIFEST.json там (API, DATA_REPO_TOKEN), не на main
+                           "data_repo": True,
+                           "paths": lambda p: [f"estimates_snapshots/{p}/MANIFEST.json"]},
     "monthly-architect-audit": {"file": "monthly_audit.yml", "period": "month",
                                 "paths": lambda p: [f"journal/audits/MONTHLY_ARCHITECT_AUDIT_{p:%Y-%m}.md"]},
 }
@@ -232,6 +237,53 @@ def latest_started_period(name, now):
     raise ScheduleError(f"{name}: нет наступившего периода за последние 4 (cron не даёт слотов?)")
 
 
+# ---------------------------------------------------------------- facts from the private data repo ----
+DATA_REPO = "investzhadrayev-creator/consilium-data"
+DATA_TOKEN_ENV = "DATA_REPO_TOKEN"
+
+
+def _api_get(url, token):
+    """-> (http-статус, тело). Сетевой сбой — исключение (его превращает в UNKNOWN вызывающий)."""
+    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token, "User-Agent": "consilium-guard",
+                                               "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+def _scrub(text, token):
+    if not token:
+        return text
+    for x in (token, base64.b64encode(("x-access-token:" + token).encode()).decode()):
+        text = text.replace(x, "***")
+    return text
+
+
+def data_repo_has(path, get=None, token=None):
+    """Есть ли path в закрытом хранилище. -> (True|False|None, detail). None = определить не удалось
+    (нет токена / нет доступа / сеть): это НЕ «не опубликовано». 404 на файл считается «нет файла» только
+    после того, как сам доступ к хранилищу подтверждён (у GitHub «нет прав» тоже выглядит как 404)."""
+    token = os.environ.get(DATA_TOKEN_ENV, "") if token is None else token
+    if not token:
+        return None, f"UNAVAILABLE: {DATA_TOKEN_ENV} не задан — закрытое хранилище не проверить (это не «не опубликовано»)"
+    get = get or _api_get
+    base = f"https://api.github.com/repos/{DATA_REPO}"
+    try:
+        st, _ = get(base, token)
+        if st != 200:
+            return None, f"UNAVAILABLE: нет доступа к {DATA_REPO} (HTTP {st}) — это не «не опубликовано»"
+        st, _ = get(f"{base}/contents/{path}", token)
+    except Exception as e:                  # noqa: BLE001 — любой сбой сети = именованный отказ, токен вычищен
+        return None, _scrub(f"UNAVAILABLE: запрос к {DATA_REPO}: {type(e).__name__}: {e}", token)[:200]
+    if st == 200:
+        return True, f"{path} в {DATA_REPO}"
+    if st == 404:
+        return False, f"нет {path} в {DATA_REPO}"
+    return None, f"UNAVAILABLE: {DATA_REPO}/{path}: HTTP {st}"
+
+
 # ---------------------------------------------------------------- facts from main -------------
 def ensure_main():
     """-> None если origin/main свежий, иначе причина отказа (тогда всё UNKNOWN, не MISSING)."""
@@ -364,6 +416,13 @@ def result_state(name, p, check_activity=False):
         ok = [r for r in runs if r["conclusion"] == "success" and r["_t"] >= _dt(p)]
         return ((PUBLISHED, f"успешный прогон {ok[0]['createdAt']} ({ok[0]['event']})") if ok else
                 (MISSING, f"нет успешного прогона {spec['file']} с {p}"))
+    if spec.get("data_repo"):
+        res = [data_repo_has(x) for x in spec["paths"](p)]
+        if any(r[0] is None for r in res):
+            return UNKNOWN, next(r[1] for r in res if r[0] is None)
+        if all(r[0] for r in res):
+            return PUBLISHED, "; ".join(r[1] for r in res)
+        return MISSING, "; ".join(r[1] for r in res if not r[0])
     states = [on_main(x) for x in spec["paths"](p)]
     paths = ", ".join(spec["paths"](p))
     if any(s is None for s in states):
@@ -389,7 +448,7 @@ def already_published(name, now=None, event="schedule"):
     if spec["period"] is None:
         return {"published": False, "state": NOT_REQUIRED, "detail": "у workflow нет результата периода",
                 "row": False, "card": False}
-    err = ensure_main()
+    err = None if spec.get("data_repo") else ensure_main()      # данные дня лежат не на main этого хранилища
     p = period_start(spec["period"], snapshot_day(name, now, event))
     if err and not spec.get("by_runs"):
         return {"published": False, "state": UNKNOWN, "detail": err, "row": False, "card": False}
@@ -462,7 +521,7 @@ def watch(now=None, only=None, wait=GRACE, self_name=None):
             if self_name == name and spec["period"] == "day" and p == now.date():
                 row["state"], row["detail"] = THIS_REPORT, "результат этого периода формирует текущий прогон"
                 continue
-            if err and not spec.get("by_runs"):
+            if err and not spec.get("by_runs") and not spec.get("data_repo"):
                 row["state"], row["detail"] = UNKNOWN, err
                 continue
             row["state"], row["detail"] = result_state(name, p, check_activity=True)
@@ -540,6 +599,10 @@ def main(argv):
             _set_env(AS_OF=snapshot_day(name, now, event).isoformat())
             print(f"{name}: день снимка {snapshot_day(name, now, event)}")
         print(f"{name}: {r['state']} — {r['detail']}")
+        if SPECS[name].get("data_repo") and r["state"] == UNKNOWN:
+            # не знаем, лежит ли день в закрытом хранилище: не тратим лимит поставщика вслепую, шаг красный (не зелёный пропуск)
+            print(f"ОТКАЗ {name}: состояние закрытого хранилища неизвестно — дальше не идём (резервный слот попробует снова)")
+            return 1
         if r["published"]:
             print("уже опубликовано")
             _set_env(ALREADY_PUBLISHED="1")

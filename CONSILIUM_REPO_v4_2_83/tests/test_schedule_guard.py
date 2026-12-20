@@ -134,6 +134,18 @@ class Base(unittest.TestCase):
         self.patch(G, "WF_DIR", wf)
         self.w = World()
         self.patch(G, "sh", self.w.sh)
+        self.private = set()                         # файлы закрытого хранилища consilium-data (API подменён)
+        base = "https://api.github.com/repos/%s" % G.DATA_REPO
+
+        def api(url, token):
+            if url == base:
+                return 200, "{}"
+            return (200, "{}") if url[len(base + "/contents/"):] in self.private else (404, "")
+        self.patch(G, "_api_get", api)
+        old_tok = os.environ.get("DATA_REPO_TOKEN")
+        os.environ["DATA_REPO_TOKEN"] = "t-test"
+        self.addCleanup(lambda: os.environ.pop("DATA_REPO_TOKEN", None) if old_tok is None
+                        else os.environ.__setitem__("DATA_REPO_TOKEN", old_tok))
         self.now = self.NOW
         self.patch(G, "utcnow", lambda: self.now)
         self.sent = []
@@ -151,8 +163,8 @@ class Base(unittest.TestCase):
 
     # world helpers (now = Monday 2026-10-19 15:40Z unless a test moves it)
     def publish_day(self, day):
-        self.w.files |= {f"journal/digests/DAILY_{day}.md", f"journal/audits/DAILY_AUDIT_{day}.md",
-                         f"Reports/estimates_snapshots/{day}/MANIFEST.json"}
+        self.w.files |= {f"journal/digests/DAILY_{day}.md", f"journal/audits/DAILY_AUDIT_{day}.md"}
+        self.private.add(f"estimates_snapshots/{day}/MANIFEST.json")      # снимки — только в закрытом хранилище
 
 
 # ---------------------------------------------------------------------------------------------
@@ -465,7 +477,7 @@ class TestWatchdog(Base):
         """Monday 2026-10-19 15:40Z with everything of the closed periods published."""
         self.publish_day("2026-10-18")
         self.w.files.add("journal/audits/MONTHLY_ARCHITECT_AUDIT_2026-10.md")
-        self.w.files.add("Reports/estimates_snapshots/2026-10-18/MANIFEST.json")
+        self.private.add("estimates_snapshots/2026-10-18/MANIFEST.json")
         self.w.add_panel_row("2026-10-18")
         self.w.runs["weekly_digest.yml"] = runs_at("2026-10-17T07:44:10Z")
         self.w.runs["mail_bridge.yml"] = bridge_ok_runs()
