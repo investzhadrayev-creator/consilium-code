@@ -194,10 +194,13 @@ class TestConstantsMatchThePreregText(unittest.TestCase):
         import csv
         with open(os.path.join(REPO, "config", "watchlist.csv"), encoding="utf-8") as fh:
             t = [r["ticker"] for r in csv.DictReader(fh)]
-        # EAT в списке наблюдения с 2026-12-10 (заявка #795), но в порядок проверки на истории (п. 2.1, 34 компании) не входит.
-        self.assertEqual(sorted(x for x in t if x != H.BENCH and x != "EAT"), sorted(H.TICKERS))
-        self.assertIn("EAT", t)
-        self.assertNotIn("EAT", H.TICKERS)
+        # Вне порядка проверки на истории (п. 2.1, 34 компании), но в списке наблюдения: EAT (с 2026-12-10, заявка #795) и шесть
+        # компаний из списка покупок Карлсона (с 2026-12-18, заявка #1155). Исключения -- ИМЕННЫЕ: любой другой тикер сверх 34 краснит пин.
+        outside = {"EAT", "MCO", "ASML", "TXRH", "COST", "DUOL", "DASH"}
+        self.assertEqual(sorted(x for x in t if x != H.BENCH and x not in outside), sorted(H.TICKERS))
+        for x in outside:
+            self.assertIn(x, t)
+            self.assertNotIn(x, H.TICKERS)
         self.assertEqual(len(H.TICKERS), 34)
         self.assertIn(H.BENCH, t)
 
