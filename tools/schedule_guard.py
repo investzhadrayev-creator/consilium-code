@@ -372,7 +372,22 @@ def bridge_check(runs, since_date, now):
     return PUBLISHED, detail, None
 
 
-def result_state(name, p, check_activity=False):
+def day_by_runs(name, p):
+    """«День снимка p сделан» по GitHub Actions API этого хранилища (gh run list, github.token), без DATA_REPO_TOKEN:
+    есть УСПЕШНЫЙ запуск workflow в окне дня [p+cut, p+1+cut), не опоздавший слот (он ничего не делает).
+    Нет такого запуска -> MISSING; API недоступен -> UNKNOWN с причиной. Содержимое закрытого хранилища не читается."""
+    spec, c = SPECS[name], _cut(name)
+    lo, hi = _dt(p) + c, _dt(period_end(spec["period"], p)) + c
+    runs, err = gh_runs(spec["file"], p.isoformat())
+    if runs is None:
+        return UNKNOWN, err
+    ok = [r for r in runs if r["conclusion"] == "success" and lo <= r["_t"] < hi
+          and not late_slot(name, r["_t"], r["event"])]
+    return ((PUBLISHED, f"успешный запуск {spec['file']} {ok[0]['createdAt']} ({ok[0]['event']}) за день снимка {p}") if ok else
+            (MISSING, f"нет успешного запуска {spec['file']} за день снимка {p} ({lo:%Y-%m-%d %H:%M}Z..{hi:%Y-%m-%d %H:%M}Z)"))
+
+
+def result_state(name, p, check_activity=False, watching=False):
     """Опубликован ли результат периода p workflow `name` на main. -> (state, detail)."""
     spec = SPECS[name]
     if spec.get("panel"):
@@ -389,7 +404,9 @@ def result_state(name, p, check_activity=False):
         return ((PUBLISHED, f"успешный прогон {ok[0]['createdAt']} ({ok[0]['event']})") if ok else
                 (MISSING, f"нет успешного прогона {spec['file']} с {p}"))
     paths = ", ".join(spec["paths"](p))
-    if spec.get("store") == "data":                 # результат лежит в закрытом хранилище, не на main этого репозитория
+    if spec.get("store") == "data" and watching:    # сторож: токена закрытого хранилища у него нет -> по Actions API ЭТОГО хранилища
+        return day_by_runs(name, p)
+    if spec.get("store") == "data":                 # шаг check самой задачи (токен есть): MANIFEST.json в закрытом хранилище
         res = [data_exists(x) for x in spec["paths"](p)]
         bad = [why for st, why in res if st is None]
         if bad:
@@ -498,7 +515,7 @@ def watch(now=None, only=None, wait=GRACE, self_name=None):
             if err and not spec.get("by_runs") and spec.get("store") != "data":
                 row["state"], row["detail"] = UNKNOWN, err
                 continue
-            row["state"], row["detail"] = result_state(name, p, check_activity=True)
+            row["state"], row["detail"] = result_state(name, p, check_activity=True, watching=True)
             deadline = last + GRACE                  # с него идёт окно оповещения NOTIFY_WINDOW
             ready = last + max(wait, GRACE)          # раньше этого отсутствие результата ещё не MISSING
             if row["state"] == MISSING and now < ready:

@@ -52,8 +52,11 @@ def steps():
 
 class GuardWorld:
     """Фиктивные git/gh: на main лежат только перечисленные файлы."""
-    def __init__(self, files=()):
+    def __init__(self, files=(), runs=(), gh_rc=0):
         self.files = set(files)
+        self.runs = list(runs)           # [(createdAt, event, conclusion)] запусков estimates_snapshot.yml
+        self.gh_rc = gh_rc
+        self.gh_calls = []
 
     def sh(self, *cmd):
         if cmd[:3] == ("git", "fetch", "--quiet"):
@@ -64,7 +67,11 @@ class GuardWorld:
         if cmd[:2] == ("git", "log"):
             return 0, "abc\n", ""
         if cmd[:3] == ("gh", "run", "list"):
-            return 0, "[]", ""
+            self.gh_calls.append(cmd)
+            if self.gh_rc:
+                return self.gh_rc, "", "HTTP 502"
+            return 0, json.dumps([{"createdAt": c, "event": e, "conclusion": k, "status": "completed"}
+                                  for c, e, k in self.runs]), ""
         return 1, "", "unexpected %r" % (cmd,)
 
 
@@ -78,8 +85,9 @@ class Base(unittest.TestCase):
         setattr(obj, name, value)
         self.addCleanup(setattr, obj, name, old)
 
-    def world(self, files=(), now=None):
-        self.patch(G, "sh", GuardWorld(files).sh)
+    def world(self, files=(), now=None, runs=(), gh_rc=0):
+        self.gw = GuardWorld(files, runs, gh_rc)
+        self.patch(G, "sh", self.gw.sh)
         self.data_calls = []
 
         def data_exists(path, token=None, opener=None):       # закрытое хранилище: «есть» = перечислено в files
@@ -211,8 +219,11 @@ class TestSnapshotDay(Base):
 
 
 class TestWatchdog(Base):
-    def row(self, now, files=()):
-        self.world(files)
+    """Сторож решает «день сделан» по запускам workflow (Actions API этого хранилища, github.token), без DATA_REPO_TOKEN."""
+    OK = ("2026-12-10T23:25:00Z", "schedule", "success")
+
+    def row(self, now, runs=(), gh_rc=0):
+        self.world(runs=runs, gh_rc=gh_rc)
         return G.watch(now, only=NAME)[0]
 
     def test_reserve_slot_belongs_to_the_previous_day_in_the_watchdog(self):
@@ -233,13 +244,60 @@ class TestWatchdog(Base):
         self.assertIsNone(r["alert"])
 
     def test_installed_workflow_is_watched_even_with_the_flag(self):
-        r = self.row(at(11, 10, 0))                 # файл есть, день не опубликован -> не молчим
+        r = self.row(at(11, 10, 0))                 # файл есть, успешного запуска нет -> не молчим
         self.assertNotEqual(r["state"], G.NOT_REQUIRED)
 
-    def test_published_day_is_quiet(self):
-        r = self.row(at(11, 10, 0), files={manifest("2026-12-10")})
+    def test_a_successful_run_in_the_day_window_is_quiet(self):
+        r = self.row(at(11, 10, 0), runs=[self.OK])
         self.assertEqual(r["state"], G.PUBLISHED)
         self.assertIsNone(r["alert"])
+
+    def test_reserve_slot_success_after_midnight_counts_for_the_previous_day(self):
+        r = self.row(at(11, 10, 0), runs=[("2026-12-11T00:55:00Z", "schedule", "success")])
+        self.assertEqual((r["state"], r["period"]), (G.PUBLISHED, "2026-12-10"))
+
+    def test_a_failed_run_is_not_a_done_day(self):
+        for k in ("failure", "cancelled", "skipped", None):
+            r = self.row(at(11, 10, 0), runs=[("2026-12-10T23:25:00Z", "schedule", k)])
+            self.assertEqual(r["state"], G.MISSING, k)
+
+    def test_a_run_of_another_snapshot_day_does_not_count(self):
+        for created in ("2026-12-09T23:25:00Z", "2026-12-10T02:59:00Z"):        # вчерашний день снимка
+            r = self.row(at(11, 10, 0), runs=[(created, "schedule", "success")])
+            self.assertEqual(r["state"], G.MISSING, created)
+
+    def test_a_late_slot_run_that_did_nothing_is_not_a_done_day(self):
+        r = self.row(at(11, 10, 0), runs=[("2026-12-10T09:00:00Z", "schedule", "success")])
+        self.assertEqual(r["state"], G.MISSING)
+
+    def test_manual_run_counts(self):
+        r = self.row(at(11, 10, 0), runs=[("2026-12-10T12:00:00Z", "workflow_dispatch", "success")])
+        self.assertEqual(r["state"], G.PUBLISHED)
+
+    def test_actions_api_unavailable_is_unknown_with_a_reason_not_missing(self):
+        r = self.row(at(11, 10, 0), gh_rc=1)
+        self.assertEqual(r["state"], G.UNKNOWN)
+        self.assertIn("gh run list", r["detail"])
+        self.assertIsNone(r["alert"])
+
+    def test_watchdog_needs_no_data_repo_token(self):
+        # токена нет, закрытое хранилище не читается вовсе: решает только Actions API
+        old = os.environ.pop("DATA_REPO_TOKEN", None)
+        self.addCleanup(lambda: os.environ.__setitem__("DATA_REPO_TOKEN", old) if old else None)
+        self.world(runs=[self.OK])
+        self.patch(G, "data_exists", lambda *a, **k: self.fail("watch read the closed repo"))
+        self.patch(G, "sh", lambda *c: GuardWorld(runs=[self.OK]).sh(*c) if c[0] == "gh" else (1, "", "git down"))
+        self.assertEqual(G.watch(at(11, 10, 0), only=NAME)[0]["state"], G.PUBLISHED)
+        self.assertEqual(self.data_calls, [])
+
+    def test_the_other_watch_workflows_are_not_changed_nor_asked_for_the_token(self):
+        # существующие расписания (Telegram) трогаются только по слову оператора: отчёт этого не просит
+        with open(WF, encoding="utf-8") as f:
+            text = f.read()
+        tail = text.split("### Другие workflow", 1)[1]
+        self.assertIn("менять НЕ нужно", tail.split("\n", 1)[0])
+        self.assertNotIn("добавьте в `env`", tail)
+        self.assertNotRegex(tail, r"\$\{\{\s*secrets\.DATA_REPO_TOKEN")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -516,25 +574,6 @@ class TestDataStoreGuard(Base):
         self.assertIn("DATA_REPO_TOKEN", buf.getvalue())
         with open(envf, encoding="utf-8") as f:
             self.assertNotIn("ALREADY_PUBLISHED", f.read())
-
-    def test_watchdog_unreachable_closed_repo_is_unknown_with_a_reason_not_missing(self):
-        self.world()
-        self.patch(G, "data_exists", lambda path, token=None, opener=None: (None, "UNAVAILABLE (DATA_REPO_TOKEN не задан)"))
-        r = G.watch(at(11, 10, 0), only=NAME)[0]
-        self.assertEqual(r["state"], G.UNKNOWN)
-        self.assertIn("DATA_REPO_TOKEN", r["detail"])
-        self.assertIsNone(r["alert"])
-
-    def test_watchdog_does_not_need_git_main_for_the_closed_repo_task(self):
-        self.world(files={manifest("2026-12-10")})
-        self.patch(G, "sh", lambda *c: (1, "", "fetch failed"))          # git/gh недоступны
-        self.assertEqual(G.watch(at(11, 10, 0), only=NAME)[0]["state"], G.PUBLISHED)
-
-    def test_watchdog_reads_the_closed_repo_for_published_and_missing(self):
-        self.world(files={manifest("2026-12-10")})
-        self.assertEqual(G.watch(at(11, 10, 0), only=NAME)[0]["state"], G.PUBLISHED)
-        self.world(files=set())
-        self.assertEqual(G.watch(at(11, 10, 0), only=NAME)[0]["state"], G.MISSING)
 
 
 class TestNoVendorValuesInTheOpenRepo(unittest.TestCase):
