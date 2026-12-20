@@ -1,1 +1,31 @@
-
+name: estimates-snapshot
+on:
+  schedule:
+    - cron: '23 23 * * *'   # основной слот, 23:23 UTC: после закрытия рынка США, накануне утренних отчётов
+    - cron: '53 0 * * *'    # резерв (~1,5 ч): GitHub пропускает запуски под нагрузкой; это резерв ПРЕДЫДУЩЕГО дня снимка
+  workflow_dispatch:
+permissions:
+  contents: read      # только checkout; в ЭТО хранилище ничего не пишется (снимки уходят в закрытый consilium-data токеном DATA_REPO_TOKEN)
+concurrency: { group: estimates-snapshot, cancel-in-progress: false }
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Защита от опоздавшего слота и повтора; дата снимка (AS_OF) считается в schedule_guard.py; «день опубликован» — по consilium-data
+        env:
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}   # только чтение через API: есть ли estimates_snapshots/<дата>/MANIFEST.json
+        run: python3 tools/schedule_guard.py check estimates-snapshot
+      - name: Снимки Alpha Vantage (ключ только здесь; пустой секрет -> отказ без сети)
+        if: env.ALREADY_PUBLISHED != '1' && env.LATE_SLOT != '1'
+        env:
+          ALPHAVANTAGE_KEY: ${{ secrets.ALPHAVANTAGE_KEY }}
+        run: python3 tools/estimates_snapshot.py --as-of "$AS_OF" --out-dir Reports/estimates_snapshots
+      - name: Проверка «ключа и токена нет в файлах» и публикация в закрытый consilium-data (коммит прямо в его main, без PR)
+        if: env.ALREADY_PUBLISHED != '1' && env.LATE_SLOT != '1'
+        env:
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          ALPHAVANTAGE_KEY: ${{ secrets.ALPHAVANTAGE_KEY }}   # нужен ТОЛЬКО чтобы убедиться, что его значения нет в файлах
+        run: python3 tools/estimates_publish.py --as-of "$AS_OF" --out-dir Reports/estimates_snapshots
