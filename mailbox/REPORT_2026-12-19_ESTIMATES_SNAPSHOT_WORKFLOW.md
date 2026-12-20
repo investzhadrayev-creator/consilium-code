@@ -17,10 +17,7 @@ on:
     - cron: '53 0 * * *'    # резерв (~1,5 ч): GitHub пропускает запуски под нагрузкой; это резерв ПРЕДЫДУЩЕГО дня снимка
   workflow_dispatch:
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  actions: read
+  contents: read      # только checkout; в ЭТО хранилище ничего не пишется (снимки уходят в закрытый consilium-data токеном DATA_REPO_TOKEN)
 concurrency: { group: estimates-snapshot, cancel-in-progress: false }
 jobs:
   snapshot:
@@ -29,19 +26,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Защита от опоздавшего слота и повтора; дата снимка (AS_OF) считается в schedule_guard.py
+      - name: Защита от опоздавшего слота и повтора; дата снимка (AS_OF) считается в schedule_guard.py; «день опубликован» — по consilium-data
         env:
-          GH_TOKEN: ${{ github.token }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}   # только чтение через API: есть ли estimates_snapshots/<дата>/MANIFEST.json
         run: python3 tools/schedule_guard.py check estimates-snapshot
       - name: Снимки Alpha Vantage (ключ только здесь; пустой секрет -> отказ без сети)
         if: env.ALREADY_PUBLISHED != '1' && env.LATE_SLOT != '1'
         env:
           ALPHAVANTAGE_KEY: ${{ secrets.ALPHAVANTAGE_KEY }}
         run: python3 tools/estimates_snapshot.py --as-of "$AS_OF" --out-dir Reports/estimates_snapshots
-      - name: Проверка «ключа нет в файлах» и публикация (служебный PR + слияние ботом, как у daily-report)
+      - name: Проверка «ключа и токена нет в файлах» и публикация в закрытый consilium-data (коммит прямо в его main, без PR)
         if: env.ALREADY_PUBLISHED != '1' && env.LATE_SLOT != '1'
         env:
-          GH_TOKEN: ${{ github.token }}
+          DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
           ALPHAVANTAGE_KEY: ${{ secrets.ALPHAVANTAGE_KEY }}   # нужен ТОЛЬКО чтобы убедиться, что его значения нет в файлах
         run: python3 tools/estimates_publish.py --as-of "$AS_OF" --out-dir Reports/estimates_snapshots
 ```
+
+### Права и секреты (обоснование)
+
+- `permissions: contents: read`. Запись в это хранилище больше не нужна: снимки не коммитятся и не открывают PR здесь
+  (`Reports/estimates_snapshots/` в `.gitignore`), `pull-requests`/`issues` — тоже. `actions: read` нужен был только
+  `gh run list` сторожа; шаг `check` для этой задачи его больше не вызывает. Запись в `consilium-data` идёт токеном
+  `DATA_REPO_TOKEN` (fine-grained, только `consilium-data`, Contents: Read and write), а не правами Actions.
+- `DATA_REPO_TOKEN` — ровно в двух шагах: сторож (чтение через API) и проверка+публикация. `ALPHAVANTAGE_KEY` — как раньше, в двух шагах.
+- В журнал запуска не печатаются значения ожиданий: только URL запроса (ключ — `REDACTED`), число тикеров, отказы и причины.
+  Артефакты Actions не загружаются.
+
+### Другие workflow, где работает сторож пропусков (ставит оператор)
+
+`schedule_guard.py watch` (в `daily_report.yml`, `daily_audit.yml`, `schedule_watchdog.yml` через `watch_section`) читает
+закрытое хранилище тем же токеном. Если у шага нет `DATA_REPO_TOKEN`, строка `estimates-snapshot` будет `UNKNOWN`
+(«DATA_REPO_TOKEN не задан») — это не «опубликовано» и не «пропуск». Чтобы строки не были UNKNOWN, добавьте в `env` тех шагов,
+которые запускают сторож: `DATA_REPO_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}`. Бот эти файлы менять не может (`.github/`).
