@@ -17,6 +17,7 @@ CLI:
   python3 tools/schedule_guard.py watch [--only <workflow>] [--notify]   # exit 1 при MISSING/UNKNOWN
 """
 import csv, datetime as dt, io, json, os, re, subprocess, sys
+import urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import llm_clients as L
 
@@ -34,6 +35,8 @@ THIS_REPORT = "этот отчёт"                  # строка самого
 REPORT_WAIT = dt.timedelta(hours=6)         # GitHub задерживает cron до ~5 ч (слот 15:37 -> публикация 20:04)
 BRIDGE_MAX_AGE = dt.timedelta(hours=6)      # старше — мост считается незапущенным (issue #94)
 BRIDGE_URL = "https://github.com/investzhadrayev-creator/consilium-code/actions/workflows/mail_bridge.yml"
+DATA_REPO = "investzhadrayev-creator/consilium-data"     # закрытое хранилище снимков ожиданий (условия Alpha Vantage)
+DATA_TOKEN_ENV = "DATA_REPO_TOKEN"
 FLOOR1_RE = re.compile(r"^FLOOR1_(\d{4}-\d{2}-\d{2})\.md$")
 
 SPECS = {
@@ -47,6 +50,11 @@ SPECS = {
     "panel-weekly": {"file": "panel_weekly.yml", "period": "week", "panel": True},
     # письмо не оставляет файла в репозитории: результат периода = успешный прогон
     "weekly-digest": {"file": "weekly_digest.yml", "period": "week", "by_runs": True},
+    # снимки ожиданий аналитиков: слоты 23:23 и 00:53 UTC — ОДИН «день снимка» (граница дня 03:00 UTC, day_cut_h),
+    # иначе резерв 00:53 засчитался бы как следующий день и сдвинул основной слот на 00:53
+    "estimates-snapshot": {"file": "estimates_snapshot.yml", "period": "day", "day_cut_h": 3,
+                           "on_time": (23, 3), "until_installed": True, "store": "data",
+                           "paths": lambda p: [f"estimates_snapshots/{p}/MANIFEST.json"]},
     "monthly-architect-audit": {"file": "monthly_audit.yml", "period": "month",
                                 "paths": lambda p: [f"journal/audits/MONTHLY_ARCHITECT_AUDIT_{p:%Y-%m}.md"]},
 }
@@ -174,9 +182,32 @@ def _dt(d):
     return dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc)
 
 
+def _cut(name):
+    return dt.timedelta(hours=SPECS[name].get("day_cut_h", 0))
+
+
 def period_slots(name, p):
     kind = SPECS[name]["period"]
-    return slots(name, _dt(p), _dt(period_end(kind, p)))
+    c = _cut(name)                           # день снимка = [p + cut, p+1 + cut): слот 00:53 — резерв ПРЕДЫДУЩЕГО дня
+    return slots(name, _dt(p) + c, _dt(period_end(kind, p)) + c)
+
+
+def snapshot_day(name, now, event="schedule"):
+    """Дата результата для запуска в момент now. Слоты с day_cut_h: расписание -> (now - cut).date();
+    ручной запуск -> now.date() (оператор просит снимок за сегодня; повтор за тот же день отсекает проверка)."""
+    if event != "schedule":
+        return now.date()
+    return (now - _cut(name)).date()
+
+
+def late_slot(name, now, event):
+    """True — запуск по расписанию вне окна spec['on_time'] (часы UTC [от, до), через полночь): это слот,
+    который GitHub исполнил слишком поздно; он ничего не делает. Ручной запуск/будильник — никогда не опоздавший."""
+    win = SPECS[name].get("on_time")
+    if event != "schedule" or not win:
+        return False
+    lo, hi = win
+    return not (now.hour >= lo or now.hour < hi)
 
 
 def latest_closed_period(name, now):
@@ -217,6 +248,27 @@ def on_main(path):
     if rc != 0:
         return None
     return bool(out.strip())
+
+
+def data_exists(path, token=None, opener=None):
+    """Есть ли файл path в закрытом хранилище DATA_REPO (GitHub contents API, ключ оператора DATA_REPO_TOKEN).
+    -> (True|False|None, причина). False — только на ответ 404; нет токена / сеть / 401 / 403 / 5xx -> None с причиной
+    (недоступность не равна «не опубликовано»). Значение токена в причину не попадает."""
+    token = os.environ.get(DATA_TOKEN_ENV, "") if token is None else token
+    if not token:
+        return None, f"UNAVAILABLE ({DATA_TOKEN_ENV} не задан: закрытое хранилище {DATA_REPO} не проверить)"
+    req = urllib.request.Request(f"https://api.github.com/repos/{DATA_REPO}/contents/{path}",
+                                 headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                          "User-Agent": "consilium-schedule-guard"})
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=30) as r:
+            return (True, "") if r.status == 200 else (None, f"UNAVAILABLE (API {DATA_REPO}: HTTP {r.status})")
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return False, ""
+        return None, f"UNAVAILABLE (API {DATA_REPO}: HTTP {e.code})"
+    except Exception as e:                                  # сеть/таймаут: тип ошибки, без текста (в нём мог бы быть заголовок)
+        return None, f"UNAVAILABLE (API {DATA_REPO}: {type(e).__name__})"
 
 
 def list_on_main(dirpath):
@@ -320,7 +372,22 @@ def bridge_check(runs, since_date, now):
     return PUBLISHED, detail, None
 
 
-def result_state(name, p, check_activity=False):
+def day_by_runs(name, p):
+    """«День снимка p сделан» по GitHub Actions API этого хранилища (gh run list, github.token), без DATA_REPO_TOKEN:
+    есть УСПЕШНЫЙ запуск workflow в окне дня [p+cut, p+1+cut), не опоздавший слот (он ничего не делает).
+    Нет такого запуска -> MISSING; API недоступен -> UNKNOWN с причиной. Содержимое закрытого хранилища не читается."""
+    spec, c = SPECS[name], _cut(name)
+    lo, hi = _dt(p) + c, _dt(period_end(spec["period"], p)) + c
+    runs, err = gh_runs(spec["file"], p.isoformat())
+    if runs is None:
+        return UNKNOWN, err
+    ok = [r for r in runs if r["conclusion"] == "success" and lo <= r["_t"] < hi
+          and not late_slot(name, r["_t"], r["event"])]
+    return ((PUBLISHED, f"успешный запуск {spec['file']} {ok[0]['createdAt']} ({ok[0]['event']}) за день снимка {p}") if ok else
+            (MISSING, f"нет успешного запуска {spec['file']} за день снимка {p} ({lo:%Y-%m-%d %H:%M}Z..{hi:%Y-%m-%d %H:%M}Z)"))
+
+
+def result_state(name, p, check_activity=False, watching=False):
     """Опубликован ли результат периода p workflow `name` на main. -> (state, detail)."""
     spec = SPECS[name]
     if spec.get("panel"):
@@ -336,12 +403,23 @@ def result_state(name, p, check_activity=False):
         ok = [r for r in runs if r["conclusion"] == "success" and r["_t"] >= _dt(p)]
         return ((PUBLISHED, f"успешный прогон {ok[0]['createdAt']} ({ok[0]['event']})") if ok else
                 (MISSING, f"нет успешного прогона {spec['file']} с {p}"))
-    states = [on_main(x) for x in spec["paths"](p)]
     paths = ", ".join(spec["paths"](p))
-    if any(s is None for s in states):
-        return UNKNOWN, f"UNAVAILABLE (git ls-tree {MAIN} {paths})"
+    if spec.get("store") == "data" and watching:    # сторож: токена закрытого хранилища у него нет -> по Actions API ЭТОГО хранилища
+        return day_by_runs(name, p)
+    if spec.get("store") == "data":                 # шаг check самой задачи (токен есть): MANIFEST.json в закрытом хранилище
+        res = [data_exists(x) for x in spec["paths"](p)]
+        bad = [why for st, why in res if st is None]
+        if bad:
+            return UNKNOWN, bad[0]
+        states = [st for st, _ in res]
+        where = f"в {DATA_REPO}"
+    else:
+        states = [on_main(x) for x in spec["paths"](p)]
+        where = "на main"
+        if any(s is None for s in states):
+            return UNKNOWN, f"UNAVAILABLE (git ls-tree {MAIN} {paths})"
     if all(states):
-        return PUBLISHED, f"{paths} на main"
+        return PUBLISHED, f"{paths} {where}"
     if check_activity and spec.get("activity"):
         first = period_slots(name, p)[0]
         act = activity_in_window(first)
@@ -349,11 +427,11 @@ def result_state(name, p, check_activity=False):
             return UNKNOWN, "UNAVAILABLE (git log: коммиты за 26 ч до слота)"
         if not act:
             return NOT_REQUIRED, f"пустой день: коммитов за 26 ч до {first:%Y-%m-%d %H:%M}Z нет — {paths} не формируется"
-    return MISSING, f"нет {paths} на main"
+    return MISSING, f"нет {paths} {where}"
 
 
 # ---------------------------------------------------------------- idempotency -----------------
-def already_published(name, now=None):
+def already_published(name, now=None, event="schedule"):
     """Результат ТЕКУЩЕГО периода уже на main? -> dict(published: bool, state, detail, row, card).
     UNKNOWN не равен «опубликовано»: слот работает (валидатор отсекает дубль недели)."""
     now = now or utcnow()
@@ -361,8 +439,8 @@ def already_published(name, now=None):
     if spec["period"] is None:
         return {"published": False, "state": NOT_REQUIRED, "detail": "у workflow нет результата периода",
                 "row": False, "card": False}
-    err = ensure_main()
-    p = period_start(spec["period"], now.date())
+    err = None if spec.get("store") == "data" else ensure_main()     # закрытое хранилище читается через API, не через git main
+    p = period_start(spec["period"], snapshot_day(name, now, event))
     if err and not spec.get("by_runs"):
         return {"published": False, "state": UNKNOWN, "detail": err, "row": False, "card": False}
     if spec.get("panel"):
@@ -407,6 +485,10 @@ def watch(now=None, only=None, wait=GRACE, self_name=None):
         row = {"name": name, "expected": None, "actual": None, "period": "—", "state": UNKNOWN,
                "detail": "", "alert": None, "truncated": False}
         rows.append(row)
+        if spec.get("until_installed") and not os.path.exists(os.path.join(WF_DIR, spec["file"])):
+            # бот не может писать в .github/workflows: файл ставит оператор из отчёта. Пока его нет, это названо, не UNKNOWN
+            row["state"], row["detail"] = NOT_REQUIRED, f"workflow {spec['file']} ещё не установлен оператором (mailbox/REPORT_2026-12-19_ESTIMATES_SNAPSHOT_WORKFLOW.md)"
+            continue
         try:
             exp = slots(name, now - dt.timedelta(hours=24), now)
             row["expected"] = len(exp)
@@ -430,10 +512,10 @@ def watch(now=None, only=None, wait=GRACE, self_name=None):
             if self_name == name and spec["period"] == "day" and p == now.date():
                 row["state"], row["detail"] = THIS_REPORT, "результат этого периода формирует текущий прогон"
                 continue
-            if err and not spec.get("by_runs"):
+            if err and not spec.get("by_runs") and spec.get("store") != "data":
                 row["state"], row["detail"] = UNKNOWN, err
                 continue
-            row["state"], row["detail"] = result_state(name, p, check_activity=True)
+            row["state"], row["detail"] = result_state(name, p, check_activity=True, watching=True)
             deadline = last + GRACE                  # с него идёт окно оповещения NOTIFY_WINDOW
             ready = last + max(wait, GRACE)          # раньше этого отсутствие результата ещё не MISSING
             if row["state"] == MISSING and now < ready:
@@ -497,11 +579,24 @@ def _set_env(**kv):
 
 def main(argv):
     if len(argv) >= 3 and argv[1] == "check" and argv[2] in SPECS:
-        r = already_published(argv[2])
-        print(f"{argv[2]}: {r['state']} — {r['detail']}")
+        name, now = argv[2], utcnow()
+        event = os.environ.get("GITHUB_EVENT_NAME", "schedule")
+        if late_slot(name, now, event):
+            print(f"{name}: опоздавший слот расписания ({now:%H:%M}Z вне окна {SPECS[name]['on_time']}): пропуск")
+            _set_env(LATE_SLOT="1")
+            return 0
+        r = already_published(name, now, event)
+        if "day_cut_h" in SPECS[name]:
+            _set_env(AS_OF=snapshot_day(name, now, event).isoformat())
+            print(f"{name}: день снимка {snapshot_day(name, now, event)}")
+        print(f"{name}: {r['state']} — {r['detail']}")
         if r["published"]:
             print("уже опубликовано")
             _set_env(ALREADY_PUBLISHED="1")
+        if r["state"] == UNKNOWN and SPECS[name].get("store") == "data":
+            # «опубликовано ли» неизвестно: не жжём суточный лимит поставщика вслепую -- шаг красный, причина названа
+            print(f"ОТКАЗ {name}: наличие дня в закрытом хранилище не проверить -- запросы к поставщику не делаются")
+            return 1
         if r["row"]:
             _set_env(PANEL_ROW_PUBLISHED="1")
         if r.get("card_published"):
