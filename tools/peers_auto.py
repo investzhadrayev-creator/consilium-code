@@ -380,20 +380,90 @@ def _peer_row(c, company):
             "revenue_year": c.get("revenue_year"), "revenue_accession": c.get("revenue_accession")}
 
 
+class OverrideError(Exception):
+    """Файл поправок есть, но пуст или испорчен: это отказ, а не «поправок нет»."""
+
+
+OVERRIDE_FILE = "config/peers_override.csv"
+MIN_PEERS = 3
+SET_SOURCE = "закреплено оператором 18.12.2026"
+
+
 def read_override(path):
-    """{ticker: {"add": [..], "remove": [..]}}; файла нет -- None (нормальный случай)."""
+    """{ticker: {"add": [..], "remove": [..], "set": [..]|None, "missing": {ticker: причина}}}.
+
+    Колонки: ticker (обязательна), add, remove, set, missing; списки через «;», missing -- «ТИКЕР: причина» через «|».
+    Строки, начинающиеся с «#», -- комментарии. Файла нет -- None (нормальный случай). Файл есть, но пуст, без
+    колонки ticker, без единой строки данных, с повтором тикера, со смешением set и add/remove, с тикером в своём
+    же списке или в set и в missing одновременно -- OverrideError с причиной (никогда не «поправок нет»).
+    """
     if not path or not os.path.exists(path):
         return None
-    out = {}
     with open(path, encoding="utf-8") as f:
-        for r in csv.DictReader(f):
-            t = (r.get("ticker") or "").strip().upper()
-            if not t:
+        lines = [ln for ln in f.read().splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    if not lines:
+        raise OverrideError("файл поправок %s пуст (нет ни шапки, ни строк): это не «поправок нет»" % path)
+    rd = csv.DictReader(lines)
+    if "ticker" not in [(h or "").strip() for h in (rd.fieldnames or [])]:
+        raise OverrideError("в файле поправок %s нет колонки ticker (шапка: %s)" % (path, rd.fieldnames))
+    out = {}
+    for r in rd:
+        if None in r:
+            raise OverrideError("в файле поправок %s строка с лишними полями: %s" % (path, r.get("ticker")))
+        t = (r.get("ticker") or "").strip().upper()
+        if not t:
+            continue
+        if t in out:
+            raise OverrideError("в файле поправок %s тикер %s задан дважды" % (path, t))
+        lst = lambda k: [x.strip().upper() for x in (r.get(k) or "").split(";") if x.strip()]
+        add, remove, full = lst("add"), lst("remove"), lst("set")
+        missing = {}
+        for item in (r.get("missing") or "").split("|"):
+            if not item.strip():
                 continue
-            o = out.setdefault(t, {"add": [], "remove": []})
-            for k in ("add", "remove"):
-                o[k] += [x.strip().upper() for x in (r.get(k) or "").split(";") if x.strip()]
+            mt, sep, why = item.partition(":")
+            if not sep or not mt.strip() or not why.strip():
+                raise OverrideError("%s: пропуск «%s» без вида «ТИКЕР: причина»" % (t, item.strip()))
+            missing[mt.strip().upper()] = why.strip()
+        if full and (add or remove):
+            raise OverrideError("%s: полный список (set) нельзя смешивать с add/remove" % t)
+        if not full and missing:
+            raise OverrideError("%s: missing задан без полного списка (set)" % t)
+        if len(set(full)) != len(full):
+            raise OverrideError("%s: в полном списке повторы" % t)
+        if t in full or t in missing:
+            raise OverrideError("%s: компания в собственном списке конкурентов" % t)
+        if set(full) & set(missing):
+            raise OverrideError("%s: тикер одновременно в set и в missing: %s" % (t, ", ".join(sorted(set(full) & set(missing)))))
+        out[t] = {"add": add, "remove": remove, "set": full or None, "missing": missing}
+    if not out:
+        raise OverrideError("в файле поправок %s нет ни одной строки данных: это не «поправок нет»" % path)
     return out
+
+
+def _set_peers(ticker, comp, by_t, o):
+    """Полный список оператора: каждый тикер остаётся, без данных -- строка без чисел с причиной (не подстановка)."""
+    peers, no_data = [], {}
+    for t in o["set"]:
+        c = by_t.get(t)
+        if c and _valid_revenue(c) and c.get("has_10q") is True:
+            peers.append(_peer_row(c, comp))
+            continue
+        if c is None:
+            why = "нет в карте SEC (company_tickers.json / круг кандидатов)"
+        elif not _valid_revenue(c):
+            why = "в карте SEC есть, но нет выручки в срезах"
+        else:
+            why = "в карте SEC есть, но нет квартальных данных (10-Q)"
+        no_data[t] = why
+        peers.append({"ticker": t, "name": c.get("name") if c else None, "revenue": None, "revenue_ratio": None,
+                      "sic": None, "revenue_year": None, "revenue_accession": None, "manual_unverified": True,
+                      "no_data_reason": why})
+    missing = [{"ticker": t, "reason": w} for t, w in o["missing"].items()]
+    if len(o["set"]) < MIN_PEERS and not missing:
+        missing = [{"ticker": None, "reason": "оператор задал %d конкурентов (< %d), причина в файле не указана; "
+                    "автоматически не добираем" % (len(o["set"]), MIN_PEERS)}]
+    return peers, no_data, missing
 
 
 def build_company(ticker, smap, n, override, verify=None):
@@ -426,14 +496,21 @@ def build_company(ticker, smap, n, override, verify=None):
     level, picked, rejected = pick_peers_ex(comp, smap["candidates"], n, smap["min_revenue"], verify)
     if rejected:
         base["rejected_candidates"] = rejected
+    o = (override or {}).get(ticker)
+    if o and o.get("set"):
+        auto = [c["ticker"] for c in picked]       # что подобрал бы автомат -- для аудита, в список не попадает
+        peers, no_data, missing = _set_peers(ticker, comp, by_t, o)
+        base.update(level=level, peers=peers, missing_peers=missing, manual_override={
+            "file": OVERRIDE_FILE, "mode": "set", "source": SET_SOURCE, "peers": list(o["set"]),
+            "no_data": no_data, "automatic_peers_replaced": auto})
+        return base
     if not picked:
         return dict(base, refusal={"reason": "не набралось ни одного кандидата даже по первым двум цифрам SIC"
                                    + ("; все отобранные отклонены сверкой выручки" if rejected else "")})
     peers = [_peer_row(c, comp) for c in picked]
     base.update(level=level, peers=peers, manual_override=None)
-    o = (override or {}).get(ticker)
     if o:
-        applied = {"file": "config/peers_override.csv", "add": [], "remove": [], "remove_not_in_list": [], "add_not_in_circle": []}
+        applied = {"file": OVERRIDE_FILE, "add": [], "remove": [], "remove_not_in_list": [], "add_not_in_circle": []}
         for t in o["remove"]:
             keep = [p for p in peers if p["ticker"] != t]
             (applied["remove"] if len(keep) < len(peers) else applied["remove_not_in_list"]).append(t)
@@ -476,7 +553,14 @@ def peers_md(as_of, res, warnings=()):
                        for p in r["peers"]) or "— (все убраны поправкой)"
         mo = r.get("manual_override")
         lvl = "по первым %d цифрам кода" % r["level"]
-        if mo:
+        if mo and mo.get("mode") == "set":
+            lvl = "полный список: %s" % mo["source"]
+            for p in r["peers"]:
+                if p.get("no_data_reason"):
+                    lvl += "; %s: нет данных (%s)" % (p["ticker"], p["no_data_reason"])
+            for m in r.get("missing_peers") or []:
+                lvl += "; пропуск %s: %s" % (m["ticker"] or "—", m["reason"])
+        elif mo:
             lvl += "; применена ручная поправка оператора: добавлено [%s], убрано [%s]" % (", ".join(mo["add"]), ", ".join(mo["remove"]))
         L.append("| %s | %s (%s) | %s | %s | — |" % (r["ticker"], r["sic_description"], r["sic"], pe, lvl))
     if warnings:
@@ -857,6 +941,11 @@ def main(argv, get=None):
     if not tickers or a.n < 1 or a.min_revenue < 0:
         print("не заданы тикеры (--tickers / --watchlist), либо --n < 1, либо --min-revenue < 0")
         return 2
+    try:
+        override = read_override(a.override)
+    except OverrideError as e:
+        print("файл поправок конкурентов не прочитан: %s" % e)
+        return 2
     os.makedirs(a.out_dir, exist_ok=True)
     warnings = []
     if a.sic_map:
@@ -889,7 +978,6 @@ def main(argv, get=None):
     if smap.get("candidates") and not has_order(smap["candidates"]):
         warnings.append(NO_ORDER_WARNING)
         print("ПРЕДУПРЕЖДЕНИЕ: " + NO_ORDER_WARNING, file=sys.stderr, flush=True)
-    override = read_override(a.override)
     if get is None and os.environ.get("SEC_USER_AGENT"):
         get = ef._get
     verify = make_revenue_check(get, a.as_of, a.quarterly_dir) if get else None

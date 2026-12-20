@@ -253,7 +253,118 @@ class TestOverride(unittest.TestCase):
             self.assertIsNone(P.read_override(os.path.join(d, "none.csv")))
             p = os.path.join(d, "o.csv")
             open(p, "w").write("ticker,add,remove\nco,x;y,a\n")
-            self.assertEqual(P.read_override(p), {"CO": {"add": ["X", "Y"], "remove": ["A"]}})
+            self.assertEqual(P.read_override(p), {"CO": {"add": ["X", "Y"], "remove": ["A"], "set": None, "missing": {}}})
+
+
+class TestOverrideSet(unittest.TestCase):
+    """Режим «полный список»: заменяет автоматический целиком; пропуски именованы; битый файл -- отказ."""
+    CANDS = [cand("CO", "7370", 1e9), cand("A", "7370", 1e9), cand("B", "7370", 1.1e9), cand("C", "7370", 1.2e9),
+             cand("Z", "8000", 5e9), cand("Y", "8000", 6e9), cand("NOQ", "8000", 4e9, has_10q=False),
+             cand("NOREV", "8000", None)]
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+
+    def csv(self, text):
+        p = os.path.join(self.d.name, "o.csv")
+        open(p, "w", encoding="utf-8").write(text)
+        return p
+
+    def test_set_replaces_automatic_list_entirely(self):
+        auto = [p["ticker"] for p in run(self.CANDS)["peers"]]
+        self.assertTrue(set(auto) & {"A", "B", "C"})
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {}}})
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["Z", "Y"])
+        self.assertFalse(set(p["ticker"] for p in r["peers"]) & set(auto))
+        mo = r["manual_override"]
+        self.assertEqual((mo["mode"], mo["peers"], mo["file"]), ("set", ["Z", "Y"], "config/peers_override.csv"))
+        self.assertEqual(mo["source"], "закреплено оператором 18.12.2026")
+        self.assertEqual(sorted(mo["automatic_peers_replaced"]), sorted(auto))   # что заменили -- видно
+
+    def test_set_peer_without_data_stays_with_named_reason_not_dropped_not_replaced(self):
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "missing": {},
+                                             "set": ["Z", "GHOST", "NOQ", "NOREV"]}})
+        by = {p["ticker"]: p for p in r["peers"]}
+        self.assertEqual(list(by), ["Z", "GHOST", "NOQ", "NOREV"])
+        self.assertNotIn("no_data_reason", by["Z"])
+        for t, word in (("GHOST", "нет в карте SEC"), ("NOQ", "квартальных"), ("NOREV", "нет выручки")):
+            self.assertIsNone(by[t]["revenue"])
+            self.assertTrue(by[t]["manual_unverified"])
+            self.assertIn(word, by[t]["no_data_reason"])
+            self.assertIn(t, r["manual_override"]["no_data"])
+        md = P.peers_md(AS_OF, [r])
+        self.assertIn("GHOST: нет данных", md)
+        self.assertIn("полный список", md)
+
+    def test_fewer_than_three_gets_missing_peers_and_is_not_topped_up(self):
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {"WBD": "ряд оборван"}}})
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["Z", "Y"])          # A/B/C не добраны
+        self.assertEqual(r["missing_peers"], [{"ticker": "WBD", "reason": "ряд оборван"}])
+        self.assertIn("пропуск WBD: ряд оборван", P.peers_md(AS_OF, [r]))
+        r2 = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {}}})
+        self.assertEqual(len(r2["peers"]), 2)
+        self.assertEqual(len(r2["missing_peers"]), 1)                          # причина «не указана» -- не пусто
+        self.assertIn("не указана", r2["missing_peers"][0]["reason"])
+        r3 = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y", "A"], "missing": {}}})
+        self.assertEqual(r3["missing_peers"], [])
+
+    def test_set_does_not_touch_other_companies_and_add_remove_still_work(self):
+        ov = {"OTHER": {"add": [], "remove": [], "set": ["Z"], "missing": {}}}
+        self.assertEqual(run(self.CANDS, override=ov), run(self.CANDS))
+        r = run(self.CANDS, override={"CO": {"add": ["Z"], "remove": ["A"], "set": None, "missing": {}}})
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["B", "C", "Z"])
+        self.assertNotIn("mode", r["manual_override"])
+        self.assertNotIn("missing_peers", r)
+
+    def test_reader_parses_set_and_missing_with_comma_in_reason(self):
+        o = P.read_override(self.csv('# комментарий\nticker,add,remove,set,missing\nco,,,x;y,"W: а, б|V: в"\n'))
+        self.assertEqual(o, {"CO": {"add": [], "remove": [], "set": ["X", "Y"], "missing": {"W": "а, б", "V": "в"}}})
+
+    def test_broken_or_empty_file_is_named_refusal_not_no_overrides(self):
+        bad = ["", "# только комментарий\n", "ticker,add,remove,set,missing\n", "foo,bar\nx,y\n",
+               "ticker,set\nCO,A\nCO,B\n",                              # повтор тикера
+               "ticker,add,set\nCO,A,B\n",                               # set вместе с add
+               "ticker,set\nCO,CO;A\n",                                  # компания в своём списке
+               "ticker,set,missing\nCO,A,A: почему\n",                   # и в set, и в missing
+               "ticker,set,missing\nCO,A,без-причины\n",                 # пропуск без «ТИКЕР: причина»
+               "ticker,set\nCO,A;A\n",                                   # повтор в списке
+               "ticker,missing\nCO,W: x\n"]                              # missing без set
+        for text in bad:
+            with self.assertRaises(P.OverrideError, msg=repr(text)):
+                P.read_override(self.csv(text))
+
+    def test_main_stops_on_broken_override_and_writes_no_result(self):
+        m = os.path.join(self.d.name, "m.json")
+        json.dump(smap(self.CANDS), open(m, "w"))
+        out = os.path.join(self.d.name, "out")
+        with unittest.mock.patch("builtins.print") as pr:
+            rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", self.csv("ticker,set\n"),
+                         "--out-dir", out])
+        self.assertEqual(rc, 2)
+        self.assertIn("не прочитан", " ".join(str(c.args[0]) for c in pr.call_args_list))
+        self.assertFalse(os.path.exists(os.path.join(out, "PEERS_%s.json" % AS_OF)))
+
+    def test_main_end_to_end_with_set_writes_mode_and_missing_to_json(self):
+        m = os.path.join(self.d.name, "m.json")
+        json.dump(smap(self.CANDS), open(m, "w"))
+        rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--out-dir", self.d.name,
+                     "--override", self.csv('ticker,set,missing\nCO,Z;Y,"W: нет, замены"\n')])
+        self.assertEqual(rc, 0)
+        c = json.load(open(os.path.join(self.d.name, "PEERS_%s.json" % AS_OF), encoding="utf-8"))["companies"][0]
+        self.assertEqual([p["ticker"] for p in c["peers"]], ["Z", "Y"])
+        self.assertEqual(c["manual_override"]["mode"], "set")
+        self.assertEqual(c["missing_peers"][0]["reason"], "нет, замены")
+
+    def test_shipped_override_file_pins_the_nine_with_exact_lists(self):
+        o = P.read_override(os.path.join(os.path.dirname(REPO), "config", "peers_override.csv"))
+        want = {"GOOG": "META MSFT AMZN AAPL", "META": "GOOGL SNAP PINS RDDT", "MSFT": "GOOGL AMZN ORCL AAPL",
+                "AMZN": "WMT COST MSFT GOOGL", "NFLX": "DIS CMCSA", "MELI": "AMZN SHOP PYPL EBAY",
+                "SOFI": "UPST AFRM ALLY", "OSCR": "CNC MOH ELV CLOV", "PLTR": "SNOW DDOG CRWD NOW"}
+        self.assertEqual({t: " ".join(v["set"]) for t, v in o.items()}, want)
+        self.assertEqual(o["NFLX"]["missing"], {"WBD": "ряд цен обрывается 07.10.2026, в списке SEC не найден — замена не выбрана"})
+        self.assertEqual(o["SOFI"]["missing"], {"LC": "в списке SEC не найден, ряд цен с 2025-11-05 — до разбора не используется"})
+        self.assertEqual([t for t, v in o.items() if len(v["set"]) < 3 and not v["missing"]], [])
 
 
 class TestSicMapNoNetwork(unittest.TestCase):
