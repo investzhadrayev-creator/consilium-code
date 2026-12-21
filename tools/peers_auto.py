@@ -412,6 +412,9 @@ def read_override(path):
             raise OverrideError("в файле поправок %s строка с лишними полями: %s" % (path, r.get("ticker")))
         t = (r.get("ticker") or "").strip().upper()
         if not t:
+            if any((v or "").strip() for k, v in r.items() if k != "ticker"):
+                raise OverrideError("в файле поправок %s строка с пустым ticker, но с заполненными полями: %s"
+                                    % (path, {k: v for k, v in r.items() if (v or "").strip()}))
             continue
         if t in out:
             raise OverrideError("в файле поправок %s тикер %s задан дважды" % (path, t))
@@ -441,13 +444,25 @@ def read_override(path):
     return out
 
 
-def _set_peers(ticker, comp, by_t, o):
-    """Полный список оператора: каждый тикер остаётся, без данных -- строка без чисел с причиной (не подстановка)."""
+SET_LEVEL = "operator_set"
+SET_SOURCE_REC = {"type": "operator_set", "label": SET_SOURCE}
+SET_MD_NOTE = "закреплено оператором 18.12.2026, сверка выручки в 2 раза не делалась"
+
+
+def _set_peers(ticker, comp, by_t, o, ratio_reason=None):
+    """Полный список оператора: каждый тикер остаётся, без данных -- строка без чисел с причиной (не подстановка).
+    ratio_reason -- почему revenue_ratio пуст (выручка самой компании не проверена); тогда comp не используется."""
     peers, no_data = [], {}
     for t in o["set"]:
         c = by_t.get(t)
         if c and _valid_revenue(c) and c.get("has_10q") is True:
-            peers.append(_peer_row(c, comp))
+            if ratio_reason:
+                row = {"ticker": c["ticker"], "name": c.get("name"), "revenue": c["revenue"], "revenue_ratio": None,
+                       "revenue_ratio_reason": ratio_reason, "sic": _sic4(c), "revenue_check": c.get("revenue_check"),
+                       "revenue_year": c.get("revenue_year"), "revenue_accession": c.get("revenue_accession")}
+            else:
+                row = _peer_row(c, comp)
+            peers.append(dict(row, source=dict(SET_SOURCE_REC)))
             continue
         if c is None:
             why = "нет в карте SEC (company_tickers.json / круг кандидатов)"
@@ -458,7 +473,7 @@ def _set_peers(ticker, comp, by_t, o):
         no_data[t] = why
         peers.append({"ticker": t, "name": c.get("name") if c else None, "revenue": None, "revenue_ratio": None,
                       "sic": None, "revenue_year": None, "revenue_accession": None, "manual_unverified": True,
-                      "no_data_reason": why})
+                      "no_data_reason": why, "source": dict(SET_SOURCE_REC)})
     missing = [{"ticker": t, "reason": w} for t, w in o["missing"].items()]
     if len(o["set"]) < MIN_PEERS and not missing:
         missing = [{"ticker": None, "reason": "оператор задал %d конкурентов (< %d), причина в файле не указана; "
@@ -466,10 +481,27 @@ def _set_peers(ticker, comp, by_t, o):
     return peers, no_data, missing
 
 
+def _set_result(base, comp, by_t, o, auto, auto_refusal=None):
+    """Закреплённый список оператора -> запись компании. level = "operator_set": автоматический уровень SIC в
+    режиме set не пишем. auto_refusal -- отказ по выручке самой компании: список всё равно применяется, а
+    revenue_ratio пуст с причиной (число, которого не проверяли, не подставляем)."""
+    reason = "выручка компании не проверена: " + auto_refusal if auto_refusal else None
+    peers, no_data, missing = _set_peers(base["ticker"], comp, by_t, o, reason)
+    mo = {"file": OVERRIDE_FILE, "mode": "set", "source": SET_SOURCE, "peers": list(o["set"]),
+          "no_data": no_data, "automatic_peers_replaced": auto}
+    if auto_refusal:
+        mo["automatic_refusal"] = auto_refusal
+    base.pop("refusal", None)
+    base.update(level=SET_LEVEL, peers=peers, missing_peers=missing, manual_override=mo)
+    return base
+
+
 def build_company(ticker, smap, n, override, verify=None):
     by_t = {c["ticker"]: c for c in smap["candidates"]}
     base = {"ticker": ticker}
     comp = by_t.get(ticker)
+    o = (override or {}).get(ticker)
+    pinned = bool(o and o.get("set"))
     if comp is None:
         if ticker in (smap.get("tickers_not_found") or []):
             return dict(base, refusal={"reason": "тикер не найден в company_tickers.json SEC: " + NOT_OPERATING})
@@ -478,32 +510,33 @@ def build_company(ticker, smap, n, override, verify=None):
     if not _sic4(comp):
         return dict(base, refusal={"reason": NOT_OPERATING})
     base.update(sic=_sic4(comp), sic_description=comp.get("sic_description"))
+
+    def rev_refusal(reason):
+        # отказ по выручке САМОЙ компании: закреплённый список применяется всё равно (отношение выручки пустое с причиной)
+        if pinned:
+            return _set_result(base, comp, by_t, o, None, reason)
+        return dict(base, refusal={"reason": reason})
+
     if not _valid_revenue(comp):
         ys = smap.get("revenue_years") or [smap.get("revenue_year")]
-        return dict(base, refusal={"reason": "нет выручки компании в сводных срезах SEC за %s (ни по одному тегу)"
-                                   % " и ".join("CY%s" % y for y in ys)})
+        return rev_refusal("нет выручки компании в сводных срезах SEC за %s (ни по одному тегу)"
+                           % " и ".join("CY%s" % y for y in ys))
     base.update(revenue=comp["revenue"], revenue_year=comp.get("revenue_year"), revenue_tag=comp.get("revenue_tag"),
                 revenue_accession=comp.get("revenue_accession"))
     if comp["revenue"] < smap["min_revenue"]:      # слишком малая (или с ошибкой масштаба) выручка: «по размеру» не подбираем
-        return dict(base, refusal={"reason": "выручка компании %s ниже порога --min-revenue (%s): подбор по размеру "
-                                   "невозможен (малая компания или ошибка масштаба в данных SEC)"
-                                   % (_money(comp["revenue"]), _money(smap["min_revenue"]))})
+        return rev_refusal("выручка компании %s ниже порога --min-revenue (%s): подбор по размеру "
+                           "невозможен (малая компания или ошибка масштаба в данных SEC)"
+                           % (_money(comp["revenue"]), _money(smap["min_revenue"])))
     if verify:
         own = verify(comp)
         if own.get("status") == "mismatch":
-            return dict(base, refusal={"reason": "выручка компании не подтверждена её собственными данными: " + own["reason"]})
+            return rev_refusal("выручка компании не подтверждена её собственными данными: " + own["reason"])
         base["revenue_check"] = own
     level, picked, rejected = pick_peers_ex(comp, smap["candidates"], n, smap["min_revenue"], verify)
     if rejected:
         base["rejected_candidates"] = rejected
-    o = (override or {}).get(ticker)
-    if o and o.get("set"):
-        auto = [c["ticker"] for c in picked]       # что подобрал бы автомат -- для аудита, в список не попадает
-        peers, no_data, missing = _set_peers(ticker, comp, by_t, o)
-        base.update(level=level, peers=peers, missing_peers=missing, manual_override={
-            "file": OVERRIDE_FILE, "mode": "set", "source": SET_SOURCE, "peers": list(o["set"]),
-            "no_data": no_data, "automatic_peers_replaced": auto})
-        return base
+    if pinned:
+        return _set_result(base, comp, by_t, o, [c["ticker"] for c in picked])   # что подобрал бы автомат -- для аудита
     if not picked:
         return dict(base, refusal={"reason": "не набралось ни одного кандидата даже по первым двум цифрам SIC"
                                    + ("; все отобранные отклонены сверкой выручки" if rejected else "")})
@@ -539,7 +572,7 @@ def _money(v):
 def peers_md(as_of, res, warnings=()):
     ok = [r for r in res if "refusal" not in r]
     L = ["# Конкуренты по отрасли SEC — на %s" % as_of, "",
-         "Подобраны автоматически: та же отрасль по классификации SEC, ближайшие по размеру выручки. "
+         "Подобраны автоматически (кроме закреплённых оператором — они помечены в колонке «Уровень отрасли»): та же отрасль по классификации SEC, ближайшие по размеру выручки. "
          "Уровень отрасли: 4 цифры кода — самая узкая, 3 — шире, 2 — самая широкая (набрано мало кандидатов). "
          "Компаний с готовым списком: %d из %d." % (len(ok), len(res)), "",
          "Выручка — за последний закрытый финансовый год каждой компании (срезы SEC за Y−1 и Y).", "",
@@ -552,9 +585,9 @@ def peers_md(as_of, res, warnings=()):
         pe = "; ".join("%s (%s)" % (p["ticker"], _money(p["revenue"])) + (" [вручную, не проверен]" if p.get("manual_unverified") else "")
                        for p in r["peers"]) or "— (все убраны поправкой)"
         mo = r.get("manual_override")
-        lvl = "по первым %d цифрам кода" % r["level"]
+        lvl = "по первым %s цифрам кода" % r["level"]
         if mo and mo.get("mode") == "set":
-            lvl = "полный список: %s" % mo["source"]
+            lvl = SET_MD_NOTE
             for p in r["peers"]:
                 if p.get("no_data_reason"):
                     lvl += "; %s: нет данных (%s)" % (p["ticker"], p["no_data_reason"])
@@ -562,7 +595,7 @@ def peers_md(as_of, res, warnings=()):
                 lvl += "; пропуск %s: %s" % (m["ticker"] or "—", m["reason"])
         elif mo:
             lvl += "; применена ручная поправка оператора: добавлено [%s], убрано [%s]" % (", ".join(mo["add"]), ", ".join(mo["remove"]))
-        L.append("| %s | %s (%s) | %s | %s | — |" % (r["ticker"], r["sic_description"], r["sic"], pe, lvl))
+        L.append("| %s | %s (%s) | %s | %s | — |" % (r["ticker"], r.get("sic_description"), r.get("sic"), pe, lvl))
     if warnings:
         L += ["", "**Предупреждения:**"] + ["- " + w for w in warnings]
     return "\n".join(L) + "\n"
@@ -574,9 +607,25 @@ def _named_by_ticker(doc):
     return {r.get("ticker"): r for r in (doc or {}).get("companies") or []}
 
 
+def _is_set(l1):
+    return (l1.get("manual_override") or {}).get("mode") == "set"
+
+
+def _pinned_out(ticker, l1, layer_key, layer_status):
+    """Закреплённый оператором список доезжает в v2/v3 как есть: без добавления из названных/графа, с пометками."""
+    peers = [dict(p, source=dict(SET_SOURCE_REC), stage=SET_LEVEL, group=SET_LEVEL, strength=None, industry_level=None)
+             if layer_key == "layer3_status" else dict(p, source=dict(SET_SOURCE_REC)) for p in l1.get("peers") or []]
+    out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "level": SET_LEVEL,
+           "notes": [SET_MD_NOTE], "peers": peers, "missing_peers": l1.get("missing_peers") or [],
+           "manual_override": l1["manual_override"], layer_key: layer_status}
+    return out
+
+
 def merge_company(ticker, l1, named_rec, smap, n, verify=None):
     """Итог по компании: названные (слой 2) от ближайшего по выручке; меньше MIN_NAMED -- добор из слоя 1 до MIN_NAMED.
     Названных нет совсем (отказ слоя 2 или пустой слой) -- итог целиком из слоя 1 (до n) с пометкой."""
+    if _is_set(l1):
+        return _pinned_out(ticker, l1, "layer2_status", "закреплено оператором: названные в годовом отчёте не добавляются")
     out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "notes": [], "peers": []}
     by_t = {c["ticker"]: c for c in smap["candidates"]}
     comp = by_t.get(ticker)
@@ -659,10 +708,14 @@ def merged_md(as_of, res, status):
         for p in r["peers"]:
             src = p["source"]
             tail = "%s, отчёт %s: «%s»" % (src["label"], src.get("accession"), src.get("quote")) if src["type"] == "named" \
-                else "%s (код %s)" % (src["label"], src.get("sic"))
+                else SET_MD_NOTE if src["type"] == "operator_set" else "%s (код %s)" % (src["label"], src.get("sic"))
+            if p.get("no_data_reason"):
+                tail += "; нет данных: %s" % p["no_data_reason"]
             chk = (p.get("revenue_check") or {}).get("status")
             warn = "; выручка не сверена: %s" % p["revenue_check"]["reason"] if chk == "unverified" else ""
             L.append("- %s (%s) — %s%s" % (p["ticker"], _money(p.get("revenue")), tail, warn))
+        for m in r.get("missing_peers") or []:
+            L.append("- Пропуск %s: %s" % (m["ticker"] or "—", m["reason"]))
         for d in r.get("named_dropped") or []:
             L.append("- Названный не взят: %s — %s" % (d["ticker"], d["reason"]))
         L.append("")
@@ -753,6 +806,8 @@ def merge_graph_company(ticker, l1, graph, smap, n, verify=None):
       3. (только чтобы добрать до трёх) сильные «называющие T» без совпадения отрасли, затем слабые.
     Ключ сортировки внутри ступени: уровень отрасли -> группа (mutual, named, calls) -> в диапазоне выручки 1/10..10 раньше, чем вне его
     -> близость выручки -> тикер. Диапазон НЕ отсекает: он только ключ. Без 10-Q кандидат не берётся. Рёбер нет совсем -- ступень 2 целиком."""
+    if _is_set(l1):
+        return _pinned_out(ticker, l1, "layer3_status", "закреплено оператором: граф упоминаний не добавляет конкурентов")
     out = {"ticker": ticker, "name": l1.get("name"), "cik": l1.get("cik"), "notes": [], "peers": []}
     reps = representatives(smap["candidates"])
     by_t = {c["ticker"]: c for c in smap["candidates"]}
@@ -879,7 +934,9 @@ def graph_md(as_of, res, status, warnings=()):
             L.append("- **Отказ:** %s" % r["refusal"]["reason"])
         for p in r["peers"]:
             src = p["source"]
-            if src["type"] == "sic":
+            if src["type"] == "operator_set":
+                tail = SET_MD_NOTE + ("; нет данных: %s" % p["no_data_reason"] if p.get("no_data_reason") else "")
+            elif src["type"] == "sic":
                 tail = "%s (код %s)" % (src["label"], src.get("sic"))
             else:
                 tail = "%s (%s), отчёт %s: «%s»" % (src["label"], STRENGTH_RU[src["strength"]], src.get("accession"), src.get("quote"))
@@ -889,10 +946,12 @@ def graph_md(as_of, res, status, warnings=()):
             chk = p.get("revenue_check") or {}
             warn = "; выручка не сверена: %s" % chk["reason"] if chk.get("status") == "unverified" else ""
             rng = "; выручка вне диапазона 1/10…10" if p.get("out_of_range") else ""
-            meta = "ступень %s, группа %s, сила %s, уровень отрасли %s" % (
+            meta = SET_LEVEL if src["type"] == "operator_set" else "ступень %s, группа %s, сила %s, уровень отрасли %s" % (
                 p.get("stage"), src["type"], STRENGTH_RU.get(p.get("strength"), "не применимо"),
                 "не определён" if p.get("industry_level") is None else p["industry_level"])
             L.append("- %s (%s) [%s] — %s%s%s" % (p["ticker"], _money(p.get("revenue")), meta, tail, rng, warn))
+        for m in r.get("missing_peers") or []:
+            L.append("- Пропуск %s: %s" % (m["ticker"] or "—", m["reason"]))
         for d in r.get("graph_dropped") or []:
             L.append("- Кандидат не взят: %s — %s" % (d.get("ticker") or d.get("cik"), d["reason"]))
         L.append("")
@@ -948,6 +1007,10 @@ def main(argv, get=None):
         return 2
     os.makedirs(a.out_dir, exist_ok=True)
     warnings = []
+    for t in sorted(set(override or {}) - set(tickers)):      # опечатка или не в списке наблюдения -- не молчим
+        w = "строка файла не применена: %s (тикера нет в этом прогоне)" % t
+        warnings.append(w)
+        print("ПРЕДУПРЕЖДЕНИЕ: " + w, file=sys.stderr, flush=True)
     if a.sic_map:
         with open(a.sic_map, encoding="utf-8") as f:
             smap = json.load(f)
