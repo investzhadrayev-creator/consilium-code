@@ -253,7 +253,219 @@ class TestOverride(unittest.TestCase):
             self.assertIsNone(P.read_override(os.path.join(d, "none.csv")))
             p = os.path.join(d, "o.csv")
             open(p, "w").write("ticker,add,remove\nco,x;y,a\n")
-            self.assertEqual(P.read_override(p), {"CO": {"add": ["X", "Y"], "remove": ["A"]}})
+            self.assertEqual(P.read_override(p), {"CO": {"add": ["X", "Y"], "remove": ["A"], "set": None, "missing": {}}})
+
+
+class TestOverrideSet(unittest.TestCase):
+    """Режим «полный список»: заменяет автоматический целиком; пропуски именованы; битый файл -- отказ."""
+    CANDS = [cand("CO", "7370", 1e9), cand("A", "7370", 1e9), cand("B", "7370", 1.1e9), cand("C", "7370", 1.2e9),
+             cand("Z", "8000", 5e9), cand("Y", "8000", 6e9), cand("NOQ", "8000", 4e9, has_10q=False),
+             cand("NOREV", "8000", None)]
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+
+    def csv(self, text):
+        p = os.path.join(self.d.name, "o.csv")
+        open(p, "w", encoding="utf-8").write(text)
+        return p
+
+    def test_set_replaces_automatic_list_entirely(self):
+        auto = [p["ticker"] for p in run(self.CANDS)["peers"]]
+        self.assertTrue(set(auto) & {"A", "B", "C"})
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {}}})
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["Z", "Y"])
+        self.assertFalse(set(p["ticker"] for p in r["peers"]) & set(auto))
+        mo = r["manual_override"]
+        self.assertEqual((mo["mode"], mo["peers"], mo["file"]), ("set", ["Z", "Y"], "config/peers_override.csv"))
+        self.assertEqual(mo["source"], "закреплено оператором 18.12.2026")
+        self.assertEqual(sorted(mo["automatic_peers_replaced"]), sorted(auto))   # что заменили -- видно
+
+    def test_set_peer_without_data_stays_with_named_reason_not_dropped_not_replaced(self):
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "missing": {},
+                                             "set": ["Z", "GHOST", "NOQ", "NOREV"]}})
+        by = {p["ticker"]: p for p in r["peers"]}
+        self.assertEqual(list(by), ["Z", "GHOST", "NOQ", "NOREV"])
+        self.assertNotIn("no_data_reason", by["Z"])
+        for t, word in (("GHOST", "нет в карте SEC"), ("NOQ", "квартальных"), ("NOREV", "нет выручки")):
+            self.assertIsNone(by[t]["revenue"])
+            self.assertTrue(by[t]["manual_unverified"])
+            self.assertIn(word, by[t]["no_data_reason"])
+            self.assertIn(t, r["manual_override"]["no_data"])
+        md = P.peers_md(AS_OF, [r])
+        self.assertIn("GHOST: нет данных", md)
+        self.assertIn("закреплено оператором 18.12.2026, сверка выручки в 2 раза не делалась", md)
+        self.assertNotIn("Подобраны автоматически: та же", md)
+
+    def test_fewer_than_three_gets_missing_peers_and_is_not_topped_up(self):
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {"WBD": "ряд оборван"}}})
+        self.assertEqual([p["ticker"] for p in r["peers"]], ["Z", "Y"])          # A/B/C не добраны
+        self.assertEqual(r["missing_peers"], [{"ticker": "WBD", "reason": "ряд оборван"}])
+        self.assertIn("пропуск WBD: ряд оборван", P.peers_md(AS_OF, [r]))
+        r2 = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {}}})
+        self.assertEqual(len(r2["peers"]), 2)
+        self.assertEqual(len(r2["missing_peers"]), 1)                          # причина «не указана» -- не пусто
+        self.assertIn("не указана", r2["missing_peers"][0]["reason"])
+        r3 = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y", "A"], "missing": {}}})
+        self.assertEqual(r3["missing_peers"], [])
+
+    def test_set_does_not_touch_other_companies_and_add_remove_still_work(self):
+        ov = {"OTHER": {"add": [], "remove": [], "set": ["Z"], "missing": {}}}
+        self.assertEqual(run(self.CANDS, override=ov), run(self.CANDS))
+        r = run(self.CANDS, override={"CO": {"add": ["Z"], "remove": ["A"], "set": None, "missing": {}}})
+        self.assertEqual(sorted(p["ticker"] for p in r["peers"]), ["B", "C", "Z"])
+        self.assertNotIn("mode", r["manual_override"])
+        self.assertNotIn("missing_peers", r)
+
+    def test_reader_parses_set_and_missing_with_comma_in_reason(self):
+        o = P.read_override(self.csv('# комментарий\nticker,add,remove,set,missing\nco,,,x;y,"W: а, б|V: в"\n'))
+        self.assertEqual(o, {"CO": {"add": [], "remove": [], "set": ["X", "Y"], "missing": {"W": "а, б", "V": "в"}}})
+
+    def test_broken_or_empty_file_is_named_refusal_not_no_overrides(self):
+        bad = ["", "# только комментарий\n", "ticker,add,remove,set,missing\n", "foo,bar\nx,y\n",
+               "ticker,set\nCO,A\nCO,B\n",                              # повтор тикера
+               "ticker,add,set\nCO,A,B\n",                               # set вместе с add
+               "ticker,set\nCO,CO;A\n",                                  # компания в своём списке
+               "ticker,set,missing\nCO,A,A: почему\n",                   # и в set, и в missing
+               "ticker,set,missing\nCO,A,без-причины\n",                 # пропуск без «ТИКЕР: причина»
+               "ticker,set\nCO,A;A\n",                                   # повтор в списке
+               "ticker,missing\nCO,W: x\n"]                              # missing без set
+        for text in bad:
+            with self.assertRaises(P.OverrideError, msg=repr(text)):
+                P.read_override(self.csv(text))
+
+    def test_main_stops_on_broken_override_and_writes_no_result(self):
+        m = os.path.join(self.d.name, "m.json")
+        json.dump(smap(self.CANDS), open(m, "w"))
+        out = os.path.join(self.d.name, "out")
+        with unittest.mock.patch("builtins.print") as pr:
+            rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--override", self.csv("ticker,set\n"),
+                         "--out-dir", out])
+        self.assertEqual(rc, 2)
+        self.assertIn("не прочитан", " ".join(str(c.args[0]) for c in pr.call_args_list))
+        self.assertFalse(os.path.exists(os.path.join(out, "PEERS_%s.json" % AS_OF)))
+
+    def test_main_end_to_end_with_set_writes_mode_and_missing_to_json(self):
+        m = os.path.join(self.d.name, "m.json")
+        json.dump(smap(self.CANDS), open(m, "w"))
+        rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--out-dir", self.d.name,
+                     "--override", self.csv('ticker,set,missing\nCO,Z;Y,"W: нет, замены"\n')])
+        self.assertEqual(rc, 0)
+        c = json.load(open(os.path.join(self.d.name, "PEERS_%s.json" % AS_OF), encoding="utf-8"))["companies"][0]
+        self.assertEqual([p["ticker"] for p in c["peers"]], ["Z", "Y"])
+        self.assertEqual(c["manual_override"]["mode"], "set")
+        self.assertEqual(c["missing_peers"][0]["reason"], "нет, замены")
+
+    def test_shipped_override_file_parses_and_every_row_has_peers_or_a_reason(self):
+        path = os.path.join(os.path.dirname(REPO), "config", "peers_override.csv")
+        o = P.read_override(path)                      # битый файл -- OverrideError, тест красный
+        self.assertTrue(o)
+        with open(path, encoding="utf-8") as f:
+            raw = [r for r in __import__("csv").DictReader(
+                [ln for ln in f.read().splitlines() if ln.strip() and not ln.lstrip().startswith("#")])]
+        tickers = [r["ticker"].strip().upper() for r in raw]
+        self.assertEqual(len(tickers), len(set(tickers)))        # тикеры компаний уникальны
+        self.assertEqual(sorted(tickers), sorted(o))
+        for t, v in o.items():
+            self.assertTrue(v["set"] or v["missing"], t)          # >= 1 конкурента или причина пропуска
+            if v["set"] and len(v["set"]) < P.MIN_PEERS:
+                self.assertTrue(v["missing"], t)
+
+    def test_set_level_and_source_are_operator_set_not_sic(self):
+        r = run(self.CANDS, override={"CO": {"add": [], "remove": [], "set": ["Z", "GHOST"], "missing": {}}})
+        self.assertEqual(r["level"], "operator_set")
+        for p in r["peers"]:
+            self.assertEqual(p["source"], {"type": "operator_set", "label": "закреплено оператором 18.12.2026"})
+        md = P.peers_md(AS_OF, [r])
+        self.assertIn("закреплено оператором 18.12.2026, сверка выручки в 2 раза не делалась", md)
+        self.assertNotIn("по первым", md)
+
+    def test_set_applies_when_own_revenue_refused_and_ratio_is_empty_with_reason(self):
+        ov = {"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {}}}
+        for co_rev, word in ((29e6, "ниже порога"), (None, "нет выручки компании")):
+            cands = [cand("CO", "7370", co_rev), cand("Z", "8000", 5e9), cand("Y", "8000", 6e9)]
+            self.assertIn("refusal", run(cands))                          # без закрепления отказ прежний
+            r = run(cands, override=ov)
+            self.assertNotIn("refusal", r)
+            self.assertEqual([p["ticker"] for p in r["peers"]], ["Z", "Y"])
+            for p in r["peers"]:
+                self.assertIsNone(p["revenue_ratio"])
+                self.assertTrue(p["revenue_ratio_reason"].startswith("выручка компании не проверена: "), p)
+                self.assertIn(word, p["revenue_ratio_reason"])
+                self.assertIsNotNone(p["revenue"])                        # выручка конкурента из SEC остаётся
+            self.assertIn(word, r["manual_override"]["automatic_refusal"])
+            self.assertEqual(r["level"], "operator_set")
+
+    def test_set_does_not_rescue_unknown_company(self):
+        r = run(self.CANDS, ticker="NOPE", override={"NOPE": {"add": [], "remove": [], "set": ["Z"], "missing": {}}})
+        self.assertIn("refusal", r)
+
+    def test_empty_ticker_row_with_data_is_refusal_but_blank_row_is_not(self):
+        for text in ("ticker,set,missing\n,A;B;C,\n", "ticker,set,missing\n,,W: причина\n", "ticker,add,remove\n,A,\nCO,B,\n"):
+            with self.assertRaises(P.OverrideError, msg=repr(text)):
+                P.read_override(self.csv(text))
+        o = P.read_override(self.csv("ticker,set,missing\n,,\nCO,A;B;C,\n"))
+        self.assertEqual(list(o), ["CO"])
+
+    def test_row_for_ticker_not_in_run_is_named_warning_in_output(self):
+        m = os.path.join(self.d.name, "m.json")
+        json.dump(smap(self.CANDS), open(m, "w"))
+        rc = P.main(["--as-of", AS_OF, "--tickers", "CO", "--sic-map", m, "--out-dir", self.d.name,
+                     "--override", self.csv("ticker,set\nCO,Z;Y;A\nTYPO,Z;Y;A\n")])
+        self.assertEqual(rc, 0)
+        doc = json.load(open(os.path.join(self.d.name, "PEERS_%s.json" % AS_OF), encoding="utf-8"))
+        self.assertIn("строка файла не применена: TYPO", " ".join(doc["warnings"]))
+        self.assertNotIn("CO", " ".join(w for w in doc["warnings"] if "не применена"))
+        self.assertIn("строка файла не применена: TYPO", open(os.path.join(self.d.name, "PEERS_%s.md" % AS_OF), encoding="utf-8").read())
+
+    def pinned_world(self):
+        ov = {"CO": {"add": [], "remove": [], "set": ["Z", "GHOST"], "missing": {"WBD": "ряд оборван"}}}
+        l1 = run(self.CANDS, override=ov)
+        sm = smap(self.CANDS)
+        by = {c["ticker"]: c for c in self.CANDS}
+        named = {"ticker": "CO", "named": [{"ticker": "A", "sentence": "A is a competitor", "accession": "ACC", "matched_by": {}}]}
+        graph = {"as_of": AS_OF, "nodes": [], "edges": [
+            {"from": "CO", "from_cik": by["CO"]["cik"], "to": t, "to_cik": by[t]["cik"], "accession": "ACC", "quote": "q",
+             "sentences": 1, "strength": "strong", "matched_by": {"kind": "name", "key": t}} for t in ("A", "B", "C")]}
+        return l1, sm, named, graph
+
+    def test_pinned_list_reaches_v2_and_v3_exactly_and_unmixed(self):
+        l1, sm, named, graph = self.pinned_world()
+        v2 = P.merge_company("CO", l1, named, sm, 5)
+        v3 = P.merge_graph_company("CO", l1, graph, sm, 5)
+        for r in (v2, v3):
+            self.assertEqual([p["ticker"] for p in r["peers"]], ["Z", "GHOST"])          # ни A/B/C из графа и названных
+            for p in r["peers"]:
+                self.assertEqual(p["source"], {"type": "operator_set", "label": "закреплено оператором 18.12.2026"})
+            self.assertEqual(r["missing_peers"], [{"ticker": "WBD", "reason": "ряд оборван"}])
+            self.assertEqual(r["manual_override"], l1["manual_override"])
+            self.assertEqual(r["level"], "operator_set")
+            self.assertIn("нет в карте SEC", {p["ticker"]: p for p in r["peers"]}["GHOST"]["no_data_reason"])
+            self.assertNotIn("refusal", r)
+        md2 = P.merged_md(AS_OF, [v2], "x")
+        md3 = P.graph_md(AS_OF, [v3], "x")
+        for md in (md2, md3):
+            self.assertIn("закреплено оператором 18.12.2026, сверка выручки в 2 раза не делалась", md)
+            self.assertIn("Пропуск WBD: ряд оборван", md)
+            self.assertIn("GHOST", md)
+
+    def test_pinned_with_refused_own_revenue_reaches_v3(self):
+        cands = [cand("CO", "7370", 29e6), cand("Z", "8000", 5e9), cand("Y", "8000", 6e9)]
+        l1 = run(cands, override={"CO": {"add": [], "remove": [], "set": ["Z", "Y"], "missing": {}}})
+        v3 = P.merge_graph_company("CO", l1, {"as_of": AS_OF, "nodes": [], "edges": []}, smap(cands), 5)
+        self.assertEqual([p["ticker"] for p in v3["peers"]], ["Z", "Y"])
+        self.assertNotIn("refusal", v3)
+        self.assertIsNone(v3["peers"][0]["revenue_ratio"])
+
+    def test_company_without_set_is_identical_in_v2_v3_with_or_without_file_for_others(self):
+        l1a = run(self.CANDS)
+        l1b = run(self.CANDS, override={"OTHER": {"add": [], "remove": [], "set": ["Z"], "missing": {}}})
+        sm = smap(self.CANDS)
+        graph = {"as_of": AS_OF, "nodes": [], "edges": []}
+        self.assertEqual(P.merge_company("CO", l1a, None, sm, 5), P.merge_company("CO", l1b, None, sm, 5))
+        self.assertEqual(P.merge_graph_company("CO", l1a, graph, sm, 5), P.merge_graph_company("CO", l1b, graph, sm, 5))
+        self.assertNotIn("level", P.merge_graph_company("CO", l1a, graph, sm, 5))
 
 
 class TestSicMapNoNetwork(unittest.TestCase):
