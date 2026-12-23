@@ -375,8 +375,9 @@ def make_revenue_check(get, as_of=None, qdir=None):
 
 
 def _peer_row(c, company):
+    """company=None -- выручка самой компании не проверена: revenue_ratio пуст (не подстановка)."""
     return {"ticker": c["ticker"], "name": c.get("name"), "revenue": c["revenue"],
-            "revenue_ratio": c["revenue"] / company["revenue"], "sic": _sic4(c), "revenue_check": c.get("revenue_check"),
+            "revenue_ratio": c["revenue"] / company["revenue"] if company is not None else None, "sic": _sic4(c), "revenue_check": c.get("revenue_check"),
             "revenue_year": c.get("revenue_year"), "revenue_accession": c.get("revenue_accession")}
 
 
@@ -457,9 +458,7 @@ def _set_peers(ticker, comp, by_t, o, ratio_reason=None):
         c = by_t.get(t)
         if c and _valid_revenue(c) and c.get("has_10q") is True:
             if ratio_reason:
-                row = {"ticker": c["ticker"], "name": c.get("name"), "revenue": c["revenue"], "revenue_ratio": None,
-                       "revenue_ratio_reason": ratio_reason, "sic": _sic4(c), "revenue_check": c.get("revenue_check"),
-                       "revenue_year": c.get("revenue_year"), "revenue_accession": c.get("revenue_accession")}
+                row = dict(_peer_row(c, None), revenue_ratio_reason=ratio_reason)
             else:
                 row = _peer_row(c, comp)
             peers.append(dict(row, source=dict(SET_SOURCE_REC)))
