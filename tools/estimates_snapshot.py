@@ -294,6 +294,17 @@ def run(as_of, out_dir, tickers, max_requests, key, deps, log):
         name = write_new(day_dir, t, "json", _dump(snap))
         manifest["snapshots"].append({"ticker": t, "file": name, "sha256": sha, "status": snap["status"],
                                       "records": len(recs)})
+    # 3. расшифровки звонков -- ПОСЛЕ снимков и только на остаток бюджета; сбой шага не должен стоить ни одного снимка
+    if not explicit and max_requests - state["n"] <= 0:
+        manifest["transcripts"] = {"refusal": "нет остатка запросов после снимков"}
+    elif not explicit:
+        try:
+            import transcripts_fetch
+            manifest["transcripts"] = transcripts_fetch.fetch_transcripts(
+                as_of, out_dir, key, request, max_requests - state["n"], log)
+        except Exception as e:
+            manifest["transcripts"] = {"refusal": "сбой шага расшифровок", "provider_text": redact(type(e).__name__, key)}
+            log("расшифровки: сбой шага (%s), снимки не затронуты" % type(e).__name__)
     manifest["requests_made"] = state["n"]
     mname = write_new(day_dir, "MANIFEST", "json", _dump(manifest))
     log("манифест %s, запросов %d, снято %d, отказов %d" % (mname, state["n"], len(manifest["snapshots"]),
