@@ -9,6 +9,8 @@
 переменными окружения GIT_CONFIG_* процессу git: в argv, .git/config, `git remote -v`, файлах и сообщениях его нет)
 во временный каталог -> копия <out-dir>/<as-of>/ в estimates_snapshots/<as-of>/ -> коммит и push в main закрытого хранилища.
 Append-only: день уже есть -> ничего не делается (код 0); существующие файлы не перезаписываются.
+Расшифровки звонков (<out-dir>/transcripts/<TICKER>/<YYYYQM>.json) идут тем же коммитом в transcripts/ закрытого хранилища;
+такие же проверки ключа и токена; уже лежащий файл не перезаписывается (повтор пары безвреден).
 
 Проверка перед публикацией (любой провал = ничего не публикуется, код 1):
   * DATA_REPO_TOKEN не задан -> именованный отказ;
@@ -36,6 +38,7 @@ TOKEN_ENV = "DATA_REPO_TOKEN"
 DATA_REPO = "investzhadrayev-creator/consilium-data"
 DATA_URL = "https://github.com/%s.git" % DATA_REPO
 DEST = "estimates_snapshots"
+TR_DEST = "transcripts"            # расшифровки звонков: transcripts/<TICKER>/<YYYYQM>.json (в <out-dir>/transcripts/ то же самое)
 APIKEY_RE = re.compile(r"apikey=([^&\s\"']*)", re.I)
 
 
@@ -43,7 +46,7 @@ def _forms(v):
     return {v, urllib.parse.quote(v, safe=""), urllib.parse.quote_plus(v)}
 
 
-def check_day_dir(day_dir, key, token=None):
+def check_day_dir(day_dir, key, token=None, require_manifest=True):
     """-> список именованных отказов; пусто = проверка пройдена. token — значение DATA_REPO_TOKEN (тоже не должно быть в файлах)."""
     if not key:
         return ["%s не задан: проверить, что ключа нет в файлах, нечем -- публикация запрещена" % KEY_ENV]
@@ -51,7 +54,7 @@ def check_day_dir(day_dir, key, token=None):
         return ["нет каталога дня %s" % day_dir]
     names = sorted(os.listdir(day_dir))
     problems = []
-    if "MANIFEST.json" not in names:
+    if require_manifest and "MANIFEST.json" not in names:
         problems.append("в %s нет MANIFEST.json" % day_dir)
     needles = _forms(key) | (_forms(token) if token else set())
     for n in names:
@@ -67,6 +70,20 @@ def check_day_dir(day_dir, key, token=None):
             if m.group(1) != "REDACTED":
                 problems.append("apikey= без REDACTED в файле %s" % n)
                 break
+    return problems
+
+
+def check_transcripts(tr_dir, key, token=None):
+    """Те же проверки «ключа и токена нет в файлах» для <out-dir>/transcripts/<TICKER>/*.json; файл не в каталоге тикера -- отказ."""
+    if not os.path.isdir(tr_dir):
+        return []
+    problems = []
+    for n in sorted(os.listdir(tr_dir)):
+        sub = os.path.join(tr_dir, n)
+        if not os.path.isdir(sub):
+            problems.append("недопустимый файл в каталоге расшифровок: %s" % n)
+            continue
+        problems += check_day_dir(sub, key, token, require_manifest=False)
     return problems
 
 
@@ -92,7 +109,21 @@ def run_git(args, cwd, token, runner=subprocess.run):
     return r.returncode, scrub((r.stdout or "") + (r.stderr or ""), token)
 
 
-def publish_to_data_repo(as_of, day_dir, token, git=run_git, out=print):
+def copy_new_transcripts(src, dst):
+    """Копирует только то, чего в dst ещё нет (append-only). -> число скопированных файлов."""
+    n = 0
+    for t in sorted(os.listdir(src)):
+        for f in sorted(os.listdir(os.path.join(src, t))):
+            target = os.path.join(dst, t, f)
+            if os.path.exists(target):
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.copyfile(os.path.join(src, t, f), target)
+            n += 1
+    return n
+
+
+def publish_to_data_repo(as_of, day_dir, token, git=run_git, out=print, tr_dir=None):
     """Клон закрытого хранилища -> копия дня -> коммит -> push в main. -> код выхода (0 опубликовано / день уже был)."""
     tmp = tempfile.mkdtemp(prefix="consilium-data-")
     try:
@@ -107,7 +138,13 @@ def publish_to_data_repo(as_of, day_dir, token, git=run_git, out=print):
             return 0
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copytree(day_dir, dest)
-        for cmd in (["add", "--", "%s/%s" % (DEST, as_of)],
+        add_paths = ["%s/%s" % (DEST, as_of)]
+        if tr_dir and os.path.isdir(tr_dir):            # расшифровки -- тем же коммитом; существующий файл не перезаписывается
+            added = copy_new_transcripts(tr_dir, os.path.join(clone, TR_DEST))
+            if added:
+                add_paths.append(TR_DEST)
+            out("расшифровки: новых файлов %d" % added)
+        for cmd in (["add", "--"] + add_paths,
                     ["-c", "user.name=consilium-snapshot", "-c", "user.email=consilium-snapshot@users.noreply.github.com",
                      "commit", "--quiet", "-m", "estimates snapshot %s" % as_of],
                     ["push", "--quiet", "origin", "HEAD:main"]):
@@ -127,13 +164,14 @@ def publish(as_of, out_dir, key, token=None, git=run_git, out=print):
         out("ОТКАЗ: %s не задан -- публикация в закрытое хранилище невозможна, ничего не публикуется" % TOKEN_ENV)
         return 1
     day_dir = os.path.join(out_dir, as_of)
-    problems = check_day_dir(day_dir, key, token)
+    tr_dir = os.path.join(out_dir, TR_DEST)
+    problems = check_day_dir(day_dir, key, token) + check_transcripts(tr_dir, key, token)
     if problems:
         for p in problems:
             out("ОТКАЗ проверки перед публикацией: %s" % p)
         out("ничего не публикуется")
         return 1
-    return publish_to_data_repo(as_of, day_dir, token, git, out)
+    return publish_to_data_repo(as_of, day_dir, token, git, out, tr_dir)
 
 
 def main(argv=None, **kw):
