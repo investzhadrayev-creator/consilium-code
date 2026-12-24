@@ -768,6 +768,211 @@ def quarter_gaps(ends, releases, rows):
     return out
 
 
+# ---------- пропущенные кварталы: релиз в 8-K без пункта 2.02 ----------
+# Релиз о результатах бывает подан под пунктом 7.01 или 9.01 (Celsius, Brinker, Rocket Lab). Подача считается релизом
+# о результатах ТОЛЬКО при обоих условиях в ПЕРВИЧНОМ приложении 99.x (_primary): (1) период, названный в тексте
+# (stated_period, ступени quarter/cumulative -- год один не годится), кончается не дальше PERIOD_TOL_DAYS от конца
+# пропущенного квартала; (2) есть таблица или строка с выручкой этого квартала. Живые примеры, по которым выведен критерий:
+#   * CELH 0001829126-23-001650 «to Release Fourth Quarter ... Results» и CELH 0000950170-23-016913 -- анонс даты: период
+#     назван («quarter ended December 31, 2022»), выручки нет -> НЕ релиз (поэтому одного периода мало);
+#   * CELH 0001829126-23-001786 / 0000950170-23-019609 -- релиз без таблиц, выручка в строке-заголовке («Q4 Revenue of $178.0
+#     million», «first quarter revenue of $260 million») -> релиз;
+#   * EAT 0000703351-23-000004 / -000013 -- таблица, строка «Total revenues<TAB>$<TAB>1,019.0» -> релиз;
+#   * RKLB 0001193125-21-329944 EX-99.1 -- нет таблицы; маркер списка «Revenue above high end of prior guidance range at $5.3
+#     million» под заголовком «Q3 2021 Financial Results Highlights»; строка «Revenue to range between $23 million to $25
+#     million» под «Q4 2021 Guidance» -- прогноз, выручкой квартала НЕ считается (слово guidance после prior/previous -- не прогноз);
+#   * CELH 0000950170-23-007453 EX-99.2 (презентация: «12M ended December 31, 2022»; год один) и RKLB EX-99.2 (презентация
+#     инвестора) -- не первичное приложение / период только год -> НЕ релиз.
+FOUND_VIA = "8-K без пункта 2.02"
+REV_ROW_RE = re.compile(r"^(?:total\s+|consolidated\s+)?(?:net\s+)?(?:operating\s+)?(?:revenues?|sales)(?:\s*,\s*net)?(?:\s*\(\d\))?"
+                        r"(?:\t[^\n]*)?\t\s*(?:\(?\$?\s*\d{1,3}(?:,\d{3})+(?:\.\d+)?|\(?\$?\s*\d+\.\d+|\$\s*\d)", re.I)
+REV_LABEL_RE = re.compile(r"\b(?:revenues?|net sales|total sales)\b", re.I)
+MONEY_RE = re.compile(r"\$\s?\d")
+QUARTER_MARK_RE = re.compile(r"\bQ[1-4]\b|\b(?:first|second|third|fourth)\s+(?:fiscal\s+)?quarter\b|\bquarter\b", re.I)
+FORWARD_RE = re.compile(r"\b(?:expect\w*|anticipat\w*|forecast\w*|outlook|to range|range between|will (?:be|range)|(?:is|are) projected"
+                        r"|(?<!prior\s)(?<!previous\s)(?<!original\s)guidance)\b", re.I)
+
+
+def revenue_evidence(text):
+    """Строка или таблица с выручкой квартала: -> {"kind", "line"} или None. kind: table_row (строка таблицы «Revenues<TAB>числа»);
+    sentence (строка с «revenue» и суммой в $ и признаком квартала в той же строке); heading_scoped (то же, но признак квартала
+    -- в ближайшем заголовке выше, и заголовок не про прогноз). Строка с признаком прогноза (FORWARD_RE) не считается никогда."""
+    lines = text.split("\n")
+    for i, ln in enumerate(lines):
+        t = ln.strip()
+        if t and REV_ROW_RE.match(t) and not FORWARD_RE.search(t):
+            return {"kind": "table_row", "line": t[:200]}
+    for i, ln in enumerate(lines):
+        t = ln.strip()
+        if not (t and REV_LABEL_RE.search(t) and MONEY_RE.search(t)) or FORWARD_RE.search(t):
+            continue
+        if QUARTER_MARK_RE.search(t):
+            return {"kind": "sentence", "line": t[:200]}
+        for j in range(i - 1, -1, -1):
+            h = lines[j].strip()
+            if h and _is_heading(h):
+                if QUARTER_MARK_RE.search(h) and not FORWARD_RE.search(h):
+                    return {"kind": "heading_scoped", "line": t[:200], "heading": h}
+                break
+    return None
+
+
+def results_release_check(text, quarter_end, filed):
+    """Критерий «это релиз о результатах за quarter_end» для текста одного приложения. -> {"release": bool, "reason": str, ...}."""
+    try:
+        st = stated_period(text, filed)
+    except Refuse as e:
+        return {"release": False, "reason": "период не назван: %s" % e}
+    gap = abs((_d(st["date"]) - _d(quarter_end)).days)
+    if st["kind"] == "year":
+        return {"release": False, "reason": "назван только конец года (%s): это не квартал" % st["date"]}
+    if gap > PERIOD_TOL_DAYS:
+        return {"release": False, "reason": "назван период с концом %s, а нужен квартал с концом %s (расхождение %d дн. > %d)" % (
+            st["date"], quarter_end, gap, PERIOD_TOL_DAYS)}
+    ev = revenue_evidence(text)
+    if ev is None:
+        return {"release": False, "period_stated": st["date"],
+                "reason": "период назван верно (%s), но таблицы или строки с выручкой за квартал нет" % st["date"]}
+    return {"release": True, "period_stated": st["date"], "period_stated_kind": st["kind"], "revenue_evidence": ev,
+            "reason": "период %s и выручка (%s)" % (st["date"], ev["kind"])}
+
+
+def assess_filing(row, cik, quarter_end, deps):
+    """Читает приложения 99.x одной подачи без пункта 2.02. -> {"accn","form","filed","items","release","reason","exhibits":[...]}.
+    Релиз -- только если первичное приложение (_primary) прошло results_release_check. Не прочитано (сеть, индекс) -- release=None
+    с причиной, а не «не релиз»."""
+    accn = row["accessionNumber"]
+    out = {"accn": accn, "form": row["form"], "filed": row["filingDate"], "items": row["items"], "exhibits": []}
+    base = "https://www.sec.gov/Archives/edgar/data/%d/%s/" % (int(cik), accn.replace("-", ""))
+    try:
+        docs = parse_index(deps["text"](base + "%s-index.htm" % accn))
+    except Exception as e:
+        return dict(out, release=None, reason="не прочитано: страница индекса фильтра недоступна (%s)" % str(e)[:100])
+    exs = sorted([(d, EX_RE.match(d["type"])) for d in docs if EX_RE.match(d["type"])],
+                 key=lambda x: (int(x[1].group(2) or 0), x[0]["name"] or ""))
+    if not exs:
+        return dict(out, release=False, reason="приложений EX-99.x в подаче нет (документы: %s)" % ", ".join(
+            sorted({d["type"] or "—" for d in docs})))
+    saved, unread = [], []
+    for d, _m in exs:
+        e = {"type": d["type"], "name": d["name"]}
+        if not (d["href"] or "").strip():
+            e["refusal"] = "в строке индекса нет ссылки на документ"
+        else:
+            url = "https://www.sec.gov" + d["href"] if d["href"].startswith("/") else base + d["name"]
+            try:
+                e["text"] = to_text(d["name"], deps["text"](url))
+                e["check"] = results_release_check(e["text"], quarter_end, row["filingDate"]) if e["text"].strip() else {
+                    "release": False, "reason": "после преобразования текст пуст"}
+            except Exception as x:
+                e["refusal"] = "ошибка сети при загрузке приложения: %s" % str(x)[:100]
+        if "refusal" in e:
+            unread.append(e)
+        saved.append(e)
+    prim, note = _primary(saved)
+    out["exhibits"] = [{"type": e["type"], "name": e["name"], "verdict": e.get("check", {}).get("reason") or e.get("refusal")}
+                       for e in saved]
+    if prim is None:
+        return dict(out, release=None if unread else False, reason=note or "первичное приложение EX-99.1 не определено (есть: %s)" % ", ".join(
+            e["type"] for e in saved))
+    if "refusal" in prim:
+        return dict(out, release=None, reason="не прочитано первичное приложение %s: %s" % (prim["type"], prim["refusal"]))
+    chk = prim["check"]
+    others = [e["type"] for e in saved if e is not prim and e.get("check", {}).get("release")]
+    why = "первичное приложение %s: %s" % (prim["type"], chk["reason"])
+    if not chk["release"] and others:
+        why += "; критерий проходит только %s (не первичное приложение)" % ", ".join(others)
+    return dict(out, release=chk["release"], reason=why, primary_type=prim["type"], check=chk)
+
+
+def _collect_rows(cik, accns, deps):
+    """Строки списка подач SEC для нужных номеров; старые страницы -- только пока не все найдены."""
+    sub = deps["submissions"](cik)
+    pages = list(((sub.get("filings") or {}).get("files")) or [])
+    rows = {r["accessionNumber"]: r for r in _rows((sub.get("filings") or {}).get("recent") or {})}
+    while pages and not set(accns) <= set(rows):
+        rows.update({r["accessionNumber"]: r for r in _rows(deps["submissions_page"](pages.pop(0)["name"]))})
+    return rows
+
+
+def _recovery_done(g):
+    """Пробел уже разобран, если все его подачи прочитаны определённо (release True/False); не прочитанные (None) читаются заново."""
+    rd = g.get("other_8k_read")
+    return rd is not None and all(a.get("release") is not None for a in rd)
+
+
+def recover_gaps(base, ticker, cik, ends, rows, out_dir, deps, passages=False):
+    """Для каждого пропуска quarter_gaps читает подачи other_8k_in_window и добавляет найденные релизы в серию (found_via).
+    Меняет base на месте. Найден -- пробел снимается (и отказ quarter:<q> из refusals); не найден -- пробел остаётся, в причину
+    дописано, сколько подач прочитано и почему каждая не подошла. rows -- строки списка подач SEC (dict accn -> строка либо
+    список строк): нужны acceptanceDateTime и primaryDocument. Пробел с other_8k_read уже разобран -- повторно не читается.
+    8-K/A без исходной подачи в квартале получает original_missing: true (время публикации -- время самой 8-K/A)."""
+    rowmap = rows if isinstance(rows, dict) else {r["accessionNumber"]: r for r in rows}
+    recovery, kept = [], []
+    for g in base.get("quarter_gaps") or []:
+        q = g.get("quarter_end")
+        if not q or _recovery_done(g) or not g.get("other_8k_in_window"):
+            kept.append(g)
+            continue
+        found, read = [], []
+        for o in g["other_8k_in_window"]:
+            r = rowmap.get(o["accn"])
+            if r is None:
+                a = {"accn": o["accn"], "form": o["form"], "filed": o["filed"], "items": o["items"], "exhibits": [], "release": None,
+                     "reason": "не прочитано: строки этой подачи нет в списке подач SEC"}
+            else:
+                a = assess_filing(r, cik, q, deps)
+            read.append(a)
+            if a["release"]:
+                found.append((r, a))
+        new = []
+        for r, a in found:
+            try:
+                rec, refs = process_release(r, cik, ticker, ends, out_dir, deps, passages)
+            except Exception as e:
+                a["release"], a["reason"] = None, "не прочитано: внутренняя ошибка при сборке записи: %s" % str(e)[:100]
+                continue
+            rec["found_via"] = FOUND_VIA
+            rec["results_check"] = {"quarter_end": q, "primary_type": a["primary_type"], "period_stated": a["check"]["period_stated"],
+                                    "revenue_evidence": a["check"]["revenue_evidence"]}
+            base["refusals"] += refs
+            new.append(rec)
+        new.sort(key=lambda x: (x.get("acceptance_datetime") if isinstance(x.get("acceptance_datetime"), str) else "", x["accn"]),
+                 reverse=True)
+        for rec in new:
+            k = sum(1 for x in base["releases"] if not x.get("amendment") and x["filed"] >= rec["filed"])
+            base["releases"].insert(k, rec)
+        recovery.append({"quarter_end": q, "outcome": "found" if any(not x.get("amendment") for x in new) else "not_found",
+                         "read": read, "added": [x["accn"] for x in new]})
+        if any(not x.get("amendment") for x in new):
+            base["refusals"] = [x for x in base["refusals"] if x.get("field") != "quarter:%s" % q]
+            continue
+        n_un = sum(1 for a in read if a["release"] is None)
+        why = ("; прочитано подач 8-K без пункта 2.02: %d из %d (%s)" % (len(read) - n_un, len(read), "; ".join(
+            "%s [%s]: %s" % (a["accn"], a["items"], a["reason"]) for a in read)))
+        g["refusal"] = g["refusal"].split("; прочитано подач 8-K")[0] + why      # повторный разбор не дублирует текст
+        g["other_8k_read"] = read
+        g["other_8k_note"] = ("8-K без пункта 2.02 в окне квартала прочитаны (приложения 99.x): ни одна не прошла критерий релиза о результатах"
+                              if not n_un else "8-K без пункта 2.02 в окне квартала: подач не прочитано %d из %d (см. other_8k_read), прочитанные критерий не прошли" % (n_un, len(read)))
+        for x in base["refusals"]:
+            if x.get("field") == "quarter:%s" % q:
+                x["reason"] = g["refusal"]
+        cl = next((c for c in _clusters(ends) if q in c), [q])
+        for x in base["releases"]:
+            if x.get("amendment") and x.get("period_end") in cl and not any(
+                    not y.get("amendment") and y.get("period_end") in cl for y in base["releases"]):
+                x["original_missing"] = True
+                x["publication_time"] = x["acceptance_datetime"]
+                x["publication_time_basis"] = "время приёма 8-K/A %s: исходной подачи за квартал %s в списке подач SEC и в окне квартала нет" % (x["accn"], q)
+        kept.append(g)
+    base["quarter_gaps"] = kept
+    if recovery:
+        redone = {x["quarter_end"] for x in recovery}
+        base["gap_recovery"] = [x for x in (base.get("gap_recovery") or []) if x["quarter_end"] not in redone] + recovery
+    quarter_order(base["releases"])
+    return base
+
+
 def quarter_order(releases):
     """Поля порядка внутри квартала: filings_in_quarter -- сколько подач (8-K и 8-K/A) в манифесте привязано к тому же концу квартала,
     seq_in_quarter -- номер по времени приёма (1 -- самая ранняя). Ничего не выбрасывается и «главный» не выбирается -- решает
@@ -851,6 +1056,11 @@ def build_company(ticker, as_of, n, out_dir, deps, passages=False):
     base["quarter_gaps"] = quarter_gaps(ends, base["releases"], rows) if ends is not None else []
     for g in base["quarter_gaps"]:
         base["refusals"].append({"accn": None, "field": "quarter:%s" % (g.get("quarter_end") or "grid_hole"), "reason": g["refusal"]})
+    if ends is not None and base["quarter_gaps"]:
+        try:
+            recover_gaps(base, ticker, cik, ends, rows, out_dir, deps, passages)
+        except Exception as e:      # сбой поиска не ломает серию: пробелы остаются как были, причина названа
+            base["refusals"].append({"accn": None, "field": "gap_recovery", "reason": "поиск релизов в 8-K без пункта 2.02 не выполнен: %s" % str(e)[:120]})
     return base
 
 
@@ -870,11 +1080,12 @@ def coverage_md(as_of, n, results):
     L = ["# Покрытие пресс-релизов о результатах на %s" % as_of, "",
          "Релиз = 8-K с пунктом 2.02, поданный не позже as-of; берутся подачи последних %d РАЗНЫХ кварталов сетки (вторая подача за тот же квартал глубину "
          "не съедает; порядок внутри квартала -- filings_in_quarter / seq_in_quarter в манифесте). 8-K/A считаются отдельно и в %d не входят. "
-         "Пропущенный квартал между первым и последним найденным релизом -- именованный отказ (список ниже), не молчание. "
+         "Пропущенный квартал между первым и последним найденным релизом -- именованный отказ (список ниже), не молчание; "
+         "перед отказом читаются 8-K без пункта 2.02 из окна квартала, найденные релизы (found_via) идут сверх %d и в глубину не считаются, поэтому «Кварталов с релизом» может быть больше %d. "
          "Кандидаты прогноза — места текста с признаками прогноза (список слов), не извлечённый прогноз. Блок прогноза — текст от заголовка "
          "Outlook/Guidance до следующего заголовка (только --passages-only; в обычном режиме «—»). period_mismatch — сетка кварталов и "
          "период из текста релиза расходятся больше чем на %d дней. «Без того и другого» — релиз (включая релизы без текста), в котором нет ни блока, "
-         "ни кандидата. Отказы — с причиной, подстановок нет." % (n, n, PERIOD_TOL_DAYS), "",
+         "ни кандидата. Отказы — с причиной, подстановок нет." % (n, n, n, n, PERIOD_TOL_DAYS), "",
          "| Компания | Кварталов с релизом из %d | Подач 8-K | Самый ранний квартал | Пропущено кварталов | С текстом EX-99.1 | Привязано к кварталу | С кандидатами прогноза | 8-K/A | Отказов | "
          "С period_mismatch | С блоком прогноза | Только кандидаты | Без того и другого | Неопределённых строк | Первая причина отказа |" % n,
          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -907,10 +1118,25 @@ def coverage_md(as_of, n, results):
         L.append("Нет.")
     for t, g in gl:
         extra = ""
-        if g.get("other_8k_in_window"):
+        if g.get("other_8k_read") is not None:
+            extra = " Прочитаны другие 8-K окна (без пункта 2.02): %s." % "; ".join(
+                "%s %s [%s]" % (x["filed"], x["accn"], x["items"]) for x in g["other_8k_read"])
+        elif g.get("other_8k_in_window"):
             extra = " Другие 8-K в окне квартала (без пункта 2.02, не прочитаны): %s." % "; ".join(
                 "%s %s [%s]" % (x["filed"], x["accn"], x["items"]) for x in g["other_8k_in_window"])
         L.append("- %s: %s.%s" % (t, g["refusal"], extra))
+    fl = [(t, x) for t, r in results for x in (r.get("releases") or []) if x.get("found_via")]
+    if fl:
+        L += ["", "## Релизы, найденные в 8-K без пункта 2.02 (found_via)", ""]
+        for t, x in fl:
+            L.append("- %s: %s %s, пункты %s, квартал %s, приём %s (%s)" % (
+                t, x["form"], x["accn"], x["items"], x.get("period_end") if isinstance(x.get("period_end"), str) else "—",
+                x.get("acceptance_datetime") if isinstance(x.get("acceptance_datetime"), str) else "—", x["found_via"]))
+    om = [(t, x) for t, r in results for x in (r.get("releases") or []) if x.get("original_missing")]
+    if om:
+        L += ["", "## 8-K/A без исходной подачи (original_missing)", ""]
+        for t, x in om:
+            L.append("- %s: 8-K/A %s, время публикации = время приёма этой поправки %s" % (t, x["accn"], x["publication_time"]))
     return "\n".join(L) + "\n"
 
 
@@ -923,6 +1149,29 @@ def _tickers(s):
     return res
 
 
+def recover_in_place(tickers, as_of, out_dir, deps):
+    """--recover-gaps: поиск релизов в 8-K без пункта 2.02 по записанным манифестам. Манифесты без пробелов не трогаются."""
+    for t in tickers:
+        path = os.path.join(out_dir, "%s_releases_%s.json" % (t, as_of))
+        if not os.path.exists(path):
+            print("%s: нет манифеста, пропущен" % t)
+            continue
+        with open(path, encoding="utf-8") as f:
+            base = json.load(f)
+        todo = [g for g in base.get("quarter_gaps") or [] if g.get("other_8k_in_window") and not _recovery_done(g)]
+        if not todo or not base.get("cik"):
+            print("%s: пробелов к разбору нет" % t)
+            continue
+        ends = quarter_ends(ef._filter_facts_as_of(deps["companyfacts"](base["cik"]), as_of))
+        rows = _collect_rows(base["cik"], [o["accn"] for g in todo for o in g["other_8k_in_window"]], deps)
+        before = len(base["quarter_gaps"])
+        recover_gaps(base, t, base["cik"], ends, rows, out_dir, deps, base.get("mode") == "passages-only")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(base, f, ensure_ascii=False, indent=1)
+        print("%s: пробелов было %d, стало %d" % (t, before, len(base["quarter_gaps"])))
+    return 0
+
+
 def main(argv, deps=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--as-of", required=True)
@@ -931,6 +1180,9 @@ def main(argv, deps=None):
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--passages-only", action="store_true",
                     help="полные тексты не писать; в манифест -- блоки прогноза / кандидаты с контекстом, sha256 и длина полного текста")
+    ap.add_argument("--recover-gaps", action="store_true",
+                    help="по уже записанным манифестам --tickers в --out-dir: прочитать 8-K без пункта 2.02 из quarter_gaps и дописать найденные "
+                         "релизы на месте (другие компании и кварталы не запрашиваются)")
     ap.add_argument("--coverage-only", action="store_true",
                     help="без сети: собрать COVERAGE по уже записанным манифестам --tickers в --out-dir (для прогона по частям)")
     a = ap.parse_args(argv)
@@ -964,6 +1216,8 @@ def main(argv, deps=None):
             print("SEC_USER_AGENT не задан: запросы в SEC без настоящего User-Agent не отправляем")
             return 2
         deps = _live_deps()
+    if a.recover_gaps:
+        return recover_in_place(tickers, a.as_of, a.out_dir, deps)
     os.makedirs(a.out_dir, exist_ok=True)
     results, got = [], 0
     for t in tickers:

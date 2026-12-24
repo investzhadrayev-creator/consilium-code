@@ -927,5 +927,178 @@ class TestDuplicateExhibitTypes(unittest.TestCase):
         self.assertIn("refusal", r["period_end_stated"])
 
 
+def results_html(period="March 31, 2026", rev="<tr><td>Total revenues</td><td>$</td><td>1,019.0</td><td>$</td><td>925.8</td></tr>",
+                 title="Acme Reports First Quarter 2026 Results"):
+    return ("<html><body><div>EX-99.1</div><div>%s</div><div>Acme today reported results for the quarter ended %s.</div>"
+            "<table>%s</table></body></html>" % (title, period, rev))
+
+
+class TestGapRecovery(unittest.TestCase):
+    """8-K без пункта 2.02 из other_8k_in_window: релиз о результатах -- только период квартала И выручка этого квартала."""
+    BASE = [filing("A-26-6", "2026-10-19"), filing("A-26-4", "2026-07-19"), filing("A-26-2", "2026-01-19")]
+    GAP_Q = "2026-03-31"
+
+    def gap_run(self, others, texts, docs=None, **kw):
+        """others: [(accn, filed, items, form)]; texts: имя файла -> html (по одному EX-99.1 на подачу, имя = accn + .htm)."""
+        recent = self.BASE + [filing(a, f, form=form, items=it) for a, f, it, form in others]
+        recent.sort(key=lambda r: r["filingDate"], reverse=True)
+        extra_docs = {a: [("a.htm", "8-K"), ("%s.htm" % a, "EX-99.1")] for a, _f, _i, _fm in others}
+        extra_docs.update(docs or {})
+        deps, calls = std(recent, extra_docs=extra_docs, extra_texts={"%s.htm" % a: texts[a] for a in texts}, **kw)
+        rc, d = run(deps, n=8, extra=("--passages-only",))
+        return load(d), d, calls
+
+    def test_results_release_under_item_701_is_added_with_found_via_and_exact_acceptance_time(self):
+        j, d, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": results_html()})
+        self.assertEqual(j["quarter_gaps"], [])
+        r = [x for x in j["releases"] if x["accn"] == "A-26-3"][0]
+        self.assertEqual(r["found_via"], "8-K без пункта 2.02")
+        self.assertEqual(r["items"], "7.01,9.01")
+        self.assertEqual(r["acceptance_datetime"], "2026-04-19T21:20:51.000Z")
+        self.assertEqual(r["period_end"], self.GAP_Q)
+        self.assertNotIn("quarter:" + self.GAP_Q, [x["field"] for x in j["refusals"]])
+        self.assertEqual(j["gap_recovery"][0]["outcome"], "found")
+        with open(os.path.join(d, "COVERAGE_%s.md" % AS_OF), encoding="utf-8") as f:
+            self.assertIn("A-26-3", f.read().split("## Релизы, найденные в 8-K без пункта 2.02")[1])
+
+    def test_701_filing_that_is_a_presentation_or_a_deal_is_not_a_release_and_the_gap_names_why(self):
+        deal = "<html><body><div>Acme to Acquire Beta</div><div>The deal values Beta, whose revenue was $50 million.</div></body></html>"
+        j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K"), ("A-26-31", "2026-05-02", "7.01", "8-K")],
+                               {"A-26-3": deal, "A-26-31": "<html><body><div>Investor Presentation</div><div>Business overview</div></body></html>"})
+        self.assertEqual([g["quarter_end"] for g in j["quarter_gaps"]], [self.GAP_Q])
+        g = j["quarter_gaps"][0]
+        self.assertEqual([x["release"] for x in g["other_8k_read"]], [False, False])
+        self.assertIn("прочитано подач 8-K без пункта 2.02: 2 из 2", g["refusal"])
+        self.assertIn("A-26-3", g["refusal"])
+        self.assertIn("A-26-31", g["refusal"])
+        self.assertFalse([x for x in j["releases"] if x.get("found_via")])
+        self.assertIn(g["refusal"], [x["reason"] for x in j["refusals"] if x["field"] == "quarter:" + self.GAP_Q])
+
+    def test_announcement_with_period_but_no_revenue_is_not_a_release(self):
+        ann = "<html><body><div>Acme to Release First Quarter 2026 Results</div><div>Results for the quarter ended March 31, 2026 will be published on May 5.</div></body></html>"
+        j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": ann})
+        g = j["quarter_gaps"][0]
+        self.assertFalse(g["other_8k_read"][0]["release"])
+        self.assertIn("выручк", g["other_8k_read"][0]["reason"])
+
+    def test_release_for_another_quarter_is_not_a_release(self):
+        j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": results_html(period="December 31, 2025")})
+        g = j["quarter_gaps"][0]
+        self.assertFalse(g["other_8k_read"][0]["release"])
+        self.assertIn("2025-12-31", g["other_8k_read"][0]["reason"])
+        self.assertFalse([x for x in j["releases"] if x.get("found_via")])
+
+    def test_period_tolerance_is_seven_days_inclusive(self):
+        for period, ok in (("April 7, 2026", True), ("April 8, 2026", False), ("March 24, 2026", True), ("March 23, 2026", False)):
+            j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": results_html(period=period)})
+            self.assertEqual(bool([x for x in j["releases"] if x.get("found_via")]), ok, period)
+
+    def test_year_only_period_is_not_a_quarter(self):
+        txt = ("<html><body><div>Acme Update</div><div>For the year ended March 31, 2026 total revenues were reported.</div>"
+               "<table><tr><td>Total revenues</td><td>$</td><td>1,019.0</td></tr></table></body></html>")
+        j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": txt})
+        self.assertIn("только конец года", j["quarter_gaps"][0]["other_8k_read"][0]["reason"])
+
+    def test_forward_looking_revenue_line_is_not_quarter_revenue_but_prior_guidance_wording_is_not_forward(self):
+        fwd = ("<html><body><div>Acme Reports First Quarter 2026 Results</div><div>for the quarter ended March 31, 2026.</div>"
+               "<div>Second Quarter 2026 Guidance</div><div>\u2022 Revenue to range between $23 million to $25 million</div></body></html>")
+        j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": fwd})
+        self.assertFalse(j["quarter_gaps"][0]["other_8k_read"][0]["release"])
+        inline = ("<html><body><div>Acme Update</div><div>for the quarter ended March 31, 2026.</div>"
+                  "<div>We expect second quarter revenue of $24 million.</div></body></html>")
+        j1, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": inline})       # прогноз в самой строке с кварталом
+        self.assertFalse(j1["quarter_gaps"][0]["other_8k_read"][0]["release"])
+        ok = ("<html><body><div>Q1 2026 Financial Results Highlights</div><div>\u2022 Revenue above high end of prior guidance range at $5.3 million</div>"
+              "<div>for its fiscal first quarter ended March 31, 2026.</div></body></html>")
+        j2, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": ok})
+        self.assertEqual(j2["quarter_gaps"], [])
+        self.assertEqual([x for x in j2["releases"] if x.get("found_via")][0]["results_check"]["revenue_evidence"]["kind"], "heading_scoped")
+
+    def test_two_matching_filings_are_both_kept_in_acceptance_order(self):
+        recent = self.BASE + [filing("A-26-3", "2026-04-19", items="7.01,9.01", acc="2026-04-19T21:00:00.000Z"),
+                              filing("A-26-3B", "2026-04-19", items="9.01", acc="2026-04-19T13:00:00.000Z")]
+        recent.sort(key=lambda r: r["filingDate"], reverse=True)
+        docs = {a: [("a.htm", "8-K"), ("%s.htm" % a, "EX-99.1")] for a in ("A-26-3", "A-26-3B")}
+        deps, _ = std(recent, extra_docs=docs, extra_texts={"A-26-3.htm": results_html(), "A-26-3B.htm": results_html(title="Acme Q1 Results (preliminary)")})
+        rc, d = run(deps, n=8, extra=("--passages-only",))
+        j = load(d)
+        self.assertEqual(j["quarter_gaps"], [])
+        got = sorted([x for x in j["releases"] if x.get("found_via")], key=lambda x: x["seq_in_quarter"])
+        self.assertEqual([x["accn"] for x in got], ["A-26-3B", "A-26-3"])          # раньше принятая -- первая
+        self.assertEqual([x["seq_in_quarter"] for x in got], [1, 2])
+        self.assertEqual({x["filings_in_quarter"] for x in got}, {2})
+
+    def test_only_amendment_in_quarter_is_kept_with_original_missing_and_its_own_time(self):
+        recent = self.BASE + [filing("A-26-3", "2026-04-19", form="8-K/A", items="2.02,9.01", acc="2026-04-19T11:02:44.000Z"),
+                              filing("A-26-30", "2026-04-02", items="1.01,9.01")]
+        recent.sort(key=lambda r: r["filingDate"], reverse=True)
+        deps, _ = std(recent, extra_docs={"A-26-30": [("a.htm", "8-K"), ("x.htm", "EX-10.1")]})
+        rc, d = run(deps, n=8, extra=("--passages-only",))
+        j = load(d)
+        am = [x for x in j["releases"] if x["accn"] == "A-26-3"][0]
+        self.assertIs(am["original_missing"], True)
+        self.assertEqual(am["publication_time"], "2026-04-19T11:02:44.000Z")
+        self.assertEqual(am["acceptance_datetime"], am["publication_time"])           # более раннее время не подставлено
+        self.assertEqual([g["quarter_end"] for g in j["quarter_gaps"]], [self.GAP_Q])      # пробел остаётся: исходной подачи нет
+        self.assertIn("приложений EX-99.x в подаче нет", j["quarter_gaps"][0]["other_8k_read"][0]["reason"])
+        others = [x for x in j["releases"] if x["accn"] != "A-26-3"]
+        self.assertFalse([x for x in others if x.get("original_missing")])             # пометка только у 8-K/A без исходной
+
+    def test_unreadable_filing_is_unknown_not_a_negative_and_is_retried_in_place(self):
+        recent = self.BASE + [filing("A-26-3", "2026-04-19", items="7.01,9.01")]
+        recent.sort(key=lambda r: r["filingDate"], reverse=True)
+        docs = {"A-26-3": [("a.htm", "8-K"), ("A-26-3.htm", "EX-99.1")]}
+        # индекс подачи недоступен: адрес строится из accn без дефисов
+        bad_url = "https://www.sec.gov/Archives/edgar/data/7/%s/A-26-3-index.htm" % "A-26-3".replace("-", "")
+        bad, _ = std(recent, extra_docs=docs, extra_texts={"A-26-3.htm": results_html()}, fail_urls=(bad_url,))
+        rc, d = run(bad, n=8, extra=("--passages-only",))
+        j = load(d)
+        self.assertEqual([g["quarter_end"] for g in j["quarter_gaps"]], [self.GAP_Q])
+        self.assertIsNone(j["quarter_gaps"][0]["other_8k_read"][0]["release"])
+        self.assertIn("не прочитано", j["quarter_gaps"][0]["refusal"])
+        # исходный манифест другой компании рядом не меняется, а недоступная подача при повторе читается заново
+        other = os.path.join(d, "ZZZ_releases_%s.json" % AS_OF)
+        with open(other, "w", encoding="utf-8") as f:
+            f.write('{"ticker": "ZZZ", "releases": []}')
+        with open(other, "rb") as f:
+            before = f.read()
+        good, _ = std(recent, extra_docs=docs, extra_texts={"A-26-3.htm": results_html()})
+        rc = R.main(["--as-of", AS_OF, "--tickers", "ACME,ZZZ", "--out-dir", d, "--recover-gaps"], good)
+        self.assertEqual(rc, 0)
+        j2 = load(d)
+        self.assertEqual(j2["quarter_gaps"], [])
+        self.assertEqual([x["accn"] for x in j2["releases"] if x.get("found_via")], ["A-26-3"])
+        with open(other, "rb") as f:
+            self.assertEqual(f.read(), before)
+        rc = R.main(["--as-of", AS_OF, "--tickers", "ACME", "--out-dir", d, "--recover-gaps"], good)       # повтор: без изменений
+        self.assertEqual(load(d), j2)
+
+    def test_heading_scope_needs_a_quarter_heading_that_is_not_about_the_forecast(self):
+        def only(heading):
+            txt = ("<html><body><div>%s</div><div>\u2022 Revenue was $5.3 million</div>"
+                   "<div>for its fiscal first quarter ended March 31, 2026.</div></body></html>" % heading)
+            j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": txt})
+            return bool([x for x in j["releases"] if x.get("found_via")])
+        self.assertTrue(only("Q1 2026 Highlights"))
+        self.assertFalse(only("Second Quarter 2026 Outlook"))          # заголовок про прогноз
+        self.assertFalse(only("Business Update"))                     # заголовок без квартала
+
+    def test_only_the_primary_exhibit_decides_not_another_99_x_of_the_filing(self):
+        ann = "<html><body><div>Acme to Release Results</div><div>for the quarter ended March 31, 2026.</div></body></html>"
+        j, _, _ = self.gap_run([("A-26-3", "2026-04-19", "7.01,9.01", "8-K")], {"A-26-3": ann, "A-26-3-2": results_html()},
+                               docs={"A-26-3": [("a.htm", "8-K"), ("A-26-3.htm", "EX-99.1"), ("A-26-3-2.htm", "EX-99.2")]})
+        a = j["quarter_gaps"][0]["other_8k_read"][0]
+        self.assertFalse(a["release"])
+        self.assertIn("только EX-99.2", a["reason"])
+
+    def test_criterion_functions_on_live_phrasings(self):
+        c = R.results_release_check
+        self.assertTrue(c("Q4 Revenue of $178.0 million, up 71% from $104.3 million in Q4 2021\nfor the fourth quarter ended December 31, 2022.\n",
+                          "2022-12-31", "2023-03-01")["release"])
+        self.assertTrue(c("for the quarter ended December 28, 2022.\nTotal revenues\t$\t1,019.0\t$\t925.8\n", "2022-12-28", "2023-02-01")["release"])
+        self.assertFalse(c("for the quarter ended December 31, 2022.\nFull year 2022 revenue of $653.6 million.\n", "2022-12-31", "2023-03-01")["release"])
+        self.assertIsNone(R.revenue_evidence("Company sales\t$\t878.7\nFranchise revenues(1)\t9.4\t9.8\n"))      # не «Total revenues»
+
+
 if __name__ == "__main__":
     unittest.main()
