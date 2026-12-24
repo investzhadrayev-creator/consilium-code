@@ -463,7 +463,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.68,
+     "value": -0.136,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -480,13 +480,30 @@
      ],
      "raw_value": -2.04,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -2.04
     },
     "shares_diluted": {
-     "value": 486387000,
+     "value": 2431935000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -503,10 +520,27 @@
      ],
      "raw_value": 162129000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 162129000
     },
     "ocf": {
      "refusal": {
@@ -718,7 +752,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.68,
+     "value": -0.136,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -735,13 +769,30 @@
      ],
      "raw_value": -2.04,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -2.04
     },
     "shares_diluted": {
-     "value": 495636000,
+     "value": 2478180000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -758,10 +809,27 @@
      ],
      "raw_value": 165212000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 165212000
     },
     "ocf": {
      "refusal": {
@@ -1004,7 +1072,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -1.2333333333333334,
+     "value": -0.24666667,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -1021,13 +1089,30 @@
      ],
      "raw_value": -3.7,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -3.7
     },
     "shares_diluted": {
-     "value": 501882000,
+     "value": 2509410000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -1044,10 +1129,27 @@
      ],
      "raw_value": 167294000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 167294000
     },
     "ocf": {
      "value": -300562000,
@@ -1760,7 +1862,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -1.3966666666666667,
+     "value": -0.27933333,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -1777,13 +1879,30 @@
      ],
      "raw_value": -4.19,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -4.19
     },
     "shares_diluted": {
-     "value": 507438000,
+     "value": 2537190000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -1800,10 +1919,27 @@
      ],
      "raw_value": 169146000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 169146000
     },
     "ocf": {
      "value": -398376000,
@@ -2031,7 +2167,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -1.4066666666666665,
+     "value": -0.28133333,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -2048,13 +2184,30 @@
      ],
      "raw_value": -4.22,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -4.22
     },
     "shares_diluted": {
-     "value": 509991000,
+     "value": 2549955000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -2071,10 +2224,27 @@
      ],
      "raw_value": 169997000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 169997000
     },
     "ocf": {
      "value": -129664000,
@@ -2368,7 +2538,7 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.5833333333333334,
+     "value": 0.11666667,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -2385,13 +2555,30 @@
      ],
      "raw_value": 1.75,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 1.75
     },
     "shares_diluted": {
-     "value": 534000000,
+     "value": 2670000000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -2410,10 +2597,27 @@
      ],
      "raw_value": 178000000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 178000000
     },
     "ocf": {
      "value": 1391040000,
@@ -3102,7 +3306,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -1.3666666666666665,
+     "value": -0.27333333,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -3119,13 +3323,30 @@
      ],
      "raw_value": -4.1,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -4.1
     },
     "shares_diluted": {
-     "value": 519000000,
+     "value": 2595000000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -3144,10 +3365,27 @@
      ],
      "raw_value": 173000000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 173000000
     },
     "ocf": {
      "value": -640000000,
@@ -3385,7 +3623,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.77,
+     "value": -0.154,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -3402,13 +3640,30 @@
      ],
      "raw_value": -2.31,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": -2.31
     },
     "shares_diluted": {
-     "value": 531000000,
+     "value": 2655000000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -3427,10 +3682,27 @@
      ],
      "raw_value": 177000000,
      "split_adjusted": {
-      "factor": 3,
-      "to": "база после сплита",
-      "confirmed": true
-     }
+      "factor": 5.0,
+      "splits": [
+       {
+        "date": "2020-08-31",
+        "factor": 5.0
+       },
+       {
+        "date": "2022-08-25",
+        "factor": 3.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/TSLA.csv",
+      "previous_adjustment": {
+       "factor": 3,
+       "to": "база после сплита",
+       "confirmed": true
+      }
+     },
+     "as_filed": 177000000
     },
     "ocf": {
      "value": 864000000,
