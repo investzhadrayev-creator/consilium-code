@@ -372,7 +372,7 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.65,
+     "value": 0.325,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-K",
@@ -388,10 +388,23 @@
      "restated": true,
      "accns": [
       "0001013857-19-000005"
-     ]
+     ],
+     "as_filed": 0.65,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 81875000,
+     "value": 163750000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -405,7 +418,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001193125-18-159252"
-     ]
+     ],
+     "as_filed": 81875000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 32444000,
@@ -615,26 +641,14 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.04,
-     "unit": "USD/shares",
-     "tag": "EarningsPerShareDiluted",
-     "form": "10-K",
-     "accn": "0001013857-19-000005",
-     "filed": "2019-02-20",
-     "period_start": "2017-04-01",
-     "period_end": "2017-06-30",
-     "method": "reported",
-     "first_filed": "2017-08-09",
-     "first_accn": "0001193125-17-252783",
-     "first_form": "10-Q",
-     "first_value": 0.14,
-     "restated": true,
-     "accns": [
-      "0001013857-19-000005"
-     ]
+     "refusal": {
+      "field": "eps_diluted",
+      "quarter": "2017-06-30",
+      "reason": "база сплита прибыли на акцию не подтверждена: число акций этого квартала приведено (сплит ×2), а сверка прибыль/EPS недоступна и EPS подан в другом документе (0001013857-19-000005 и 0001193125-18-242751)"
+     }
     },
     "shares_diluted": {
-     "value": 82945000,
+     "value": 165890000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -648,7 +662,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001193125-18-242751"
-     ]
+     ],
+     "as_filed": 82945000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 53325000,
@@ -920,26 +947,14 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.01,
-     "unit": "USD/shares",
-     "tag": "EarningsPerShareDiluted",
-     "form": "10-K",
-     "accn": "0001013857-19-000005",
-     "filed": "2019-02-20",
-     "period_start": "2017-07-01",
-     "period_end": "2017-09-30",
-     "method": "reported",
-     "first_filed": "2017-11-08",
-     "first_accn": "0001193125-17-337254",
-     "first_form": "10-Q",
-     "first_value": -0.03,
-     "restated": true,
-     "accns": [
-      "0001013857-19-000005"
-     ]
+     "refusal": {
+      "field": "eps_diluted",
+      "quarter": "2017-09-30",
+      "reason": "база сплита прибыли на акцию не подтверждена: число акций этого квартала приведено (сплит ×2), а сверка прибыль/EPS недоступна и EPS подан в другом документе (0001013857-19-000005 и 0001193125-18-320886)"
+     }
     },
     "shares_diluted": {
-     "value": 83323000,
+     "value": 166646000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -955,7 +970,20 @@
      "restated": true,
      "accns": [
       "0001193125-18-320886"
-     ]
+     ],
+     "as_filed": 83323000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 28157000,
@@ -1555,7 +1583,7 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.15,
+     "value": 0.075,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-K",
@@ -1569,10 +1597,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000007"
-     ]
+     ],
+     "as_filed": 0.15,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 83102000,
+     "value": 166204000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -1586,7 +1627,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-19-000014"
-     ]
+     ],
+     "as_filed": 83102000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 55655000,
@@ -1778,7 +1832,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.13,
+     "value": -0.065,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-K",
@@ -1792,10 +1846,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000007"
-     ]
+     ],
+     "as_filed": -0.13,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 78635000,
+     "value": 157270000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -1809,7 +1876,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-19-000024"
-     ]
+     ],
+     "as_filed": 78635000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 19777000,
@@ -2032,7 +2112,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.1,
+     "value": -0.05,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-K",
@@ -2046,10 +2126,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000007"
-     ]
+     ],
+     "as_filed": -0.1,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 78700000,
+     "value": 157400000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -2063,7 +2156,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-19-000033"
-     ]
+     ],
+     "as_filed": 78700000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -8344000,
@@ -2653,7 +2759,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.37,
+     "value": -0.185,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -2667,10 +2773,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000015"
-     ]
+     ],
+     "as_filed": -0.37,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 78584000,
+     "value": 157168000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -2684,7 +2803,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000015"
-     ]
+     ],
+     "as_filed": 78584000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 22703000,
@@ -2896,7 +3028,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.41,
+     "value": -0.205,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -2910,10 +3042,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000023"
-     ]
+     ],
+     "as_filed": -0.41,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 78987000,
+     "value": 157974000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -2927,7 +3072,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000023"
-     ]
+     ],
+     "as_filed": 78987000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -14983000,
@@ -3201,7 +3359,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.38,
+     "value": -0.19,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -3215,10 +3373,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000039"
-     ]
+     ],
+     "as_filed": -0.38,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 79200000,
+     "value": 158400000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -3232,7 +3403,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-20-000039"
-     ]
+     ],
+     "as_filed": 79200000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -21182000,
@@ -3822,7 +4006,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.32,
+     "value": -0.16,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -3836,10 +4020,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-21-000093"
-     ]
+     ],
+     "as_filed": -0.32,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 79808000,
+     "value": 159616000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -3853,7 +4050,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-21-000093"
-     ]
+     ],
+     "as_filed": 79808000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -18323000,
@@ -4055,7 +4265,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.26,
+     "value": -0.13,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -4069,10 +4279,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-21-000175"
-     ]
+     ],
+     "as_filed": -0.26,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 80224000,
+     "value": 160448000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -4086,7 +4309,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-21-000175"
-     ]
+     ],
+     "as_filed": 80224000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -2876000,
@@ -4350,7 +4586,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.24,
+     "value": -0.12,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -4364,10 +4600,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-21-000242"
-     ]
+     ],
+     "as_filed": -0.24,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 80537000,
+     "value": 161074000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -4381,7 +4630,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-21-000242"
-     ]
+     ],
+     "as_filed": 80537000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -5058000,
@@ -5137,7 +5399,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.08,
+     "value": -0.04,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -5151,10 +5413,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-22-000089"
-     ]
+     ],
+     "as_filed": -0.08,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 81004000,
+     "value": 162008000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -5168,7 +5443,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-22-000089"
-     ]
+     ],
+     "as_filed": 81004000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 21650000,
@@ -5380,7 +5668,7 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.43,
+     "value": 0.215,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -5394,10 +5682,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-22-000137"
-     ]
+     ],
+     "as_filed": 0.43,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 90320000,
+     "value": 180640000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -5411,7 +5712,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-22-000137"
-     ]
+     ],
+     "as_filed": 90320000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -2240000,
@@ -5685,7 +5999,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.69,
+     "value": -0.345,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -5699,10 +6013,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-22-000175"
-     ]
+     ],
+     "as_filed": -0.69,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 81526000,
+     "value": 163052000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -5716,7 +6043,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-22-000175"
-     ]
+     ],
+     "as_filed": 81526000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -24731000,
@@ -6489,7 +6829,7 @@
      ]
     },
     "shares_diluted": {
-     "value": 81680000,
+     "value": 163360000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -6503,7 +6843,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-23-000075"
-     ]
+     ],
+     "as_filed": 81680000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 15116000,
@@ -6715,7 +7068,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -3.5,
+     "value": -1.75,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -6729,10 +7082,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-23-000144"
-     ]
+     ],
+     "as_filed": -3.5,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 81847000,
+     "value": 163694000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -6746,7 +7112,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-23-000144"
-     ]
+     ],
+     "as_filed": 81847000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -20185000,
@@ -7020,7 +7399,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -1.14,
+     "value": -0.57,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -7034,10 +7413,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-23-000197"
-     ]
+     ],
+     "as_filed": -1.14,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 81996000,
+     "value": 163992000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -7051,7 +7443,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-23-000197"
-     ]
+     ],
+     "as_filed": 81996000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": -8377000,
@@ -7807,7 +8212,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.25,
+     "value": -0.125,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -7821,10 +8226,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-24-000085"
-     ]
+     ],
+     "as_filed": -0.25,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 82604000,
+     "value": 165208000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -7838,7 +8256,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-24-000085"
-     ]
+     ],
+     "as_filed": 82604000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 68107000,
@@ -8050,7 +8481,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.56,
+     "value": -0.28,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -8064,10 +8495,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-24-000155"
-     ]
+     ],
+     "as_filed": -0.56,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 83039000,
+     "value": 166078000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -8081,7 +8525,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-24-000155"
-     ]
+     ],
+     "as_filed": 83039000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 45645000,
@@ -8355,7 +8812,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.09,
+     "value": -0.045,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -8369,10 +8826,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-24-000226"
-     ]
+     ],
+     "as_filed": -0.09,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 83336000,
+     "value": 166672000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -8386,7 +8856,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-24-000226"
-     ]
+     ],
+     "as_filed": 83336000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 24168000,
@@ -9100,7 +9583,7 @@
      ]
     },
     "eps_diluted": {
-     "value": -0.14,
+     "value": -0.07,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -9114,10 +9597,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-25-000104"
-     ]
+     ],
+     "as_filed": -0.14,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "shares_diluted": {
-     "value": 84266000,
+     "value": 168532000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -9131,7 +9627,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001013857-25-000104"
-     ]
+     ],
+     "as_filed": 84266000,
+     "split_adjusted": {
+      "factor": 2.0,
+      "splits": [
+       {
+        "date": "2025-06-23",
+        "factor": 2.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/PEGA.csv"
+     }
     },
     "ocf": {
      "value": 180146000,

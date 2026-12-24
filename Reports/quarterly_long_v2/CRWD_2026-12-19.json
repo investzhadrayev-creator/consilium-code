@@ -9668,7 +9668,7 @@
      ]
     },
     "eps_diluted": {
-     "value": 0.11,
+     "value": 0.0275,
      "unit": "USD/shares",
      "tag": "EarningsPerShareDiluted",
      "form": "10-Q",
@@ -9682,10 +9682,23 @@
      "first_form": "10-Q",
      "accns": [
       "0001535527-26-000025"
-     ]
+     ],
+     "as_filed": 0.11,
+     "split_adjusted": {
+      "factor": 4.0,
+      "splits": [
+       {
+        "date": "2026-07-02",
+        "factor": 4.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "eps_ratio",
+      "source": "Reports/prices_long/CRWD.csv"
+     }
     },
     "shares_diluted": {
-     "value": 257881000,
+     "value": 1031524000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -9699,7 +9712,20 @@
      "first_form": "10-Q",
      "accns": [
       "0001535527-26-000025"
-     ]
+     ],
+     "as_filed": 257881000,
+     "split_adjusted": {
+      "factor": 4.0,
+      "splits": [
+       {
+        "date": "2026-07-02",
+        "factor": 4.0
+       }
+      ],
+      "to": "база на 2026-12-19",
+      "basis": "neighbour",
+      "source": "Reports/prices_long/CRWD.csv"
+     }
     },
     "ocf": {
      "value": 590937000,

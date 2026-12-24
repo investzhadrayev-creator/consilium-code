@@ -1366,7 +1366,7 @@
      ]
     },
     "shares_diluted": {
-     "value": 861,
+     "value": 861000000,
      "unit": "shares",
      "tag": "WeightedAverageNumberOfDilutedSharesOutstanding",
      "form": "10-Q",
@@ -1382,7 +1382,14 @@
      "restated": true,
      "accns": [
       "0000004962-19-000031"
-     ]
+     ],
+     "as_filed": 861,
+     "unit_fix": {
+      "multiplier": 1000000,
+      "basis": "eps_ratio+neighbour",
+      "reference": 878494623.655914,
+      "reference_kind": "net_income/eps_diluted"
+     }
     },
     "ocf": {
      "value": 2063000000,

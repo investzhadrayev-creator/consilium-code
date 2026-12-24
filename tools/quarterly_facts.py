@@ -58,6 +58,7 @@ import csv
 import datetime as dt
 import glob
 import json
+import math
 import os
 import re
 import sys
@@ -728,6 +729,8 @@ def build_company(ticker, as_of, n, deps, compact=False):
         base["tag_seams_unverified"] = refused
     if conflicts:
         base["tag_conflicts"] = conflicts
+    if deps.get("price_splits"):
+        fix_shares(base, deps["price_splits"](ticker))
     return base
 
 
@@ -785,6 +788,336 @@ def _apply_splits(grid, cells, facts, cik, as_of, deps):
                     break
 
 
+# ---------------------------------------------------------------------------------------------
+# Проверка числа акций shares_diluted: единицы, база сплита, нули (задача #1301).
+# Источник проверки -- НЕ само число: (1) чистая прибыль / прибыль на акцию того же квартала
+# (только при |прибыль на акцию| >= SH_EPS_MIN), (2) где её нет -- ближайший уже проверенный соседний квартал.
+# Подтверждено -- значение исправляется, исходное остаётся рядом (as_filed). Не подтверждено -- именованный отказ.
+# ---------------------------------------------------------------------------------------------
+SH_EPS_MIN = 0.05                       # |прибыль на акцию| ниже -- округление до цента делает отношение негодным
+SH_EPS_BAND = (0.5, 2.0)                # сплит: число акций «сходится» с прибылью/EPS, если лежит в этих границах
+SH_EPS_UNIT_BAND = (1 / 8.0, 8.0)       # единицы: шире (классы акций, неконтролирующая доля), но степени 1000 (в 1000 раз) не пересекает
+SH_GAP_DAYS = 200                       # сосед дальше этого числа дней не источник сверки (пропуск в сетке, другая компания/структура)
+SH_NEIGH_BAND = (1 / 3.0, 3.0)          # ... с соседним кварталом -- в этих
+SH_UNIT_LIKE = 4.0                      # отношение в пределах такого множителя от степени 1000 похоже на ошибку единиц
+SH_UNIT_MULTS = (1000, 1000000, 1 / 1000.0, 1 / 1000000.0)    # множители к поданному значению
+SH_SPLIT_FIT = 1.3                      # после приведения к сплиту сосед отличается не больше чем на 30%
+SH_SPLIT_GAIN = 1.5                     # и приведение улучшает совпадение не меньше чем в 1.5 раза
+SH_JUMP = 3.0                           # самопроверка: соседние кварталы не отличаются больше чем в 3 раза
+SH_JUMP_EXCEPTIONS = {}                 # (тикер, конец квартала) -> причина; заполняется явно и печатается
+
+
+def _num(c):
+    return c.get("value") if isinstance(c, dict) and isinstance(c.get("value"), (int, float)) \
+        and not isinstance(c.get("value"), bool) else None
+
+
+def _in(x, band):
+    return band[0] <= x <= band[1]
+
+
+def _implied(q):
+    """Число акций, которое следует из чистой прибыли и прибыли на акцию квартала; None -- проверка недоступна."""
+    n, e = _num(q["fields"].get("net_income")), _num(q["fields"].get("eps_diluted"))
+    ec = q["fields"].get("eps_diluted") or {}
+    if n is None or e is None or ec.get("approx") or abs(e) < SH_EPS_MIN or n == 0 or (n > 0) != (e > 0):
+        return None
+    return n / e
+
+
+def _scale(v, m):
+    if m >= 1:
+        return v * int(m)
+    d = int(round(1 / m))
+    return v // d if v % d == 0 else v / d
+
+
+def _fits(v, ref, band, mults):
+    """Множители из mults (с единицей), при которых v*m сходится с ref; лучший первым."""
+    out = []
+    for m in (1,) + tuple(mults):
+        r = _scale(v, m) / ref
+        if _in(r, band):
+            out.append((abs(math.log(r)), m))
+    return [m for _d_, m in sorted(out)]
+
+
+def _unit_like(r):
+    return any(1 / SH_UNIT_LIKE <= r / (1000.0 ** k) <= SH_UNIT_LIKE for k in (-2, -1, 1, 2))
+
+
+def _refuse_cell(q, field, reason):
+    q["fields"][field] = {"refusal": {"field": field, "quarter": q["period_end"], "reason": reason}}
+
+
+def _snap(f):
+    """Коэффициент в файле цен округлён (0.0833333333): обратный сплит 1:N возвращаем к точному 1/N."""
+    k = round(1 / f) if f and f < 1 else None
+    return 1.0 / k if k and abs(1 / f - k) < 1e-6 else f
+
+
+def _split_candidates(splits, end, as_of, filed=None):
+    """Какой коэффициент приведения возможен. Документ, поданный ДО сплита, его не содержит: берутся сплиты позже даты подачи
+    (и позже конца периода) -- один кандидат. Даты подачи нет -- все хвосты списка сплитов (частично приведённое число)."""
+    after = [(d, f) for d, f in sorted((d, _snap(f)) for d, f in (splits or [])) if max(end, filed or end) < d <= as_of and f != 1]
+    if filed:
+        return [(after, round(math.prod(f for _d_, f in after), 14))] if after else []
+    out = []
+    for j in range(len(after)):
+        p = 1.0
+        for _d_, f in after[j:]:
+            p *= f
+        out.append((after[j:], round(p, 14)))
+    return out
+
+
+def _split_pending(splits, cell, end, as_of):
+    """[(сплиты, коэффициент)], которые у ячейки ЕЩЁ не учтены. Ожидаемый коэффициент -- по дате подачи документа ячейки;
+    из него вычтено то, что уже учёл прежний механизм приведения (split_adjusted без поля splits, коэффициент factor).
+    Ячейка, приведённая этим кодом (есть splits), -- ничего: дважды не приводим."""
+    sa = cell.get("split_adjusted")
+    if sa and "splits" in sa:
+        return []
+    f_old = sa.get("factor", 1) if sa else 1
+    out = []
+    for used, M in _split_candidates(splits, end, as_of, cell.get("filed")):
+        mn = round(M / f_old, 14)
+        if abs(mn - 1) > 1e-9 and (mn > 1) == (M > 1):
+            out.append((used, mn))
+    return out
+
+
+def fix_shares(res, splits, log=None):
+    """Исправляет shares_diluted (и eps_diluted при сплите) в словаре одной компании НА МЕСТЕ.
+    splits: [(дата 'YYYY-MM-DD', коэффициент)] из prices_long; None -- файла цен нет (сплиты не проверяются, это видно в log).
+    Возвращает список записей {ticker, quarter, field, was, now, basis}."""
+    log = [] if log is None else log
+    qs = [q for q in res.get("quarters", []) if q.get("period_end")]
+    ticker, as_of = res.get("ticker"), res.get("as_of")
+
+    def rec(q, field, was, now, basis):
+        log.append({"ticker": ticker, "quarter": q["period_end"], "field": field, "was": was, "now": now, "basis": basis})
+
+    # 1) ноль -- именованный отказ
+    for q in qs:
+        c = q["fields"].get("shares_diluted")
+        if _num(c) == 0:
+            _refuse_cell(q, "shares_diluted", "компания подала 0 акций (accn %s): ноль не число акций, значение не подставляется" % c.get("accn"))
+            rec(q, "shares_diluted", 0, "отказ", "компания подала 0")
+
+    vq = [q for q in qs if (_num(q["fields"].get("shares_diluted")) or 0) > 0]
+    cur = {id(q): _num(q["fields"]["shares_diluted"]) for q in vq}      # текущее значение квартала
+    done = {id(q) for q in vq if q["fields"]["shares_diluted"].get("unit_fix")}
+    fixed_unit = {}
+
+    def neighbour(i):
+        best = None
+        for j, p in enumerate(vq):
+            if id(p) in done and j != i and abs((_d(p["period_end"]) - _d(vq[i]["period_end"])).days) <= SH_GAP_DAYS \
+                    and (best is None or abs(j - i) < abs(best - i) or (abs(j - i) == abs(best - i) and j < best)):
+                best = j
+        return best
+
+    # 2) единицы: якоря -- кварталы, где число сходится с прибылью/EPS без изменений
+    for q in vq:
+        I = _implied(q)
+        if I and id(q) not in done and _in(cur[id(q)] / I, SH_EPS_UNIT_BAND):
+            done.add(id(q))
+    while True:
+        todo = [(i, q) for i, q in enumerate(vq) if id(q) not in done]
+        if not todo:
+            break
+        ranked = []
+        for i, q in todo:
+            j = neighbour(i)
+            if j is not None:
+                ranked.append((abs(j - i), i, q, j))
+        if ranked:
+            ranked.sort(key=lambda t: (t[0], t[1]))
+            _dist, i, q, j = ranked[0]
+            ref = cur[id(vq[j])]
+        else:
+            # якорей нет вовсе: единственный источник -- прибыль/EPS (если даёт один ответ), иначе не трогаем
+            cand = [(i, q) for i, q in todo if _implied(q)]
+            if not cand and not done:
+                # сверять не с чем вовсе (прибыли/EPS нет): основа ряда -- квартал с числом ближе всего к медиане ряда, без изменения
+                med = sorted(cur[id(p)] for p in vq)[len(vq) // 2]
+                seed = min(vq, key=lambda p: abs(math.log(cur[id(p)] / med)))
+                done.add(id(seed))
+                continue
+            if not cand:
+                break
+            i, q = cand[0]
+            ref = None
+        v, I = cur[id(q)], _implied(q)
+        fe = _fits(v, I, SH_EPS_UNIT_BAND, SH_UNIT_MULTS) if I else []
+        fn = _fits(v, ref, SH_NEIGH_BAND, SH_UNIT_MULTS) if ref else []
+        m, basis, note = 1, None, None
+        if fe and fn:
+            both = [x for x in fe if x in fn]
+            if both:
+                m, basis = both[0], "eps_ratio+neighbour"
+            elif I and any(_in(_scale(I, k) / ref, SH_NEIGH_BAND) for k in (1000, 1000000, 1 / 1000.0, 1 / 1000000.0)):
+                # прибыль на акцию сама не сходится с числом акций в степень 1000 -- решают соседи
+                m, basis, note = fn[0], "neighbour", "eps_diluted квартала сам не сходится с прибылью и числом акций в степень 1000: решает сосед"
+            else:
+                _refuse_cell(q, "shares_diluted", "единицы числа акций не подтверждены: сверка с прибылью/EPS и с соседним кварталом дают разные "
+                             "множители (%s и %s); поданное значение %s не используется" % (fe[0], fn[0], v))
+                rec(q, "shares_diluted", v, "отказ", "источники расходятся")
+                done.add(id(q))
+                continue
+        elif fe:
+            m, basis = fe[0], "eps_ratio"
+        elif fn:
+            m, basis = fn[0], "neighbour"
+        else:
+            ref_any = I or ref
+            if ref_any and _unit_like(v / ref_any):
+                _refuse_cell(q, "shares_diluted", "число акций %s похоже на ошибку единиц (отношение к %s = %.4g), но степень 1000 не подтверждена "
+                             "ни прибылью/EPS, ни соседним кварталом" % (v, "прибыли/EPS квартала" if I else "соседнему кварталу", v / ref_any))
+                rec(q, "shares_diluted", v, "отказ", "единицы не подтверждены")
+                done.add(id(q))
+                continue
+        done.add(id(q))
+        if m != 1:
+            c = q["fields"]["shares_diluted"]
+            new = _scale(v, m)
+            c["as_filed"] = c.get("raw_value", c["value"])
+            c["value"] = new
+            c["unit_fix"] = {"multiplier": m, "basis": basis, "reference": (I if basis.startswith("eps") else ref), "reference_kind":
+                             "net_income/eps_diluted" if basis.startswith("eps") else "соседний квартал"}
+            if note:
+                c["unit_fix"]["note"] = note
+            cur[id(q)] = new
+            fixed_unit[id(q)] = True
+            rec(q, "shares_diluted", v, new, "единицы ×%g (%s)" % (m, basis))
+
+    # 3) база сплита: от нового к старому, соседом служит следующий квартал в уже приведённом виде
+    for k in range(len(vq) - 2, -1, -1):
+        q, nxt = vq[k], vq[k + 1]
+        c = q["fields"]["shares_diluted"]
+        if "value" not in c or "value" not in nxt["fields"]["shares_diluted"]:
+            continue
+        if (_d(nxt["period_end"]) - _d(q["period_end"])).days > SH_GAP_DAYS:
+            continue
+        cands = _split_pending(splits, c, q["period_end"], as_of)
+        if not cands:
+            continue
+        if _split_pending(splits, nxt["fields"]["shares_diluted"], nxt["period_end"], as_of):
+            continue            # сосед сам ещё не на сегодняшней базе: сверять с ним нельзя
+        v, ref, I = cur[id(q)], cur[id(nxt)], _implied(q)
+        e1 = abs(math.log(v / ref))
+        best = None
+        for used, M in cands:
+            eM = abs(math.log(v * M / ref))
+            if eM <= math.log(SH_SPLIT_FIT) and eM <= e1 - math.log(SH_SPLIT_GAIN) and (best is None or eM < best[0]):
+                best = (eM, used, M)
+        basis = "neighbour"
+        if best is None and I and not _in(v / I, SH_EPS_BAND):
+            for used, M in cands:
+                if _in(v * M / I, SH_EPS_BAND):
+                    best, basis = (0, used, M), "eps_ratio"
+                    break
+        if best is None:
+            continue
+        _e, used, M = best
+        was_eps = _eps_state(q, v, M, I)
+        c["as_filed"] = c.get("as_filed", c.get("raw_value", c["value"]))
+        c["value"] = _scale(v, M) if float(M).is_integer() else int(round(v * M))
+        c["split_adjusted"] = _split_note(c.get("split_adjusted"), M, used, as_of, basis, ticker)
+        cur[id(q)] = c["value"]
+        rec(q, "shares_diluted", v, c["value"], "сплит ×%g (%s)" % (M, basis))
+        ec = q["fields"].get("eps_diluted")
+        if _num(ec) is None or (ec.get("split_adjusted") or {}).get("splits") or ec["value"] == 0:
+            continue
+        if was_eps == "adjusted":
+            continue
+        if was_eps == "same_base" or (c.get("accn") and c.get("accn") == ec.get("accn")):
+            ec["as_filed"] = ec.get("raw_value", ec["value"])
+            ec["value"] = round(ec["value"] / M, 8)
+            ec["split_adjusted"] = _split_note(ec.get("split_adjusted"), M, used, as_of,
+                                               "eps_ratio" if was_eps == "same_base" else "same_filing", ticker)
+            rec(q, "eps_diluted", ec["as_filed"], ec["value"], "сплит ×%g (EPS на той же базе, что число акций)" % M)
+        else:
+            _refuse_cell(q, "eps_diluted", "база сплита прибыли на акцию не подтверждена: число акций этого квартала приведено (сплит ×%g), "
+                         "а сверка прибыль/EPS недоступна и EPS подан в другом документе (%s и %s)" % (M, ec.get("accn"), c.get("accn")))
+            rec(q, "eps_diluted", ec["value"], "отказ", "база сплита EPS не подтверждена")
+    return log
+
+
+def _split_note(old, M, used, as_of, basis, ticker):
+    out = {"factor": M, "splits": [{"date": d, "factor": f} for d, f in used], "to": "база на %s" % as_of, "basis": basis,
+           "source": "Reports/prices_long/%s.csv" % ticker}
+    if old:
+        out["previous_adjustment"] = old     # прежний механизм уже привёл ячейку на этот коэффициент; здесь -- остаток
+    return out
+
+
+def _eps_state(q, v, M, I):
+    """На какой базе прибыль на акцию относительно числа акций до приведения: same_base / adjusted / unknown."""
+    if not I:
+        return "unknown"
+    if _in(v / I, SH_EPS_BAND):
+        return "same_base"
+    if _in(v * M / I, SH_EPS_BAND):
+        return "adjusted"
+    return "unknown"
+
+
+def _eps_confirms(q):
+    """Число акций квартала сходится с прибылью/EPS (в SH_EPS_UNIT_BAND): независимое подтверждение, что значение настоящее."""
+    I, v = _implied(q), _num(q["fields"].get("shares_diluted"))
+    return bool(I and v and _in(v / I, SH_EPS_UNIT_BAND))
+
+
+def shares_selfcheck(results, exceptions=None):
+    """Соседние кварталы shares_diluted (по порядку, без пропусков сетки) отличаются не больше чем в SH_JUMP раз.
+    results: [(тикер, файл-словарь)]. Возвращает (нарушения, исключения). Исключение -- только явное:
+      * (тикер, конец квартала) в SH_JUMP_EXCEPTIONS с причиной (сделка, выход на биржу -- решает человек);
+      * либо скачок подтверждён прибылью/EPS с ОБЕИХ сторон (число акций сходится с чистой прибылью / EPS в обоих кварталах).
+    Всё остальное -- нарушение; список печатается целиком."""
+    exc = SH_JUMP_EXCEPTIONS if exceptions is None else exceptions
+    bad, ok = [], []
+    for t, r in results:
+        prev = None
+        for q in r.get("quarters", []):
+            if not q.get("period_end"):
+                prev = None
+                continue
+            v = _num(q["fields"].get("shares_diluted"))
+            if not v or v <= 0:
+                continue
+            if prev and not (1 / SH_JUMP <= v / prev[1] <= SH_JUMP):
+                row = {"ticker": t, "from": prev[0], "to": q["period_end"], "was": prev[1], "now": v, "ratio": v / prev[1]}
+                key = (t, q["period_end"])
+                if key in exc:
+                    row["reason"] = exc[key]
+                    ok.append(row)
+                elif _eps_confirms(prev[2]) and _eps_confirms(q):
+                    row["reason"] = "число акций сходится с чистой прибылью / EPS в обоих кварталах: скачок настоящий"
+                    ok.append(row)
+                else:
+                    bad.append(row)
+            prev = (q["period_end"], v, q)
+    return bad, ok
+
+
+def read_price_splits(path):
+    """[(дата, коэффициент)] из Reports/prices_long/<T>.csv (splitFactor != 1); None -- файла нет."""
+    if not os.path.exists(path):
+        return None
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            try:
+                x = float(row["splitFactor"])
+            except (KeyError, ValueError):
+                continue
+            if x != 1.0:
+                out.append((row["date"], x))
+    return out
+
+
 def coverage_md(as_of, n, results):
     names = [("revenue", "выручка"), ("operating_income", "операционная прибыль"),
 
@@ -816,8 +1149,95 @@ def coverage_md(as_of, n, results):
     return "\n".join(L) + "\n"
 
 
+def _fmt(x):
+    if isinstance(x, float) and x == int(x):
+        x = int(x)
+    return ("{:,}".format(x).replace(",", " ")) if isinstance(x, (int, float)) and not isinstance(x, bool) else str(x)
+
+
+def shares_fix_md(run_date, log, bad, ok, no_prices):
+    L = ["# Исправление числа акций (shares_diluted) и базы сплита EPS — %s" % run_date, "",
+         "Инструмент: `python3 tools/quarterly_facts.py fix-shares` (функция `fix_shares`). Источник проверки — чистая прибыль / прибыль на акцию "
+         "того же квартала (при |EPS| ≥ %s), где её нет — ближайший проверенный соседний квартал (не дальше %d дней); сплиты — "
+         "`splitFactor` из `Reports/prices_long/<T>.csv`. Исходное значение остаётся в поле `as_filed`; основание — в `unit_fix` / `split_adjusted`. "
+         "Не подтверждено — именованный отказ, значение не подставляется." % (SH_EPS_MIN, SH_GAP_DAYS), "",
+         "Изменено значений: %d, компаний: %d." % (len(log), len({r["ticker"] for r in log})), "",
+         "| Компания | Квартал | Поле | Было | Стало | Основание |", "|---|---|---|---|---|---|"]
+    for r in sorted(log, key=lambda r: (r["ticker"], r["quarter"], r["field"])):
+        L.append("| %s | %s | %s | %s | %s | %s |" % (r["ticker"], r["quarter"], r["field"], _fmt(r["was"]), _fmt(r["now"]), r["basis"]))
+    L += ["", "## Самопроверка: соседние кварталы shares_diluted не отличаются больше чем в %g раз" % SH_JUMP, "",
+          "Явные исключения (скачок подтверждён и назван): %d." % len(ok)]
+    for r in ok:
+        L.append("- %s %s → %s: %s → %s (×%.3g) — %s" % (r["ticker"], r["from"], r["to"], _fmt(r["was"]), _fmt(r["now"]), r["ratio"], r["reason"]))
+    L += ["", "НЕ ОБЪЯСНЕНО (скачок остался, причина данными не установлена; не исправлен и не спрятан): %d." % len(bad)]
+    for r in bad:
+        L.append("- %s %s → %s: %s → %s (×%.3g)" % (r["ticker"], r["from"], r["to"], _fmt(r["was"]), _fmt(r["now"]), r["ratio"]))
+    if no_prices:
+        L += ["", "Без файла цен (сплиты не проверялись): %s." % ", ".join(sorted(no_prices))]
+    L += ["", "## Границы метода (что НЕ проверялось)", "",
+          "- eps_diluted четвёртых кварталов (method=fy_minus_9m, approx) не приводится: у такого квартала нет числа акций, по которому можно подтвердить базу.",
+          "- Квартал, у которого ближайший проверенный сосед дальше %d дней (пропуски в сетке), сверкой с соседом не проверяется и остаётся как есть." % SH_GAP_DAYS,
+          "- eps_diluted, не сходящийся с чистой прибылью и числом акций в степень 1000 (не сплит), здесь не правится: поле не входило в задачу единиц."]
+    return "\n".join(L) + "\n"
+
+
+def fix_main(argv):
+    ap = argparse.ArgumentParser(prog="quarterly_facts.py fix-shares")
+    ap.add_argument("--dir", required=True, help="каталог *_<as-of>.json (Reports/quarterly_long_v2)")
+    ap.add_argument("--prices-dir", required=True, help="Reports/prices_long")
+    ap.add_argument("--report", default="", help="куда записать таблицу «компания, квартал, было, стало, основание»")
+    ap.add_argument("--run-date", default="")
+    ap.add_argument("--write", action="store_true", help="записать изменённые файлы и COVERAGE (без флага -- только отчёт)")
+    a = ap.parse_args(argv)
+    files = sorted(glob.glob(os.path.join(a.dir, "*_????-??-??.json")))
+    results, log, changed, no_prices, texts = [], [], {}, [], {}
+    for f in files:
+        t = os.path.basename(f).rsplit("_", 1)[0]
+        with open(f, encoding="utf-8") as fh:
+            text = fh.read()
+        r = json.loads(text)
+        results.append((t, r))
+        texts[t] = (f, text)
+        if r.get("company_refusal"):
+            continue
+        sp = read_price_splits(os.path.join(a.prices_dir, "%s.csv" % t))
+        if sp is None:
+            no_prices.append(t)
+        one = fix_shares(r, sp)
+        if one:
+            log += one
+            changed[t] = r
+    bad, ok = shares_selfcheck(results)
+    run_date = a.run_date or dt.date.today().isoformat()
+    md = shares_fix_md(run_date, log, bad, ok, no_prices)
+    print("изменено значений: %d, компаний: %d (%s)" % (len(log), len(changed), ", ".join(sorted(changed))))
+    print("без файла цен (сплиты не проверялись): %s" % (", ".join(sorted(no_prices)) or "нет"))
+    print("самопроверка: исключений названо %d, НЕ ОБЪЯСНЕНО %d" % (len(ok), len(bad)))
+    for r in ok:
+        print("  исключение: %s %s -> %s x%.3g: %s" % (r["ticker"], r["from"], r["to"], r["ratio"], r["reason"]))
+    for r in bad:
+        print("  НЕ ОБЪЯСНЕНО: %s %s -> %s %s -> %s x%.3g" % (r["ticker"], r["from"], r["to"], _fmt(r["was"]), _fmt(r["now"]), r["ratio"]))
+    if a.write:
+        for t, r in changed.items():
+            with open(texts[t][0], "w", encoding="utf-8") as fh:
+                json.dump(r, fh, ensure_ascii=False, indent=1)
+        for cf in glob.glob(os.path.join(a.dir, "COVERAGE*_????-??-??.md")):
+            with open(cf, encoding="utf-8") as fh:
+                lines = fh.read().split("\n")
+            for t, r in changed.items():
+                row = coverage_md(r["as_of"], r["quarters_requested"], [(t, r)]).rstrip("\n").split("\n")[-1]
+                lines = [row if ln.startswith("| %s |" % t) else ln for ln in lines]
+            with open(cf, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines))
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as fh:
+                fh.write(md)
+    return 3 if bad else 0
+
+
 def _live_deps():
     return {"resolve_cik": ef._resolve_cik, "companyfacts": ef._companyfacts, "concept": ef._companyconcept,
+            "price_splits": lambda t: read_price_splits(os.path.join(ROOT, "Reports", "prices_long", "%s.csv" % t)),
             "splits": lambda facts, tags, cik, as_of: ef._detect_confirmed_splits(facts, tags, cik=cik, as_of=as_of)}
 
 
@@ -880,4 +1300,4 @@ def main(argv, deps=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(fix_main(sys.argv[2:]) if sys.argv[1:2] == ["fix-shares"] else main(sys.argv[1:]))

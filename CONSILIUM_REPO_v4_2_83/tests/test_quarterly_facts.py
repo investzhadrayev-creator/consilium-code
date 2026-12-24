@@ -757,5 +757,205 @@ class TestTagSeams(unittest.TestCase):
 
 
 
+def _cell(v, accn="A1", filed="2020-01-01", **kw):
+    c = {"value": v, "unit": "shares", "accn": accn, "filed": filed}
+    c.update(kw)
+    return c
+
+
+def sh_company(rows, ticker="T", as_of="2026-12-19"):
+    """rows: [(конец, shares, eps, net_income, filed)] -> файл-словарь (кварталы идут подряд, ~91 день)."""
+    qs = []
+    for e, sh, eps, ni, filed in rows:
+        f = {"net_income": _cell(ni, "N", filed), "eps_diluted": _cell(eps, "A1", filed)}
+        f["shares_diluted"] = _cell(sh, "A1", filed) if sh is not None else {"refusal": {"field": "shares_diluted", "quarter": e, "reason": "x"}}
+        qs.append({"period_start": None, "period_end": e, "fy": None, "fp": None, "fields": f})
+    return {"ticker": ticker, "as_of": as_of, "quarters": qs}
+
+
+ENDS = ["2023-03-31", "2023-06-30", "2023-09-30", "2024-03-31", "2024-06-30", "2024-09-30", "2025-03-31", "2025-06-30"]
+
+
+def steady(shares, eps=1.0, filed="2026-01-01", n=8, truth=None):
+    """truth -- настоящее число акций (из него чистая прибыль); без него прибыль считается из поданных значений."""
+    t = truth or shares
+    return [(ENDS[i], shares[i], eps, int(t[i] * eps) if t[i] else 1000, filed) for i in range(n)]
+
+
+def sh(res, end):
+    return qby(res, end)["fields"]["shares_diluted"]
+
+
+class TestSharesFix(unittest.TestCase):
+    BASE = [100_000_000 + i * 1_000_000 for i in range(8)]
+
+    def test_units_confirmed_by_net_income_over_eps_are_fixed_and_as_filed_kept(self):
+        b = list(self.BASE)
+        b[0], b[1] = b[0] // 1000, b[1] // 1000                      # поданы в тысячах
+        r = sh_company(steady(b, truth=self.BASE))
+        log = Q.fix_shares(r, [])
+        for i in (0, 1):
+            c = sh(r, ENDS[i])
+            self.assertEqual(c["value"], self.BASE[i])
+            self.assertEqual(c["as_filed"], b[i])
+            self.assertEqual(c["unit_fix"]["multiplier"], 1000)
+            self.assertIn("eps_ratio", c["unit_fix"]["basis"])
+        self.assertEqual(sh(r, ENDS[2])["value"], self.BASE[2])
+        self.assertNotIn("unit_fix", sh(r, ENDS[2]))                  # нетронутые остаются нетронутыми
+        self.assertEqual(len(log), 2)
+
+    def test_without_eps_neighbours_decide_and_basis_says_so(self):
+        b = list(self.BASE)
+        b[3] *= 1000                                                  # в 1000 раз больше (как TBLA)
+        r = sh_company(steady(b, eps=0.01, truth=self.BASE))                           # |EPS| < 0,05: сверка по прибыли недоступна
+        Q.fix_shares(r, [])
+        c = sh(r, ENDS[3])
+        self.assertEqual((c["value"], c["unit_fix"]["basis"], c["unit_fix"]["multiplier"]), (self.BASE[3], "neighbour", 0.001))
+
+    def test_unit_like_jump_not_confirmed_by_anything_is_a_named_refusal_not_a_guess(self):
+        r = sh_company([(ENDS[0], 3_500_000, 0.01, 1000, "2026-01-01"), (ENDS[1], 1_000_000_000, 0.01, 1000, "2026-01-01")])
+        Q.fix_shares(r, [])
+        c = sh(r, ENDS[0])
+        self.assertNotIn("value", c)
+        self.assertIn("не подтверждена", c["refusal"]["reason"])
+
+    def test_zero_is_refused_by_name_never_kept_or_replaced(self):
+        b = list(self.BASE)
+        b[2] = 0
+        r = sh_company(steady(b))
+        Q.fix_shares(r, [])
+        c = sh(r, ENDS[2])
+        self.assertNotIn("value", c)
+        self.assertIn("подала 0", c["refusal"]["reason"])
+        self.assertEqual(sh(r, ENDS[3])["value"], self.BASE[3])
+
+    SPLIT = [("2024-08-01", 4.0)]
+
+    def split_company(self, eps_adjusted=False):
+        rows = []
+        for i, e in enumerate(ENDS):
+            pre = i < 5                                             # кварталы до сплита поданы до него
+            sh_v = self.BASE[i] // 4 if pre else self.BASE[i]
+            eps = 1.0 if (eps_adjusted or not pre) else 4.0         # до сплита EPS в 4 раза больше, если не приведена
+            ni = self.BASE[i]
+            filed = "2024-05-01" if pre else "2025-09-01"
+            rows.append((e, sh_v, eps, ni, filed))
+        return sh_company(rows)
+
+    def test_split_base_is_adjusted_by_date_and_factor_and_eps_follows(self):
+        r = self.split_company()
+        Q.fix_shares(r, self.SPLIT)
+        for i in range(5):
+            c = sh(r, ENDS[i])
+            self.assertEqual(c["value"], self.BASE[i])
+            self.assertEqual(c["as_filed"], self.BASE[i] // 4)
+            self.assertEqual(c["split_adjusted"]["factor"], 4.0)
+            self.assertEqual(c["split_adjusted"]["splits"], [{"date": "2024-08-01", "factor": 4.0}])
+            e = qby(r, ENDS[i])["fields"]["eps_diluted"]
+            self.assertAlmostEqual(e["value"], 1.0)
+            self.assertEqual(e["split_adjusted"]["factor"], 4.0)
+        self.assertNotIn("split_adjusted", sh(r, ENDS[6]))
+
+    def test_split_not_applied_twice_and_not_to_already_adjusted_series(self):
+        r = self.split_company()
+        Q.fix_shares(r, self.SPLIT)
+        again = Q.fix_shares(r, self.SPLIT)
+        self.assertEqual(again, [])                                   # повторный прогон ничего не меняет
+        ok = sh_company(steady(self.BASE, filed="2024-05-01"))        # подано до сплита, но ряд уже на единой базе
+        self.assertEqual(Q.fix_shares(ok, self.SPLIT), [])
+        for i, e in enumerate(ENDS):
+            self.assertEqual(sh(ok, e)["value"], self.BASE[i])
+
+    def test_eps_already_on_new_base_is_not_divided_again(self):
+        r = self.split_company(eps_adjusted=True)                     # EPS уже приведена, число акций нет (как AAPL)
+        before = qby(r, ENDS[0])["fields"]["eps_diluted"]["value"]
+        Q.fix_shares(r, self.SPLIT)
+        e = qby(r, ENDS[0])["fields"]["eps_diluted"]
+        self.assertEqual(e["value"], before)
+        self.assertNotIn("split_adjusted", e)
+        self.assertEqual(sh(r, ENDS[0])["value"], self.BASE[0])
+
+    def test_eps_base_not_verifiable_and_other_filing_is_refused_not_guessed(self):
+        r = self.split_company()
+        q = qby(r, ENDS[0])
+        q["fields"]["eps_diluted"] = _cell(0.01, "OTHER", "2024-05-01")      # |EPS| < 0,05 и другой документ
+        Q.fix_shares(r, self.SPLIT)
+        e = qby(r, ENDS[0])["fields"]["eps_diluted"]
+        self.assertNotIn("value", e)
+        self.assertIn("не подтверждена", e["refusal"]["reason"])
+
+    def test_partial_old_adjustment_leaves_only_the_remainder(self):
+        r = self.split_company()
+        c = sh(r, ENDS[0])
+        c["value"] *= 2
+        c["split_adjusted"] = {"factor": 2, "to": "база после сплита", "confirmed": True}      # прежний механизм учёл ×2 из ×4
+        for i in range(1, 5):
+            d = sh(r, ENDS[i])
+            d["value"] *= 2
+            d["split_adjusted"] = {"factor": 2, "to": "база после сплита", "confirmed": True}
+        Q.fix_shares(r, self.SPLIT)
+        self.assertEqual(sh(r, ENDS[0])["value"], self.BASE[0])
+        self.assertEqual(sh(r, ENDS[0])["split_adjusted"]["factor"], 2.0)
+        self.assertEqual(sh(r, ENDS[0])["split_adjusted"]["previous_adjustment"]["factor"], 2)
+
+    def test_no_price_file_means_units_still_checked_and_splits_untouched(self):
+        r = self.split_company()
+        self.assertEqual(Q.fix_shares(r, None), [])
+        self.assertNotIn("split_adjusted", sh(r, ENDS[0]))
+
+    def test_selfcheck_lists_unexplained_jumps_and_names_confirmed_ones(self):
+        b = list(self.BASE)
+        b[4] *= 5
+        bad_r = sh_company([(e, v, 1.0, 1000, "2026-01-01") for e, v in zip(ENDS, b)])       # EPS не сходится -> не подтверждён
+        bad, ok = Q.shares_selfcheck([("T", bad_r)], exceptions={})
+        self.assertEqual({(x["from"], x["to"]) for x in bad}, {(ENDS[3], ENDS[4]), (ENDS[4], ENDS[5])})
+        bad, ok = Q.shares_selfcheck([("T", bad_r)], exceptions={("T", ENDS[4]): "сделка", ("T", ENDS[5]): "сделка"})
+        self.assertEqual((len(bad), len(ok)), (0, 2))
+        real = sh_company([(e, v, 1.0, v, "2026-01-01") for e, v in zip(ENDS, b)])            # прибыль/EPS подтверждает обе стороны
+        bad, ok = Q.shares_selfcheck([("T", real)], exceptions={})
+        self.assertEqual((len(bad), len(ok)), (0, 2))
+        self.assertIn("прибылью / EPS", ok[0]["reason"])
+
+    def test_build_company_runs_the_check_when_price_splits_are_supplied(self):
+        fx = {"WeightedAverageNumberOfDilutedSharesOutstanding": ("shares", [fact(Q1S, Q1E, 0, "Q1")])}
+        res = Q.build_company("T", AS_OF, 4, dict(deps_for({"T": facts(fx)}), price_splits=lambda t: []))
+        c = qby(res, Q1E)["fields"]["shares_diluted"]
+        self.assertNotIn("value", c)
+        self.assertTrue(c.get("refusal"))
+
+
+class TestSharesFixOnRepositoryData(unittest.TestCase):
+    DIR = os.path.join(os.path.dirname(REPO), "Reports", "quarterly_long_v2")
+
+    def load(self, t):
+        with open(os.path.join(self.DIR, "%s_2026-12-19.json" % t), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_data_is_a_fixed_point_of_the_check_and_known_cases_are_fixed(self):
+        import glob
+        n = 0
+        for f in glob.glob(os.path.join(self.DIR, "*_2026-12-19.json")):
+            t = os.path.basename(f).split("_")[0]
+            r = json.load(open(f, encoding="utf-8"))
+            if r.get("company_refusal"):
+                continue
+            sp = Q.read_price_splits(os.path.join(os.path.dirname(self.DIR), "prices_long", "%s.csv" % t))
+            self.assertEqual(Q.fix_shares(r, sp), [], t)
+            n += 1
+        self.assertGreater(n, 150)
+        c = sh(self.load("AXP"), "2018-03-31")
+        self.assertEqual((c["value"], c["as_filed"]), (861_000_000, 861))
+        self.assertIn("подала 0", sh(self.load("SMR"), "2021-06-30")["refusal"]["reason"])
+        self.assertEqual(sh(self.load("CRWD"), "2026-04-30")["split_adjusted"]["factor"], 4.0)
+
+    def test_companies_with_old_splits_are_not_touched(self):
+        for t in ("NVDA", "AMZN", "GOOG", "AVGO"):
+            for q in self.load(t)["quarters"]:
+                for k in ("shares_diluted", "eps_diluted"):
+                    c = q["fields"][k]
+                    self.assertNotIn("unit_fix", c, t)
+                    self.assertNotIn("splits", c.get("split_adjusted") or {}, t)
+
+
 if __name__ == "__main__":
     unittest.main()
