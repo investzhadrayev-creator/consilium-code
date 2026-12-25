@@ -3243,6 +3243,27 @@ CASES = [
     ('tr-16', '../tools/estimates_publish.py', '        problems += check_day_dir(sub, key, token, require_manifest=False)', '        pass', 'test_transcripts_fetch.TestPublish.test_apikey_not_redacted_in_a_transcript_file_blocks', 'transcript dirs are scanned file by file'),
     ('tr-17', '../tools/estimates_publish.py', '            problems.append("недопустимый файл в каталоге расшифровок: %s" % n)', '            pass', 'test_transcripts_fetch.TestPublish.test_a_stray_non_json_or_loose_file_in_the_transcripts_dir_blocks', 'a loose file in transcripts/ blocks publication'),
     ('tr-18', '../tools/estimates_publish.py', '                add_paths.append(TR_DEST)', '                pass', 'test_transcripts_fetch.TestPublish.test_transcripts_land_in_the_same_commit_as_the_snapshot_day', 'transcripts are committed together with the snapshot day'),
+    # ---- tools/pastcheck (проверка на прошлом 24.12.2026): три места, на которых держится честность итога ----
+    ("pastcheck-01", "../tools/pastcheck/signals.py",
+     "filed[q['period_end']]=max(ff)",
+     "filed[q['period_end']]=min(ff)",
+     "test_pastcheck.TestFirstFiledAfterTheDay.test_quarter_is_not_used_before_its_last_number_was_first_filed",
+     "a quarter is known only from the day its LAST number was first filed"),
+    ("pastcheck-02", "../tools/pastcheck/signals.py",
+     "qs=[q for q in qs if q['period_end'] in filed]; rd=rel_dates(t,filed)",
+     "filed.update({q['period_end']:'2000-01-01' for q in qs if q['period_end'] not in filed}); rd=rel_dates(t,filed)",
+     "test_pastcheck.TestEmptyQuarterRow.test_growth_over_five_quarters_is_still_computed",
+     "an empty duplicate quarter row does not break the quarter chain"),
+    ("pastcheck-03", "../tools/pastcheck/verdict.py",
+     "if not os.path.exists(HERE+'/APPROVED.txt'): sys.exit(",
+     "if False: sys.exit(",
+     "test_pastcheck.TestNoApprovalNoReturns.test_without_approval_refuses_and_prints_no_outcome",
+     "no APPROVED.txt -> returns are refused, not computed"),
+    ("pastcheck-04", "../tools/pastcheck/final.py",
+     "or not os.path.exists(HERE+'/RECOUNT_OK.txt')",
+     "or False",
+     "test_pastcheck.TestNoApprovalNoReturns.test_final_tables_also_refuse_without_recount_ok",
+     "no RECOUNT_OK.txt -> final tables are refused"),
 ]
 
 
