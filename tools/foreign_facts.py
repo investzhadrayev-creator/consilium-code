@@ -210,6 +210,7 @@ class Table:
         self.caption = caption         # до трёх последних непустых строк текста перед таблицей (дословно)
         self.rows = rows               # [[(text, c0, c1), ...]] -- ячейки со столбцовыми позициями
         self.source = source
+        self.header_inferred = False   # заголовок столбцов взят с той же страницы ниже рядов, а не стоит над ними
 
 
 class _Tables(html.parser.HTMLParser):
@@ -305,46 +306,61 @@ _SLIDE_TITLE = re.compile(r"((?:Quarterly )?Summary US GAAP Consolidated (?:Stat
 _DATES = re.compile(r"((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},)")
 
 
+_HEAD_RE = re.compile(r"((?:(?:three|six|nine|twelve) months ended\s+)*)((?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},\s*)+)"
+                      r"(\(unaudited[^)]*\))\s*((?:(?:19|20)\d\d\s+)+)", re.I)
+ANCHOR_NET_INCOME = re.compile(r"(?:^|\s)net income$", re.I)
+
+
+def _slide_rows(body, ncols):
+    """Ряды «подпись + ровно ncols чисел» из текста слайда. Процентные значки отбрасываются."""
+    rows, pos = [], 0
+    for m in _NUMRUN.finditer(body):
+        label = clean(body[pos:m.start()])
+        nums = [n for n in m.group(1).split() if n != "%"]
+        pos = m.end()
+        if len(nums) != ncols or not label:
+            continue
+        rows.append([(label, 0, 1)] + [(n, 1 + i, 2 + i) for i, n in enumerate(nums)])
+    return rows
+
+
 def slide_tables(raw):
     """Каждый скрытый текстовый блок слайда -> Table. Ряд = подпись + ровно столько чисел, сколько столбцов с датами/годами.
+    Заголовок столбцов («Three months ended <даты> (unaudited, ...) <годы>», регистр слова unaudited в релизах разных лет разный)
+    ищется в блоке целиком. Если он стоит не в начале (отчёт о движении денег: заголовок виден только над разделом «финансовая
+    деятельность»), ряды ДО него -- отдельная Table с пометкой header_inferred: заголовок ей дан не текстом над рядами, а с той же
+    страницы ниже; extract_doc принимает такие числа только после сверки строки «Net income» с явно озаглавленной таблицей документа.
     Нет заголовка столбцов в тексте слоя -- Table без заголовка (числа из него будут отвергнуты: у столбца нет названного периода)."""
     out = []
     for blk in _SLIDE_RE.findall(raw):
         t = html.unescape(blk).replace("\xa0", " ")
         titles = _SLIDE_TITLE.findall(t)
         title = titles[-1] if titles else ""
-        head = re.match(r"\s*(.*?)(\(Unaudited[^)]*\))\s*((?:(?:19|20)\d\d\s+)+)", t, re.S)
-        rows = []
-        if head:
-            months_part = head.group(1)
-            dates = _DATES.findall(months_part)
-            years = head.group(3).split()
-            if dates and len(dates) == len(years):
-                # заголовок: «Three months ended» над датами; столбец i -> «<Три месяца> <дата> <год>»
-                lead = clean(_DATES.sub("", months_part).replace(",", " ").strip())
-                hdr = [(clean(lead), 1, 1 + len(dates))] if lead else []
-                hdr = [(lead + " " + d.strip() + " " + y, 1 + i, 2 + i) for i, (d, y) in enumerate(zip(dates, years))]
-                rows.append([(clean(head.group(2)), 0, 1)] + hdr)
-                body = t[head.end():]
-                pos = 0
-                label_bits = []
-                for m in _NUMRUN.finditer(body):
-                    label = clean(body[pos:m.start()])
-                    nums = m.group(1).split()
-                    nums = [n for n in nums if n != "%"]
-                    pos = m.end()
-                    if len(nums) != len(dates) or not label:
-                        continue
-                    rows.append([(label, 0, 1)] + [(n, 1 + i, 2 + i) for i, n in enumerate(nums)])
-        else:
-            # блок без заголовка столбцов: ряды берутся, но заголовка нет -> числа будут отвергнуты по периоду
-            pos = 0
-            for m in _NUMRUN.finditer(t):
-                label = clean(t[pos:m.start()])
-                pos = m.end()
-                nums = [n for n in m.group(1).split() if n != "%"]
-                if label and len(nums) >= 2:
-                    rows.append([(label, 0, 1)] + [(n, 1 + i, 2 + i) for i, n in enumerate(nums)])
+        head = _HEAD_RE.search(t)
+        dates = _DATES.findall(head.group(2)) if head else []
+        years = head.group(4).split() if head else []
+        if head and dates and len(dates) == len(years):
+            # заголовок: «Three months ended» над датами; столбец i -> «<Три месяца> <дата> <год>»
+            lead = clean(head.group(1))
+            hdr = [(lead + " " + d.strip() + " " + y, 1 + i, 2 + i) for i, (d, y) in enumerate(zip(dates, years))]
+            hrow = [(clean(head.group(3)), 0, 1)] + hdr
+            rows = [hrow] + _slide_rows(t[head.end():], len(dates))
+            if len(rows) > 1:
+                out.append(Table([title], rows, source="slide_text_layer"))
+            pre = _slide_rows(t[:head.start()], len(dates))
+            if pre:
+                tb = Table([title], [hrow] + pre, source="slide_text_layer")
+                tb.header_inferred = True
+                out.append(tb)
+            continue
+        # блок без заголовка столбцов: ряды берутся, но заголовка нет -> числа будут отвергнуты по периоду
+        rows, pos = [], 0
+        for m in _NUMRUN.finditer(t):
+            label = clean(t[pos:m.start()])
+            pos = m.end()
+            nums = [n for n in m.group(1).split() if n != "%"]
+            if label and len(nums) >= 2:
+                rows.append([(label, 0, 1)] + [(n, 1 + i, 2 + i) for i, n in enumerate(nums)])
         if rows:
             out.append(Table([title], rows, source="slide_text_layer"))
     return out
@@ -569,12 +585,18 @@ LABEL_RULES = [
 ]
 
 
+SECTION_PREFIX = re.compile(r"^cash flows? from (?:operating|investing|financing) activities:?\s+")
+
+
 def classify_label(label):
     """-> (metric|None, adjusted:bool). Строка «Adjusted …» -- скорректированная база, отдельно от отчётной."""
     n = norm_label(label)
     adj = False
     if n.startswith("adjusted "):
         adj, n = True, n[len("adjusted "):]
+    sec = SECTION_PREFIX.match(n)
+    if sec and LABEL_RULES[-1][1].match(n[sec.end():]):
+        return "capex", adj      # текстовый слой слайда без переводов строк: заголовок раздела приклеен к подписи первой строки раздела
     if n.startswith("net cash") and "operating activities" in n and not CASH_NEG.search(n):
         return "ocf", adj
     if n.startswith("net cash") is False and n == "cash flows from operating activities":
@@ -633,6 +655,49 @@ def decimals(printed):
 # КВАРТАЛЫ: извлечение из одного документа
 # =====================================================================================================================
 
+def _net_income_by_column(tb, p, doc_end):
+    """Явно озаглавленная таблица -> {(месяцы, конец периода): значение «Net income» в единицах валюты}. Опорные числа для сверки заголовка."""
+    scale, _ = detect_scale(table_context_text(tb, p), " \n".join(tb.caption))
+    out = {}
+    if scale is None:
+        return out
+    for label, nums, cells in p["rows"]:
+        if not label or classify_label(label) != ("net_income", False):
+            continue
+        for n in nums:
+            if n["pct"] or n.get("dash") or n["value"] is None:
+                continue
+            col = parse_column(column_parts(p["header"], n), doc_end)
+            if not isinstance(col, dict):
+                out.setdefault((col[0], col[1].isoformat()), set()).add(n["value"] * scale)
+    return out
+
+
+def verify_inferred_header(tb, p, reference, doc_end):
+    """Таблица без заголовка над рядами (header_inferred): столбцы названы текстом ниже на той же странице. Принимаем это только если
+    строка «Net income» этой таблицы совпала по КАЖДОМУ столбцу с «Net income» явно озаглавленной таблицы того же документа за тот же
+    период. -> (True, пояснение) | (False, причина). Порядок столбцов сам по себе периода не доказывает."""
+    scale, _ = detect_scale(table_context_text(tb, p), " \n".join(tb.caption))
+    anchor = next(((label, nums) for label, nums, cells in p["rows"] if label and ANCHOR_NET_INCOME.search(clean(label))), None)
+    if anchor is None:
+        return False, "заголовок столбцов стоит ниже рядов на той же странице, а строки «Net income» для сверки в таблице нет"
+    if scale is None:
+        return False, "заголовок столбцов стоит ниже рядов на той же странице, масштаб для сверки не назван"
+    nums = [n for n in anchor[1] if not n["pct"]]
+    if len(nums) < 2:
+        return False, "заголовок столбцов стоит ниже рядов на той же странице, в строке «Net income» меньше двух столбцов для сверки"
+    for n in nums:
+        col = parse_column(column_parts(p["header"], n), doc_end)
+        if isinstance(col, dict) or n.get("dash") or n["value"] is None:
+            return False, "заголовок столбцов стоит ниже рядов на той же странице, столбец «Net income» не разобран"
+        ref = reference.get((col[0], col[1].isoformat()))
+        if not ref or not any(abs(n["value"] * scale - r) <= 1e-6 * max(1.0, abs(r)) for r in ref):
+            return False, ("заголовок столбцов стоит ниже рядов на той же странице; «Net income» %s не совпал с явно озаглавленной "
+                           "таблицей документа за %s мес. по %s: порядок столбцов не принят" % (n["printed"], col[0], col[1].isoformat()))
+    return True, ("заголовок столбцов взят с той же страницы ниже рядов; подтверждён: «Net income» совпал по всем %d столбцам с явно "
+                  "озаглавленной таблицей документа" % len(nums))
+
+
 def extract_doc(raw, text_for_period, std):
     """-> (observations, refusals). observation -- одно число из ячейки. Только три месяца и накопленные 6/9/12 мес. (YTD)."""
     tables = html_tables(raw)
@@ -652,7 +717,14 @@ def extract_doc(raw, text_for_period, std):
                 if m and not adj:
                     core.add(m)
         parsed_all.append((tb, p, core))
+    reference = {}
     for tb, p, core in parsed_all:
+        if not tb.header_inferred:
+            for k, v in _net_income_by_column(tb, p, doc_end).items():
+                reference.setdefault(k, set()).update(v)
+    for tb, p, core in parsed_all:
+        if tb.header_inferred:
+            inferred_ok, inferred_why = verify_inferred_header(tb, p, reference, doc_end)
         ctx = table_context_text(tb, p)
         nongaap = bool(NONGAAP_RE.search(ctx + " " + (tb.caption[-1] if tb.caption else "")))
         score = len(core & {"revenue", "operating_income", "net_income", "eps_diluted", "ocf", "capex", "net_income_continuing"})
@@ -688,6 +760,11 @@ def extract_doc(raw, text_for_period, std):
                     continue
                 months, end = col
                 base.update({"months": months, "period_end": end.isoformat()})
+                if tb.header_inferred:
+                    if not inferred_ok:
+                        refs.append(dict(base, refusal=inferred_why))
+                        continue
+                    base["header_inferred"] = inferred_why
                 if n.get("dash") or n["value"] is None:
                     refs.append(dict(base, refusal="в ячейке прочерк «%s»: это отсутствие числа, не ноль" % n["printed"]))
                     continue
@@ -846,7 +923,7 @@ def _drop_conflicts(quarters, refs):
 def _fmt_obs(o):
     keep = ("value", "printed", "scale", "currency", "decimals", "accounting_standard", "basis", "method", "period_end", "months",
             "accn", "file", "url", "filing_date", "acceptance_datetime", "table_title", "row_label", "column_label",
-            "continuing_operations", "ytd_minus_prior", "table_source", "mixed_vintage", "mixed_vintage_accns", "table_scope")
+            "continuing_operations", "ytd_minus_prior", "table_source", "mixed_vintage", "mixed_vintage_accns", "table_scope", "header_inferred")
     return {k: o[k] for k in keep if k in o}
 
 
@@ -888,6 +965,7 @@ def build_series(quarters, since, as_of):
             cur["latest_currency"] = latest["currency"]
             cur["latest_continuing_operations"] = latest.get("continuing_operations")
             cur["latest_mixed_vintage"] = bool(latest.get("mixed_vintage"))
+            cur["latest_mixed_vintage_accns"] = latest.get("mixed_vintage_accns")
             cur["source_kind"] = "own_release" if first["months"] == 3 and (_d(first["filing_date"]) - _d(c["end"])).days <= 130 \
                 and _d(first["filing_date"]) >= _d(c["end"]) else "comparative_only"
             rows.append(cur)
@@ -922,6 +1000,7 @@ def year_checks(series_rows, years, metric):
     if not isinstance(yrs, list):
         for r in series_rows:
             r["year_check"] = "not_checkable: в годах нет значения (%s)" % ((yrs or {}).get("refusal", "нет ряда"))
+            r["year_check_reason"] = "no_annual_value"
         return summary
     used = set()
     for y in yrs:
@@ -937,19 +1016,25 @@ def year_checks(series_rows, years, metric):
                 "quarters_found": len(qs)}
         flags = {q.get("latest_continuing_operations") for q in qs}
         cur_ok = {q["latest_currency"] for q in qs} == {y["currency"]}
+        reason = None
         if len(qs) != 4:
             res = "not_checkable: в году найдено кварталов %d из 4" % len(qs)
+            reason = "no_four_quarters"
         elif not cur_ok:
             res = "not_checkable: валюта кварталов %s не равна валюте года %s" % (sorted({q["latest_currency"] for q in qs}), y["currency"])
+            reason = "currency_mismatch"
         elif len(flags) > 1:
             res = "not_checkable: у кварталов года разная база continuing_operations %s" % sorted(map(str, flags))
+            reason = "different_base"
         elif flags != {None} and annual_base(years, y["end"])[0] != next(iter(flags)):
             ab, why = annual_base(years, y["end"])
             if ab is None:
                 res = "not_checkable: база года по 20-F не установлена (%s); база кварталов continuing_operations=%s" % (why, next(iter(flags)))
+                reason = "base_not_established"
             else:
                 res = ("not_checkable: база кварталов continuing_operations=%s, база года из 20-F continuing_operations=%s: числа разной базы не сравниваем"
                        % (next(iter(flags)), ab))
+                reason = "different_base"
         else:
             s = sum(q["latest_value"] for q in qs)
             a = y["value"]
@@ -963,6 +1048,19 @@ def year_checks(series_rows, years, metric):
             item["sum_of_first_publication"] = sf
             item["first_publication_difference_pct"] = round(abs(sf - a) / abs(a) * 100, 4) if a else None
             res = "ok" if rel <= YEAR_TOL else "failed"
+        mixed_q = [{"period_end": q["period_end"], "accns": q.get("latest_mixed_vintage_accns")} for q in qs if q.get("latest_mixed_vintage")]
+        if mixed_q:
+            item["mixed_vintage_quarters"] = mixed_q
+            if res == "ok":      # год не получает голое «ok»: часть кварталов вычислена из релизов разных редакций
+                res = "ok: в году есть квартал из релизов разных редакций (mixed_vintage): " + "; ".join(
+                    "%s [%s]" % (m["period_end"], ", ".join(m["accns"] or [])) for m in mixed_q)
+        rq = [{"period_end": q["period_end"], "first_value": q["value"], "first_accn": q["accn"], "latest_value": q["latest_value"],
+               "latest_accn": q["latest_accn"], "delta": q["latest_value"] - q["value"]} for q in qs if q.get("restated")]
+        if rq:     # сумма кварталов составлена из редакций разных дат: пересмотренные кварталы названы с обоими числами и accn
+            item["restated_quarters"] = rq
+            item["unrestated_quarters"] = [q["period_end"] for q in qs if not q.get("restated")]
+        if reason:
+            item["reason"] = reason
         item["result"] = res.split(":")[0]
         item["detail"] = res
         for r in qs:
@@ -972,10 +1070,13 @@ def year_checks(series_rows, years, metric):
                                                                "annual_accn")}
             else:
                 r["year_check"] = res
+            if reason:
+                r["year_check_reason"] = reason
         summary.append(item)
     for r in series_rows:
         if id(r) not in used:
             r["year_check"] = "not_checkable: нет годового значения 20-F за этот год (год ещё не подан или вне 8 лет)"
+            r["year_check_reason"] = "no_annual_value"
     return summary
 
 
@@ -1047,14 +1148,15 @@ def process_company(ticker, as_of, since, deps, cache=None):
         accn = row["accessionNumber"]
         docs, why = release_docs(cik, row, deps)
         if why:
-            doc_refs.append({"accn": accn, "refusal": why})
+            doc_refs.append({"accn": accn, "filing_date": row["filingDate"], "kind": "index_not_received", "refusal": why})
             continue
         for d in docs:
             url = _doc_url(cik, accn, d["name"])
             try:
                 raw = deps["text"](url)
             except Exception as e:   # noqa: BLE001
-                doc_refs.append({"accn": accn, "file": d["name"], "refusal": "документ не получен: %s" % e})
+                doc_refs.append({"accn": accn, "file": d["name"], "filing_date": row["filingDate"], "kind": "document_not_received",
+                                 "refusal": "документ не получен: %s" % e})
                 continue
             plain = R.to_text(d["name"], raw)
             if not plain.strip() and "<" in raw:
@@ -1063,7 +1165,7 @@ def process_company(ticker, as_of, since, deps, cache=None):
             core = {o["metric"] for o in obs if o["basis"] == "reported" and o["months"] in (3, 6, 9, 12)} & CORE_METRICS
             if len(core) < MIN_CORE:
                 # не релиз о результатах -- но НЕ молча: документ записан с числом и названиями найденных показателей
-                doc_refs.append({"accn": accn, "file": d["name"], "filing_date": row["filingDate"], "found_count": len(core),
+                doc_refs.append({"accn": accn, "file": d["name"], "filing_date": row["filingDate"], "kind": "no_numbers", "found_count": len(core),
                                  "found_metrics": sorted(core),
                                  "refusal": "документ пропущен: основных показателей найдено меньше %d (см. found_count / found_metrics)" % MIN_CORE})
                 continue
@@ -1118,6 +1220,14 @@ def process_company(ticker, as_of, since, deps, cache=None):
     return res
 
 
+MISSING_CAUSE = {
+    "index_not_received": "страница документов релиза не получена (сбой сети или доступа к SEC, не отсутствие релиза)",
+    "document_not_received": "документ релиза не получен (сбой сети или доступа к SEC, не отсутствие релиза)",
+    "no_numbers": "в документах релиза не найдено цифр основных показателей (документ получен, чисел разбор не дал)",
+    "no_filings": "в срок после конца квартала нет ни одной подачи 6-K",
+}
+
+
 def missing_release_quarters(series, doc_refs, since, as_of):
     """Календарные кварталы между since и (as_of - RELEASE_LAG_DAYS), за которые в отчётном ряду нет ни одного числа из СОБСТВЕННОГО релиза квартала
     (source_kind=own_release). Не «ноль» и не «нет данных вообще»: квартал назван, рядом -- пропущенные документы, поданные в срок после его конца."""
@@ -1132,9 +1242,13 @@ def missing_release_quarters(series, doc_refs, since, as_of):
             if any(_close(g, end.isoformat()) for g in got):
                 continue
             skipped = [x for x in doc_refs if x.get("filing_date") and 0 <= (_d(x["filing_date"]) - end).days <= 130]
-            out.append({"quarter_end": end.isoformat(), "refusal": "релиз за квартал не найден: ни одного числа из собственного релиза квартала",
-                        "skipped_documents": [{"accn": x["accn"], "file": x.get("file"), "filing_date": x["filing_date"],
-                                               "found_count": x.get("found_count"), "found_metrics": x.get("found_metrics")} for x in skipped]})
+            kinds = sorted({x.get("kind") or "unknown" for x in skipped})
+            causes = "; ".join(MISSING_CAUSE.get(k, "причина документа не названа (%s)" % k) for k in kinds) or MISSING_CAUSE["no_filings"]
+            out.append({"quarter_end": end.isoformat(), "causes": kinds or ["no_filings"],
+                        "refusal": "релиз за квартал не найден: ни одного числа из собственного релиза квартала; причина: " + causes,
+                        "skipped_documents": [{"accn": x["accn"], "file": x.get("file"), "filing_date": x["filing_date"], "kind": x.get("kind"),
+                                               "refusal": x.get("refusal"), "found_count": x.get("found_count"),
+                                               "found_metrics": x.get("found_metrics")} for x in skipped]})
     return out
 
 
@@ -1175,6 +1289,17 @@ def adr_ratio(cik, deps):
 # Отчёты
 # =====================================================================================================================
 
+REASON_RU = {"no_four_quarters": "нет четырёх кварталов", "different_base": "разная база", "base_not_established": "база года не установлена",
+             "currency_mismatch": "другая валюта", "no_annual_value": "нет годового значения 20-F"}
+
+
+def check_key(row):
+    """Результат проверки года одной строкой для отчётов: «ok» / «failed» / «not_checkable (причина)». Причины not_checkable не сливаются."""
+    base = str(row.get("year_check", "")).split(":")[0]
+    reason = row.get("year_check_reason")
+    return "%s (%s)" % (base, REASON_RU.get(reason, reason)) if base == "not_checkable" and reason else base
+
+
 def coverage_md(as_of, results):
     L = ["# COVERAGE %s -- иностранные компании (20-F / 6-K)" % as_of, "",
          "Сгенерировано tools/foreign_facts.py. Числа -- с выхода инструмента; отказы названы причиной.", "",
@@ -1195,15 +1320,24 @@ def coverage_md(as_of, results):
                 nq = len(rows)
                 cnt = {}
                 for x in rows:
-                    k = str(x.get("year_check", "")).split(":")[0]
+                    k = check_key(x)
                     cnt[k] = cnt.get(k, 0) + 1
                 chk = ", ".join("%s: %d" % (k, v) for k, v in sorted(cnt.items())) or "—"
+                nmix = sum(1 for x in rows if x.get("latest_mixed_vintage"))
+                if nmix:
+                    chk += "; mixed_vintage: %d" % nmix
                 if qs.get("mixed_continuing_operations"):
                     why.append("разная база continuing_operations: ряды разделены")
                 bad = [s for s in qs.get("year_checks", []) if s["result"] == "failed"]
                 if bad:
                     why.append("год не сходится: " + "; ".join("%s сумма %.6g против %.6g (%.3f%%)" % (s["fiscal_year_end"], s["sum_of_quarters"],
                                                                                               s["annual_value"], s["difference_pct"]) for s in bad))
+                    for s in bad:
+                        if s.get("restated_quarters"):
+                            why.append("%s: пересмотрено кварталов года %d (%s), не пересмотрено %d; сумма первых публикаций %.6g (%s%%)" % (
+                                s["fiscal_year_end"], len(s["restated_quarters"]),
+                                ", ".join("%s %+.6g %s→%s" % (x["period_end"], x["delta"], x["first_accn"], x["latest_accn"]) for x in s["restated_quarters"]),
+                                len(s.get("unrestated_quarters") or []), s["sum_of_first_publication"], s["first_publication_difference_pct"]))
             if isinstance(ys, dict) and "refusal" in ys:
                 why.append("годы: " + ys["refusal"])
             if metric in QUARTER_METRICS or ny:
@@ -1217,6 +1351,13 @@ def coverage_md(as_of, results):
                 counts[k] = counts.get(k, 0) + 1
             for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:8]:
                 L.append("| %s | отказы: %s | | | | %d× %s |" % (T, sc, v, k.replace("|", "/")))
+        for metric in QUARTER_METRICS:
+            e = ((qq.get("series") or {}).get(metric))
+            if isinstance(e, dict) and "refusal" not in e:
+                for x in e.get("quarters") or [y for v in (e.get("quarters_by_basis") or {}).values() for y in v]:
+                    if x.get("latest_mixed_vintage"):
+                        L.append("| %s | смешанные редакции (mixed_vintage): %s %s | | | | квартал вычислен из релизов разных редакций: %s |"
+                                 % (T, metric, x["period_end"], ", ".join(x.get("latest_mixed_vintage_accns") or ["accn не назван"])))
         for x in qq.get("missing_release_quarters") or []:
             L.append("| %s | нет релиза за квартал %s | | | | %s; пропущено документов в срок: %d |"
                      % (T, x["quarter_end"], x["refusal"], len(x["skipped_documents"])))
@@ -1235,16 +1376,17 @@ def millions(v):
 
 
 def _pr_check(rows):
-    cks = {str(r.get("year_check", "")).split(":")[0] for r in rows if r}
+    cks = {check_key(r) for r in rows if r}
     return "/".join(sorted(cks)) if cks else "—"
 
 
 def last_four_table(results):
     """Последние четыре квартала. Число, валюта и ссылка каждого показателя -- из ОДНОГО релиза (latest_accn). Ряды разной базы
     continuing_operations -- отдельные строки. Выручка и прибыль из разных релизов -- две ссылки."""
-    L = ["Числа в миллионах валюты отчёта, без округления значащих цифр. «Пересмотрено» -- число квартала менялось между релизами (да/нет).", "",
-         "| Компания | Период | База continuing_operations | Выручка (млн) | Операционная прибыль (млн) | Валюта | Сходимость года | Пересмотрено | Релиз |",
-         "|---|---|---|---|---|---|---|---|---|"]
+    L = ["Числа в миллионах валюты отчёта, без округления значащих цифр. «Пересмотрено» -- число квартала менялось между релизами (да/нет). «Смешанные редакции» -- квартал вычислен вычитанием из релизов "
+         "разных редакций (accn назван); это не то же, что «Пересмотрено».", "",
+         "| Компания | Период | База continuing_operations | Выручка (млн) | Операционная прибыль (млн) | Валюта | Сходимость года | Пересмотрено | Релиз | Смешанные редакции (mixed_vintage) |",
+         "|---|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         q = (r.get("quarterly") or {}).get("series") or {}
 
@@ -1259,7 +1401,7 @@ def last_four_table(results):
         keys = sorted(set(rev) | set(op), key=lambda k: (k[1], str(k[0])))
         keys = [k for k in keys if k[1] in sorted({e for _b, e in keys})[-4:]]
         if not keys:
-            L.append("| %s | — | — | отказ | отказ | — | — | — | нет ни одного квартала |" % r["ticker"])
+            L.append("| %s | — | — | отказ | отказ | — | — | — | нет ни одного квартала | — |" % r["ticker"])
         for k in keys:
             a, b = rev.get(k), op.get(k)
             cur = {x["latest_currency"] for x in (a, b) if x}
@@ -1274,10 +1416,12 @@ def last_four_table(results):
                 link = "; ".join("%s: [%s](%s)" % (n, ac, u) for ac, u, n in links)
             bases = {x.get("latest_continuing_operations") for x in (a, b) if x}
             base = "/".join(sorted(str(b_) for b_ in bases if b_ is not None)) or "—"
-            L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            mix = "; ".join("%s: %s" % (n, ", ".join(x.get("latest_mixed_vintage_accns") or ["accn не назван"]))
+                            for n, x in (("выр.", a), ("опер.", b)) if x and x.get("latest_mixed_vintage")) or "нет"
+            L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
                 r["ticker"], k[1], base, val(a), val(b), "/".join(sorted(cur)) if cur else "—",
                 "; ".join("%s: %s" % (n, _pr_check([x])) for n, x in (("выр.", a), ("опер.", b)) if x),
-                "да" if any(x and x["restated"] for x in (a, b)) else "нет", link))
+                "да" if any(x and x["restated"] for x in (a, b)) else "нет", link, mix))
     return "\n".join(L) + "\n"
 
 

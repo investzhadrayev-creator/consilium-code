@@ -961,6 +961,232 @@ class TestEarningsReleasesContract(unittest.TestCase):
         self.assertTrue(callable(ER._live_deps))
         self.assertIs(F.R, ER)
 
+# =====================================================================================================================
+# Задача #1330
+# =====================================================================================================================
+
+def slide(text):
+    return '<DIV><FONT size="1" style="font-size:1pt;color:white">%s</FONT></DIV>' % text
+
+
+OPS_Q = ("Three months ended Sep 28, Dec 31,  (%s, in millions &#8364;, except per share data) 2025 2025 "
+         "Total net sales  7,516.0  9,718.1  Income from operations  2,468.4  3,431.1  Net income  2,124.5  2,839.6 ")
+CASH_Q = ("Cash flows from operating activities Net income  2,124.5  2,839.6  Depreciation and amortization  274.6  255.2  "
+          "Net cash provided by (used in)  operating activities  559.1  11,410.3  Cash flows from investing activities "
+          "Purchase of property, plant and  equipment  (295.9)  (447.9)  Net cash provided by (used in)  investing activities  (1,927.8)  (1,006.3)  "
+          "Three months ended Sep 28, Dec 31,   (unaudited, in millions &#8364;) 2025 2025 Cash flows from financing activities "
+          "Dividend paid  (619.6)  (619.2) ")
+
+
+def doc_of(*blocks):
+    return "<html><body>" + "".join(slide(b) for b in blocks) + "</body></html>"
+
+
+class TestSlideHeaderCaseAndPlacement(unittest.TestCase):
+    """ASML #1330: релизы 2025 пишут «(unaudited, ...)» со строчной буквы, релиз 2026 -- «(Unaudited, ...)»; смысл заголовка тот же."""
+
+    def _vals(self, word):
+        o, _ = F.extract_doc(doc_of(OPS_Q % word), "x", "US GAAP")
+        return sorted((x["metric"], x["period_end"], x["value"]) for x in o)
+
+    def test_the_case_of_the_word_unaudited_does_not_change_what_is_read(self):
+        low, up = self._vals("unaudited"), self._vals("Unaudited")
+        self.assertEqual(low, up)
+        self.assertIn(("revenue", "2025-09-28", 7516.0e6), low)
+        self.assertEqual(len(low), 6)
+
+    def test_operating_cash_and_capex_rows_above_a_lower_header_are_taken_when_net_income_matches_the_titled_table(self):
+        o, refs = F.extract_doc(doc_of(OPS_Q % "unaudited", CASH_Q), "x", "US GAAP")
+        r = {(x["metric"], x["period_end"]): x for x in o}
+        self.assertEqual(r[("ocf", "2025-09-28")]["value"], 559.1e6)
+        self.assertEqual(r[("ocf", "2025-12-31")]["value"], 11410.3e6)
+        self.assertEqual(r[("capex", "2025-12-31")]["value"], -447.9e6)
+        self.assertIn("подтверждён", r[("ocf", "2025-09-28")]["header_inferred"])
+        self.assertEqual(r[("ocf", "2025-09-28")]["months"], 3)
+
+    def test_a_net_income_that_does_not_match_gives_no_cash_numbers_and_a_named_reason(self):
+        bad = CASH_Q.replace("Net income  2,124.5  2,839.6", "Net income  2,124.5  2,839.7")
+        o, refs = F.extract_doc(doc_of(OPS_Q % "unaudited", bad), "x", "US GAAP")
+        self.assertEqual([x for x in o if x["metric"] in ("ocf", "capex")], [])
+        self.assertTrue(any("не принят" in x["refusal"] and x["metric"] == "ocf" for x in refs), refs)
+
+    def test_without_a_titled_table_to_compare_with_nothing_is_taken_from_a_lower_header(self):
+        o, refs = F.extract_doc(doc_of(CASH_Q), "x", "US GAAP")
+        self.assertEqual([x for x in o if x["metric"] in ("ocf", "capex")], [])
+        self.assertTrue(any(x["metric"] == "ocf" for x in refs))
+
+    def test_a_block_without_net_income_row_is_not_taken_from_a_lower_header(self):
+        nb = CASH_Q.replace("Cash flows from operating activities Net income  2,124.5  2,839.6  ", "Cash flows from operating activities ")
+        o, refs = F.extract_doc(doc_of(OPS_Q % "unaudited", nb), "x", "US GAAP")
+        self.assertEqual([x for x in o if x["metric"] == "ocf"], [])
+        self.assertTrue(any("нет строки «Net income»" in x["refusal"] or "строки «Net income»" in x["refusal"] for x in refs), refs)
+
+    def test_a_header_naming_three_and_six_months_in_one_row_is_still_refused_not_split_by_order(self):
+        two = ("Three months ended Six months ended Jun 29, Jun 28, Jun 29, Jun 28,  (unaudited, in millions &#8364;) 2025 2026 2025 2026 "
+               "Total net sales  7,691.7  9,326.5  15,433.2  18,093.4  Net income  2,290.3  2,917.6  4,645.3  5,674.3 ")
+        o, refs = F.extract_doc(doc_of(two), "x", "US GAAP")
+        self.assertEqual(o, [])
+        self.assertTrue(refs and all("несколько длительностей" in x["refusal"] for x in refs))
+
+    def test_section_title_glued_to_the_first_row_does_not_hide_capex(self):
+        self.assertEqual(F.classify_label("Cash flows from investing activities Purchase of property, plant and equipment"), ("capex", False))
+        self.assertEqual(F.classify_label("Cash flows from operating activities Net income"), (None, False))
+
+
+class TestMixedVintageIsVisible(unittest.TestCase):
+    def _co(self, year_value=900000):
+        h1 = rel("0000000042-26-000002", "2026-08-10", ytd_html("Six months", "June 30,", ["600", "70", "30"]))
+        h1b = rel("0000000042-26-000004", "2026-09-10", ytd_html("Six months", "June 30,", ["610", "70", "30"]))
+        m9 = rel("0000000042-26-000003", "2026-11-10", ytd_html("Nine months", "September 30,", ["900", "100", "50"]))
+        return F.process_company("ACME", "2026-12-26", "2026-01-01", make_deps([h1, h1b, m9], facts_of(
+            annual("Revenue", "USD", [("2025-12-31", 1, "0-0-1", "2026-03-01", "20-F")]))))
+
+    def test_the_quarter_carries_the_accns_of_the_mixed_editions_in_the_series(self):
+        q = [x for x in seriesrows(self._co(), "revenue") if x["period_end"] == "2026-09-30"][0]
+        self.assertTrue(q["latest_mixed_vintage"])
+        self.assertTrue({"0000000042-26-000002", "0000000042-26-000004"} <= set(q["latest_mixed_vintage_accns"]))
+
+    def test_pr_table_has_a_separate_column_naming_the_accns_and_it_is_not_the_restated_flag(self):
+        md = F.last_four_table([self._co()])
+        self.assertIn("Смешанные редакции", md.splitlines()[2])
+        row = [x for x in md_rows(md) if x[1] == "2026-09-30"][0]
+        self.assertIn("0000000042-26-000004", row[9])
+        self.assertNotEqual(row[9], "нет")
+        clean_row = [x for x in md_rows(F.last_four_table([TestRestated()._two("1,050")])) if x[1] == "2025-09-30"][0]
+        self.assertEqual(clean_row[9], "нет")
+
+    def test_coverage_has_a_line_for_the_mixed_quarter_with_accn(self):
+        cov = F.coverage_md("2026-12-26", [self._co()])
+        self.assertTrue(any("смешанные редакции (mixed_vintage): revenue 2026-09-30" in ln and "0000000042-26-000004" in ln for ln in cov.splitlines()), cov)
+
+    def _year(self, mixed):
+        rels = four_releases([100, 200, 300, 400])
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps(rels, year_facts(1000000)))
+        rows = seriesrows(r, "revenue")
+        if mixed:
+            for x in rows[:1]:
+                x["latest_mixed_vintage"], x["latest_mixed_vintage_accns"] = True, ["A-1", "B-2"]
+        ysum = F.year_checks(rows, F.years_block(year_facts(1000000))[0], "revenue")
+        return rows, ysum
+
+    def test_a_year_with_a_mixed_quarter_is_not_a_bare_ok(self):
+        rows, ysum = self._year(True)
+        self.assertNotEqual({x["year_check"] for x in rows}, {"ok"})
+        self.assertTrue(all(x["year_check"].startswith("ok: ") and "mixed_vintage" in x["year_check"] and "A-1" in x["year_check"] for x in rows))
+        self.assertEqual(ysum[0]["result"], "ok")
+        self.assertEqual(ysum[0]["mixed_vintage_quarters"][0]["accns"], ["A-1", "B-2"])
+
+    def test_a_year_without_a_mixed_quarter_stays_bare_ok(self):
+        rows, ysum = self._year(False)
+        self.assertEqual({x["year_check"] for x in rows}, {"ok"})
+        self.assertNotIn("mixed_vintage_quarters", ysum[0])
+
+
+class TestNotCheckableReasonsAreDistinct(unittest.TestCase):
+    def test_three_quarters_and_different_base_are_named_differently_in_pr_table_and_coverage(self):
+        r3 = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps(four_releases([100, 200, 300, 400])[:3], year_facts(1000000)))
+        rows3 = seriesrows(r3, "revenue")
+        self.assertEqual({F.check_key(x) for x in rows3}, {"not_checkable (нет четырёх кварталов)"})
+        rb = TestYearBasis()._run(-100000000, ni=100, nic=100)
+        self.assertEqual({F.check_key(x) for x in rb}, {"not_checkable (разная база)"})
+        self.assertIn("not_checkable (нет четырёх кварталов): 3", F.coverage_md("2026-12-26", [r3]))
+        self.assertIn("not_checkable (нет четырёх кварталов)", F.last_four_table([r3]))
+
+    def test_base_not_established_is_not_called_different_base(self):
+        rows = TestYearBasis()._run(-100000000, with_ni=False)
+        self.assertEqual({F.check_key(x) for x in rows}, {"not_checkable (база года не установлена)"})
+
+
+class TestMissingReleaseReasons(unittest.TestCase):
+    def _run(self, break_what=None, second=True):
+        rels = [rel("0000000042-25-000001", "2025-05-10", core_html("March 31,", 2025)),
+                rel("0000000042-25-000003", "2025-11-10", core_html("September 30,", 2025))]
+        if second:
+            rels.insert(1, rel("0000000042-25-000002", "2025-08-12", core_html("June 30,", 2025) if break_what else one_metric_html("June 30,", 2025)))
+        deps = make_deps(rels, year_facts(1))
+        inner = deps["text"]
+
+        def text(url):
+            if break_what == "index" and "000000004225000002" in url and url.endswith("-index.htm"):
+                raise OSError("timeout " + url)
+            if break_what == "doc" and "000000004225000002" in url and url.endswith("ex991.htm"):
+                raise OSError("timeout " + url)
+            return inner(url)
+        deps["text"] = text
+        return F.process_company("ACME", "2025-12-31", "2025-01-01", deps)
+
+    def _q2(self, res):
+        return [x for x in res["quarterly"]["missing_release_quarters"] if x["quarter_end"] == "2025-06-30"][0]
+
+    def test_a_document_that_was_not_received_is_a_network_cause_with_filing_date(self):
+        res = self._run("doc")
+        x = self._q2(res)
+        self.assertEqual(x["causes"], ["document_not_received"])
+        self.assertIn("сбой сети", x["refusal"])
+        self.assertNotIn("нет цифр", x["refusal"])
+        self.assertEqual(x["skipped_documents"][0]["filing_date"], "2025-08-12")
+        self.assertIn("timeout", x["skipped_documents"][0]["refusal"])
+
+    def test_an_index_page_that_was_not_received_reaches_the_missing_quarter(self):
+        x = self._q2(self._run("index"))
+        self.assertEqual(x["causes"], ["index_not_received"])
+        self.assertEqual([d["accn"] for d in x["skipped_documents"]], ["0000000042-25-000002"])
+
+    def test_a_release_with_no_numbers_is_a_different_cause_from_a_network_failure(self):
+        x = self._q2(self._run(None))
+        self.assertEqual(x["causes"], ["no_numbers"])
+        self.assertIn("не найдено цифр", x["refusal"])
+        self.assertNotIn("сбой сети", x["refusal"])
+
+    def test_no_filing_at_all_is_a_third_cause(self):
+        x = self._q2(self._run(None, second=False))
+        self.assertEqual(x["causes"], ["no_filings"])
+        self.assertEqual(x["skipped_documents"], [])
+        self.assertIn("нет ни одной подачи 6-K", x["refusal"])
+
+    def test_the_cause_reaches_coverage(self):
+        cov = F.coverage_md("2025-12-31", [self._run("doc")])
+        self.assertTrue(any("нет релиза за квартал 2025-06-30" in ln and "сбой сети" in ln for ln in cov.splitlines()), cov)
+
+
+class TestReleaseLagBoundary(unittest.TestCase):
+    def _missing(self, as_of):
+        rels = [rel("0000000042-25-000001", "2025-05-10", core_html("March 31,", 2025))]
+        r = F.process_company("ACME", as_of, "2025-01-01", make_deps(rels, year_facts(1)))
+        return [x["quarter_end"] for x in r["quarterly"]["missing_release_quarters"]]
+
+    def test_the_lag_is_45_days(self):
+        self.assertEqual(F.RELEASE_LAG_DAYS, 45)
+
+    def test_quarter_end_plus_45_days_is_the_first_day_it_may_be_called_missing(self):
+        self.assertEqual(self._missing("2025-08-14"), ["2025-06-30"])        # 30 июня + 45 дней
+        self.assertEqual(self._missing("2025-08-13"), [])                    # на день раньше -- ещё не назван пропавшим
+
+
+class TestRestatedQuartersInAFailedYear(unittest.TestCase):
+    """NVO #1330: сумма кварталов из редакций разных дат не сходится с годом -- пересмотренные кварталы названы с обоими числами и accn."""
+    OLD = ["0000000042-25-000001", "0000000042-25-000002"]
+
+    def test_failed_year_lists_restated_quarters_with_first_and_latest_values_and_accn(self):
+        rels = four_releases([100, 200, 300, 400])
+        rels.append(rel("0000000042-26-000005", "2026-05-10", q_html("March 31,", 2026, 2025, rev=("500", "130"))))
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps(rels, year_facts(1000000)))
+        y = [c for c in r["quarterly"]["series"]["revenue"]["year_checks"] if c["fiscal_year_end"] == "2025-12-31"][0]
+        self.assertEqual(y["result"], "failed")
+        rq = y["restated_quarters"]
+        self.assertEqual([(x["period_end"], x["first_value"], x["latest_value"], x["delta"]) for x in rq], [("2025-03-31", 100000.0, 130000.0, 30000.0)])
+        self.assertEqual((rq[0]["first_accn"], rq[0]["latest_accn"]), ("0000000042-25-000001", "0000000042-26-000005"))
+        self.assertEqual(len(y["unrestated_quarters"]), 3)
+        self.assertEqual(y["sum_of_first_publication"], 1000000.0)
+        cov = F.coverage_md("2026-12-26", [r])
+        self.assertIn("пересмотрено кварталов года 1", cov)
+        self.assertIn("0000000042-26-000005", cov)
+
+    def test_a_year_without_restatements_has_no_such_field(self):
+        rels = four_releases([100, 200, 300, 400])
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps(rels, year_facts(1000000)))
+        self.assertNotIn("restated_quarters", r["quarterly"]["series"]["revenue"]["year_checks"][0])
+
 
 if __name__ == "__main__":
     unittest.main()
