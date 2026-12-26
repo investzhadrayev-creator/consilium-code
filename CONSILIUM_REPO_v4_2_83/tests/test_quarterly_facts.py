@@ -957,5 +957,87 @@ class TestSharesFixOnRepositoryData(unittest.TestCase):
                     self.assertNotIn("splits", c.get("split_adjusted") or {}, t)
 
 
+class TestDerivedOperatingIncome(unittest.TestCase):
+    """#1316: операционная прибыль из строк отчёта, два способа, сверка 0,5 %; банк -- именованный отказ."""
+    PT = "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest"
+    IPRD = "ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff"
+
+    def _fx(self, pretax=None, nonop="default", **over):
+        us = {
+            "CostOfGoodsAndServicesSold": ("USD", flow_rows(20, 22, 24, 92, 66)),
+            "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost": ("USD", flow_rows(10, 11, 12, 46, 33)),
+            self.IPRD: ("USD", flow_rows(5, 5, 5, 20, 15)),
+            "SellingGeneralAndAdministrativeExpense": ("USD", flow_rows(15, 16, 17, 65, 48)),
+            self.PT: ("USD", pretax or flow_rows(48, 53, 58, 225, 159)),
+        }
+        if nonop == "default":
+            us["NonoperatingIncomeExpense"] = ("USD", flow_rows(-2, -3, -4, -12, -9))
+        elif nonop is not None:
+            us["NonoperatingIncomeExpense"] = ("USD", nonop)
+        us.update(over)
+        return base_facts(**{"RevenueFromContractWithCustomerExcludingAssessedTax": ("USD", flow_rows(100, 110, 120, 460, 330)), **us})
+
+    def _oi(self, fx, end=Q1E):
+        return qby(run(fx), end)["fields"]["operating_income"]
+
+    def test_filled_from_report_lines_with_both_legs_and_cost_lines_named(self):
+        v = self._oi(self._fx())
+        self.assertEqual((v["value"], v["method"], v["tag"]), (50, "derived_operating_income", "derived_operating_income"))
+        d = v["derivation"]
+        self.assertEqual((d["value_leg"]["value"], d["check_leg"]["value"], d["diff_pct"]), (50, 50, 0.0))
+        self.assertTrue(d["acquired_ipr_and_d_included"])
+        self.assertIn(self.IPRD, [t for l in d["operating_cost_lines"] for t in l["tags"]])
+        self.assertTrue(all(t["accns"] for t in d["value_leg"]["terms"] + d["check_leg"]["terms"]))
+        self.assertEqual(v["accns"], [ACC["Q1"]])
+
+    def test_fourth_quarter_is_derived_from_year_minus_nine_months_terms(self):
+        v = self._oi(self._fx(), Q4E)
+        self.assertEqual((v["value"], v["method"]), (69, "derived_operating_income"))
+        self.assertEqual(sorted(set(v["accns"])), sorted({ACC["Q3"], ACC["FY"]}))
+
+    def test_first_filed_is_the_latest_of_the_summands(self):
+        late = [fact(Q1S, Q1E, -2, "Q1", filed="2024-07-01")] + flow_rows(-2, -3, -4, -12, -9)[1:]
+        v = self._oi(self._fx(nonop=late))
+        self.assertEqual(v["first_filed"], "2024-07-01")
+        self.assertNotEqual(v["first_filed"], FILED["Q1"])
+
+    def test_legs_that_disagree_give_named_refusal_not_a_number(self):
+        bad = [fact(Q1S, Q1E, -20, "Q1")] + flow_rows(-2, -3, -4, -12, -9)[1:]
+        v = self._oi(self._fx(nonop=bad))
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], "derived_operating_income_mismatch")
+
+    def test_tolerance_is_half_a_percent(self):
+        ok = self._oi(self._fx(pretax=[fact(Q1S, Q1E, 48.2, "Q1")] + flow_rows(48, 53, 58, 225, 159)[1:]))
+        self.assertEqual(ok["value"], 50)
+        no = self._oi(self._fx(pretax=[fact(Q1S, Q1E, 48.3, "Q1")] + flow_rows(48, 53, 58, 225, 159)[1:]))
+        self.assertNotIn("value", no)
+
+    def test_no_second_method_is_refusal_never_zero_or_one_leg(self):
+        v = self._oi(self._fx(nonop=None))
+        self.assertNotIn("value", v)
+        self.assertIn("второго способа нет", v["refusal"]["reason"])
+
+    def test_reported_operating_income_is_never_replaced(self):
+        v = self._oi(self._fx(OperatingIncomeLoss=("USD", flow_rows(1, 2, 3, 10, 6))))
+        self.assertEqual((v["value"], v["method"]), (1, "reported"))
+
+    def test_bank_is_named_refusal_and_pretax_is_filled(self):
+        fx = self._fx(NoninterestExpense=("USD", flow_rows(7, 8, 9, 40, 24)))
+        q = qby(run(fx), Q1E)["fields"]
+        self.assertNotIn("value", q["operating_income"])
+        self.assertEqual(q["operating_income"]["refusal"]["name"], "bank_operating_income_not_reported")
+        self.assertIn("банк: операционная прибыль не подаётся", q["operating_income"]["refusal"]["reason"])
+        self.assertEqual(q["pretax_income"]["value"], 48)
+
+    def test_missing_per_share_pair_is_named_not_filled(self):
+        fx = self._fx(NetIncomeLoss=("USD", flow_rows(5, 6, 7, 26, 18)))
+        q = qby(run(fx), Q1E)["fields"]
+        for k in ("eps_diluted", "shares_diluted"):
+            self.assertNotIn("value", q[k])
+            self.assertEqual(q[k]["refusal"]["name"], "per_share_not_reported_without_breakdown")
+
+
+
 if __name__ == "__main__":
     unittest.main()

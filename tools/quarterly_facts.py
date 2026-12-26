@@ -42,6 +42,15 @@ first_filed слагаемых (день, когда число впервые �
 меньше запрошенных, кварталов раньше самого раннего просто нет (не отказы по полям), это видно в сводке
 покрытия («Кварталов в сетке», «Самый ранний квартал»).
 
+derived_operating_income (#1316) -- операционная прибыль, которой нет в отчёте отдельной строкой (LLY, ASTS): считается из
+СТРОК ТОГО ЖЕ отчёта двумя независимыми способами, число выдаётся только если они сошлись в пределах 0,5 %:
+  значение = выручка - расходы (CostsAndExpenses, либо себестоимость + OperatingExpenses, либо перечисленные строки:
+             себестоимость, НИОКР, приобретённые НИОКР в процессе, коммерческие и общие, реструктуризация);
+  проверка = прибыль до налога - NonoperatingIncomeExpense.
+Не сошлись / нет второго способа -- именованный отказ, подстановки нет. Банки (процентные и непроцентные строки без итога
+«операционная прибыль») не вычисляются: отказ bank_operating_income_not_reported. Работает только там, где отчётный тег
+отказал («нет факта за период», «нет ни одного факта по тегам»): заполненные значения не меняются.
+
 Решения, принятые здесь (подробности -- в описании PR):
   * Один тег на поле на компанию (тег, покрывающий больше кварталов; при равенстве -- по приоритету
     таблицы). Подмешивания другого тега в соседний квартал нет: это тот же дефект «шва», что
@@ -114,7 +123,11 @@ QDAYS = 91.3125
 
 
 class Refuse(Exception):
-    """Именованный отказ: причина обязательна, значения нет."""
+    """Именованный отказ: причина обязательна, значения нет. name -- машинное имя вида отказа (необязательно)."""
+
+    def __init__(self, msg, name=None):
+        super().__init__(msg)
+        self.name = name
 
 
 def _d(s):
@@ -443,6 +456,210 @@ def _seams_report(field, plan, used_dates):
     return sorted(out, key=lambda x: x["date"])
 
 
+# ---------------------------------------------------------------------------------------------
+# Расчётная операционная прибыль (#1316). Только для кварталов, где отчётный тег OperatingIncomeLoss отказал.
+DERIVED = "derived_operating_income"
+DERIVE_TOL = 0.005                    # два способа обязаны сойтись в пределах 0,5 %
+NONOP_TAG = "NonoperatingIncomeExpense"
+COST_TOTAL_TAG = "CostsAndExpenses"
+OPEX_TOTAL_TAG = "OperatingExpenses"
+COST_OF_REVENUE_TAGS = ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices"]
+# Строки расходов для способа «перечисленные строки»: (имя строки, варианты; вариант = все теги вместе).
+# Вариант берётся первый, у которого есть значения по ВСЕМ его тегам за квартал. Строки необязательны:
+# пропущенная строка не подставляется нулём -- сверка с вторым способом тогда не сойдётся и будет отказ.
+COST_LINES = [
+    ("cost_of_revenue", [[t] for t in COST_OF_REVENUE_TAGS]),
+    ("research_and_development", [["ResearchAndDevelopmentExpense"],
+                                  ["ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost",
+                                   "ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff"]]),
+    ("selling_general_administrative", [["SellingGeneralAndAdministrativeExpense"],
+                                       ["SellingAndMarketingExpense", "GeneralAndAdministrativeExpense"]]),
+    ("restructuring_impairment", [["RestructuringSettlementAndImpairmentProvisions"], ["RestructuringCharges"]]),
+]
+ACQUIRED_IPRD_TAG = "ResearchAndDevelopmentAssetAcquiredOtherThanThroughBusinessCombinationWrittenOff"
+# Признаки банка: строки отчёта о прибылях, которых у небанков нет. Если хотя бы одна подана за период квартала --
+# операционной прибыли в обычном смысле у компании нет.
+BANK_TAGS = ["NoninterestExpense", "InterestExpenseDeposits", "InterestIncomeExpenseAfterProvisionForLoanLoss"]
+NO_FACT_PREFIXES = ("нет факта за период", "нет ни одного факта по тегам", "нет значения за")
+
+
+def _aux(facts, cache, tag):
+    if tag not in cache:
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "aux")
+        cache[tag] = _Series(rows, False)
+    return cache[tag]
+
+
+def _aux_term(facts, cache, tag, e):
+    """(res, qstart) квартала по вспомогательному тегу либо Refuse (в т. ч. «нет тега»)."""
+    ser = _aux(facts, cache, tag)
+    if not ser.by:
+        raise Refuse("нет тега %s" % tag)
+    return _flow_value(ser, tag, "operating_income", e)
+
+
+def _is_bank(facts, cache, e):
+    """Тег-признак банка, поданный за период с концом e (любой длины), либо None."""
+    for tag in BANK_TAGS:
+        if any(f["end"] == e for f in _aux(facts, cache, tag).dur()):
+            return tag
+    return None
+
+
+def _leaves(res, component, sign, leg):
+    out = []
+    for src in res["sources"]:
+        k = -1 if src.get("role") == "subtrahend" else 1
+        out.append(dict(src, component=component, sign=sign * k, leg=leg))
+    return out
+
+
+def _term_json(component, res, sign):
+    return {"component": component, "tag": res["sources"][0]["tag"], "sign": sign, "value": res["value"],
+            "method": res["method"], "accns": [s_["accn"] for s_ in res["sources"]]}
+
+
+def _derive_operating_income(facts, cache, e, cells):
+    """Операционная прибыль квартала e из строк отчёта: два способа, сверка 0,5 %. -> res (как у других чисел)
+    либо Refuse. Нет всех слагаемых любого способа -- Refuse, ноль не подставляется."""
+    rev, pre = cells.get(("revenue", e)), cells.get(("pretax_income", e))
+    if not rev or "value" not in rev:
+        raise Refuse("нет выручки за квартал")
+    # способ-проверка: прибыль до налога минус прочие неоперационные доходы/расходы
+    if not pre or "value" not in pre:
+        raise Refuse("нет прибыли до налога за квартал: второго способа нет")
+    try:
+        nonop, nq = _aux_term(facts, cache, NONOP_TAG, e)
+    except Refuse as r:
+        raise Refuse("второго способа нет (%s: %s)" % (NONOP_TAG, r))
+    # способ-значение: выручка минус расходы
+    terms, lines, variant = [("revenue", rev, 1)], [], None
+    try:
+        tot, _q = _aux_term(facts, cache, COST_TOTAL_TAG, e)
+        terms.append((COST_TOTAL_TAG, tot, -1))
+        variant, lines = "revenue_minus_CostsAndExpenses", [{"line": "costs_and_expenses", "tags": [COST_TOTAL_TAG], "value": tot["value"]}]
+    except Refuse:
+        try:
+            opx, _q = _aux_term(facts, cache, OPEX_TOTAL_TAG, e)
+        except Refuse:
+            opx = None
+        if opx is not None:
+            for t in COST_OF_REVENUE_TAGS:
+                try:
+                    cr, _q = _aux_term(facts, cache, t, e)
+                except Refuse:
+                    continue
+                terms.append((t, cr, -1))
+                lines.append({"line": "cost_of_revenue", "tags": [t], "value": cr["value"]})
+                break
+            terms.append((OPEX_TOTAL_TAG, opx, -1))
+            lines.append({"line": "operating_expenses", "tags": [OPEX_TOTAL_TAG], "value": opx["value"]})
+            variant = "revenue_minus_cost_of_revenue_minus_OperatingExpenses" if len(lines) == 2 else "revenue_minus_OperatingExpenses"
+        else:
+            for name, alts in COST_LINES:
+                for alt in alts:
+                    try:
+                        got = [(t, _aux_term(facts, cache, t, e)[0]) for t in alt]
+                    except Refuse:
+                        continue
+                    for t, g in got:
+                        terms.append((t, g, -1))
+                    lines.append({"line": name, "tags": list(alt), "value": sum(g["value"] for _t, g in got)})
+                    break
+            if not any(l["line"] != "cost_of_revenue" for l in lines):
+                raise Refuse("строк расходов (НИОКР, коммерческие и общие, итога расходов) в отчёте нет")
+            variant = "revenue_minus_listed_cost_lines"
+    value = sum(sg * r_["value"] for _c, r_, sg in terms)
+    check = pre["value"] - nonop["value"]
+    # периоды всех слагаемых совпадают (иначе складываем разные кварталы)
+    qs = {rev["period_start"]} | {_q for _q in [nq]}
+    if len({q for q in qs if q}) > 1:
+        raise Refuse("слагаемые относятся к кварталам разной длины")
+    base = max(abs(value), abs(check))
+    diff = abs(value - check)
+    if diff > DERIVE_TOL * base:
+        raise Refuse("два способа расчёта операционной прибыли не сошлись: выручка минус расходы (%s) = %s, прибыль до налога "
+                     "минус неоперационные статьи = %s (расхождение %.2f %% при допуске 0,5 %%): число не выдаётся"
+                     % (variant, value, check, 100.0 * diff / base if base else 0.0),
+                     name="derived_operating_income_mismatch")
+    sources = []
+    for comp, r_, sg in terms:
+        sources += _leaves(r_, comp, sg, "value")
+    sources += _leaves(pre, "pretax_income", 1, "check") + _leaves(nonop, NONOP_TAG, -1, "check")
+    deriv = {"value_leg": {"formula": variant, "terms": [_term_json(c, r_, sg) for c, r_, sg in terms], "value": value},
+             "check_leg": {"formula": "pretax_income - %s" % NONOP_TAG,
+                           "terms": [_term_json("pretax_income", pre, 1), _term_json(NONOP_TAG, nonop, -1)], "value": check},
+             "diff_pct": round(100.0 * diff / base, 6) if base else 0.0, "tolerance_pct": 100 * DERIVE_TOL,
+             "operating_cost_lines": lines,
+             "acquired_ipr_and_d_included": any(ACQUIRED_IPRD_TAG in l["tags"] for l in lines)}
+    return {"value": value, "method": DERIVED, "sources": sources, "derivation": deriv,
+            "period_start": rev["period_start"], "period_end": e}
+
+
+def _absence_note(facts, field, e):
+    """Пояснение к отказу «нет факта за период»: что в отчётности по тегам поля есть вообще."""
+    best_q, best_a = None, None
+    for tag in TAGS[field]:
+        rows, _u = _unit_rows(facts, "us-gaap", tag, field)
+        for f in rows:
+            if not _forms_ok(f) or f.get("val") is None or not f.get("end") or not f.get("start"):
+                continue
+            k = _idx(ef._days(f["start"], f["end"]))
+            if k == 1 and (best_q is None or f["end"] > best_q[0]):
+                best_q = (f["end"], tag, f.get("accn"))
+            elif k == 4 and (best_a is None or f["end"] > best_a[0]):
+                best_a = (f["end"], tag, f.get("accn"), f["start"], f["val"])
+    if best_q and best_q[0] < e:
+        return ("; тег %s подан без разреза за кварталы только до %s (accn %s), позже его в отчётности нет: возможно, "
+                "число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
+                % (best_q[1], best_q[0], best_q[2]))
+    if not best_q and best_a:
+        return ("; тег %s подан без разреза только за годовые периоды (последний %s..%s, accn %s): квартальных значений нет"
+                % (best_a[1], best_a[3], best_a[0], best_a[2]))
+    return ""
+
+
+MULTI_CLASS_NAME = "per_share_not_reported_without_breakdown"
+
+
+def _post_cells(facts, grid, cells):
+    """Второй проход по ячейкам: операционная прибыль (банк / расчёт / причина), причины отказов по акциям."""
+    cache = {}
+    for e in grid:
+        if e is None:
+            continue
+        c = cells[("operating_income", e)]
+        if "refusal" in c and c["refusal"].startswith(NO_FACT_PREFIXES):
+            orig = c["refusal"]
+            bank = _is_bank(facts, cache, e)
+            if bank:
+                cells[("operating_income", e)] = {
+                    "refusal": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная "
+                               "прибыль» нет; признак: %s за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income" % bank,
+                    "name": "bank_operating_income_not_reported"}
+            else:
+                try:
+                    cells[("operating_income", e)] = _derive_operating_income(facts, cache, e, cells)
+                except Refuse as r:
+                    if r.name:
+                        cells[("operating_income", e)] = {"refusal": str(r), "name": r.name}
+                    else:
+                        cells[("operating_income", e)] = {"refusal": "%s; вычислить из строк отчёта нельзя: %s" % (orig, r)}
+        for field in FLOW_FIELDS:
+            c = cells[(field, e)]
+            if "refusal" in c and c["refusal"].startswith("нет факта за период") and field != "operating_income":
+                c["refusal"] += _absence_note(facts, field, e)
+        eps, sh = cells[("eps_diluted", e)], cells[("shares_diluted", e)]
+        if ("refusal" in eps and "refusal" in sh and eps["refusal"].startswith(NO_FACT_PREFIXES)
+                and sh["refusal"].startswith(NO_FACT_PREFIXES + ("среднее число акций за квартал",)) and "value" in cells[("net_income", e)]):
+            note = ("; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по "
+                    "классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании "
+                    "не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя")
+            for f_ in ("eps_diluted", "shares_diluted"):
+                cells[(f_, e)]["refusal"] += note
+                cells[(f_, e)]["name"] = MULTI_CLASS_NAME
+
+
 def _grid(facts, n):
     """Концы кварталов: все концы 80-100-дневных фактов, годовых периодов и балансовых дат по
     тегам инструмента. Дыра между соседними концами > 110 дней даёт кварталы-пустышки (end=None)."""
@@ -520,6 +737,20 @@ def _first_of(res):
     слагаемых (день, когда число впервые можно было посчитать); accn/form -- той подачи; значение
     считается тем же способом (вычитание / сумма частей долга), что и текущее."""
     srcs = res["sources"]
+    if res["method"] == DERIVED:
+        # слагаемые и ПРОВЕРОЧНЫЙ способ: число впервые можно было выдать, когда поданы все (самая поздняя из first_filed)
+        bad = [s_ for s_ in srcs if "first_filed" not in s_]
+        if bad:
+            return {"first_filed_refusal": "слагаемое %s: %s" % (bad[0].get("component"), bad[0].get("first_filed_refusal") or "нет сведений о первой подаче")}
+        latest = max(srcs, key=lambda s_: s_["first_filed"])
+        out = {"first_filed": latest["first_filed"], "first_accn": latest["first_accn"], "first_form": latest["first_form"]}
+        if any("first_value_refusal" in s_ for s_ in srcs):
+            out["first_value_refusal"] = next(s_["first_value_refusal"] for s_ in srcs if "first_value_refusal" in s_)
+            return out
+        first = sum(s_["sign"] * s_.get("first_value", s_["value"]) for s_ in srcs if s_["leg"] == "value")
+        if first != res["value"]:
+            out["first_value"], out["restated"] = first, True
+        return out
     bad = [s_ for s_ in srcs if "first_filed" not in s_]
     if bad:
         reason = bad[0].get("first_filed_refusal") or "нет сведений о первой подаче"
@@ -546,13 +777,16 @@ def _first_of(res):
 
 
 def _number(res, compact=False):
-    out = {"value": res["value"], "unit": res["sources"][0]["unit"], "tag": res["sources"][0]["tag"],
-           "form": res["sources"][0]["form"], "accn": res["sources"][0]["accn"],
+    top = max(res["sources"], key=lambda s_: s_["filed"] or "") if res["method"] == DERIVED else res["sources"][0]
+    out = {"value": res["value"], "unit": res["sources"][0]["unit"], "tag": DERIVED if res["method"] == DERIVED else top["tag"],
+           "form": top["form"], "accn": top["accn"],
            "filed": max(s["filed"] or "" for s in res["sources"]) or None,
            "period_start": res.get("period_start"), "period_end": res.get("period_end"),
            "method": res["method"]}
     out.update(_first_of(res))
-    out["accns"] = [s["accn"] for s in res["sources"]]
+    out["accns"] = list(dict.fromkeys(s["accn"] for s in res["sources"])) if res["method"] == DERIVED else [s["accn"] for s in res["sources"]]
+    if res.get("derivation"):
+        out["derivation"] = res["derivation"]
     # --compact: у числа «как есть» из одного факта sources дублирует поля самого значения.
     # Расчётные способы и сумма двух частей долга оставляют sources: иначе слагаемые не видны.
     if not (compact and res["method"] == "reported" and len(res["sources"]) == 1):
@@ -675,10 +909,11 @@ def build_company(ticker, as_of, n, deps, compact=False):
                 res["period_start"], res["period_end"] = qs, e
                 cells[(field, e)] = res
             except Refuse as r:
-                cells[(field, e)] = {"refusal": str(r)}
+                cells[(field, e)] = {"refusal": str(r), "name": r.name} if r.name else {"refusal": str(r)}
         starts = [c["period_start"] for (f, ee), c in cells.items() if ee == e and "value" in c and c.get("period_start")]
         qmeta[e] = min(starts) if starts else None
 
+    _post_cells(facts, grid, cells)
     _apply_splits(grid, cells, facts, cik, as_of, deps)
 
     quarters, prev = [], None
@@ -696,7 +931,8 @@ def build_company(ticker, as_of, n, deps, compact=False):
         for field in ALL_FIELDS:
             c = cells[(field, e)]
             if "refusal" in c:
-                fields[field] = {"refusal": {"field": field, "quarter": e, "reason": c["refusal"]}}
+                fields[field] = {"refusal": dict({"field": field, "quarter": e, "reason": c["refusal"]},
+                                                 **({"name": c["name"]} if c.get("name") else {}))}
             else:
                 fields[field] = _number(c, compact)
         quarters.append({"period_start": qs, "period_end": e, "fy": fy, "fp": fp, "fields": fields})
@@ -708,7 +944,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
         used = {}
         for e in grid:
             c = cells.get((field, e)) if e else None
-            if c and "value" in c:
+            if c and "value" in c and c.get("method") != DERIVED:
                 t = c["sources"][0]["tag"]
                 used[t] = min(used.get(t, e), e)
         rep = _seams_report(field, plan, used)
