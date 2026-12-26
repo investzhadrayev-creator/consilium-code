@@ -194,7 +194,7 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2019-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; вычислить из строк отчёта нельзя: нет выручки за квартал"
      }
     },
     "pretax_income": {
@@ -1251,14 +1251,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2020-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2020-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -1685,11 +1687,188 @@
      ]
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2021-06-30",
-      "reason": "нет факта за период"
-     }
+     "value": -23436000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-22-017458",
+     "filed": "2022-08-16",
+     "period_start": "2021-04-01",
+     "period_end": "2021-06-30",
+     "method": "derived_operating_income",
+     "first_filed": "2022-08-16",
+     "first_accn": "0000950170-22-017458",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-22-017458"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_cost_of_revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 2773000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-017458"
+         ]
+        },
+        {
+         "component": "CostOfRevenue",
+         "tag": "CostOfRevenue",
+         "sign": -1,
+         "value": 1112000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-017458"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 25097000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-017458"
+         ]
+        }
+       ],
+       "value": -23436000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -65113000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-017458"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -41677000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-017458"
+         ]
+        }
+       ],
+       "value": -23436000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "cost_of_revenue",
+        "tags": [
+         "CostOfRevenue"
+        ],
+        "value": 1112000
+       },
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 25097000
+       }
+      ],
+      "operating_cost_lines_absent": [],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-017458",
+       "filed": "2022-08-16",
+       "start": "2021-04-01",
+       "end": "2021-06-30",
+       "value": 2773000,
+       "first_filed": "2021-08-16",
+       "first_accn": "0001493152-21-020153",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-017458",
+       "filed": "2022-08-16",
+       "start": "2021-04-01",
+       "end": "2021-06-30",
+       "value": 1112000,
+       "first_filed": "2021-08-16",
+       "first_accn": "0001493152-21-020153",
+       "first_form": "10-Q",
+       "component": "CostOfRevenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-017458",
+       "filed": "2022-08-16",
+       "start": "2021-04-01",
+       "end": "2021-06-30",
+       "value": 25097000,
+       "first_filed": "2021-08-16",
+       "first_accn": "0001493152-21-020153",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-017458",
+       "filed": "2022-08-16",
+       "start": "2021-04-01",
+       "end": "2021-06-30",
+       "value": -65113000,
+       "first_filed": "2022-08-16",
+       "first_accn": "0000950170-22-017458",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-017458",
+       "filed": "2022-08-16",
+       "start": "2021-04-01",
+       "end": "2021-06-30",
+       "value": -41677000,
+       "first_filed": "2021-08-16",
+       "first_accn": "0001493152-21-020153",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -65113000,
@@ -1974,11 +2153,188 @@
      ]
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2021-09-30",
-      "reason": "нет факта за период"
-     }
+     "value": -22765000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-22-025059",
+     "filed": "2022-11-14",
+     "period_start": "2021-07-01",
+     "period_end": "2021-09-30",
+     "method": "derived_operating_income",
+     "first_filed": "2021-11-15",
+     "first_accn": "0001493152-21-028642",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-22-025059"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_cost_of_revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 2450000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-025059"
+         ]
+        },
+        {
+         "component": "CostOfRevenue",
+         "tag": "CostOfRevenue",
+         "sign": -1,
+         "value": 2103000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-025059"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 23112000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-025059"
+         ]
+        }
+       ],
+       "value": -22765000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": 16820000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-025059"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": 39585000,
+         "method": "reported",
+         "accns": [
+          "0000950170-22-025059"
+         ]
+        }
+       ],
+       "value": -22765000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "cost_of_revenue",
+        "tags": [
+         "CostOfRevenue"
+        ],
+        "value": 2103000
+       },
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 23112000
+       }
+      ],
+      "operating_cost_lines_absent": [],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-07-01",
+       "end": "2021-09-30",
+       "value": 2450000,
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-07-01",
+       "end": "2021-09-30",
+       "value": 2103000,
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "CostOfRevenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-07-01",
+       "end": "2021-09-30",
+       "value": 23112000,
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-07-01",
+       "end": "2021-09-30",
+       "value": 16820000,
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-07-01",
+       "end": "2021-09-30",
+       "value": 39585000,
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": 16820000,
@@ -2321,11 +2677,284 @@
      ]
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2021-12-31",
-      "reason": "нет факта за период"
-     }
+     "value": -28481000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-K",
+     "accn": "0000950170-23-011124",
+     "filed": "2023-03-31",
+     "period_start": "2021-10-01",
+     "period_end": "2021-12-31",
+     "method": "derived_operating_income",
+     "first_filed": "2022-03-31",
+     "first_accn": "0000950170-22-005212",
+     "first_form": "10-K",
+     "accns": [
+      "0000950170-23-011124",
+      "0000950170-22-025059"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_cost_of_revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 6220000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0000950170-23-011124",
+          "0000950170-22-025059"
+         ]
+        },
+        {
+         "component": "CostOfRevenue",
+         "tag": "CostOfRevenue",
+         "sign": -1,
+         "value": 3441000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0000950170-23-011124",
+          "0000950170-22-025059"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 31260000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0000950170-23-011124",
+          "0000950170-22-025059"
+         ]
+        }
+       ],
+       "value": -28481000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -12545000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0000950170-23-011124",
+          "0000950170-22-025059"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": 15936000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0000950170-23-011124",
+          "0000950170-22-025059"
+         ]
+        }
+       ],
+       "value": -28481000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "cost_of_revenue",
+        "tags": [
+         "CostOfRevenue"
+        ],
+        "value": 3441000
+       },
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 31260000
+       }
+      ],
+      "operating_cost_lines_absent": [],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-23-011124",
+       "filed": "2023-03-31",
+       "start": "2021-01-01",
+       "end": "2021-12-31",
+       "value": 12405000,
+       "role": "minuend",
+       "first_filed": "2022-03-31",
+       "first_accn": "0000950170-22-005212",
+       "first_form": "10-K",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-01-01",
+       "end": "2021-09-30",
+       "value": 6185000,
+       "role": "subtrahend",
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-23-011124",
+       "filed": "2023-03-31",
+       "start": "2021-01-01",
+       "end": "2021-12-31",
+       "value": 7563000,
+       "role": "minuend",
+       "first_filed": "2022-03-31",
+       "first_accn": "0000950170-22-005212",
+       "first_form": "10-K",
+       "component": "CostOfRevenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-01-01",
+       "end": "2021-09-30",
+       "value": 4122000,
+       "role": "subtrahend",
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "CostOfRevenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-23-011124",
+       "filed": "2023-03-31",
+       "start": "2021-01-01",
+       "end": "2021-12-31",
+       "value": 91588000,
+       "role": "minuend",
+       "first_filed": "2022-03-31",
+       "first_accn": "0000950170-22-005212",
+       "first_form": "10-K",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-01-01",
+       "end": "2021-09-30",
+       "value": 60328000,
+       "role": "subtrahend",
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-23-011124",
+       "filed": "2023-03-31",
+       "start": "2021-01-01",
+       "end": "2021-12-31",
+       "value": -72930000,
+       "role": "minuend",
+       "first_filed": "2022-03-31",
+       "first_accn": "0000950170-22-005212",
+       "first_form": "10-K",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-01-01",
+       "end": "2021-09-30",
+       "value": -60385000,
+       "role": "subtrahend",
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": -1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-23-011124",
+       "filed": "2023-03-31",
+       "start": "2021-01-01",
+       "end": "2021-12-31",
+       "value": 13816000,
+       "role": "minuend",
+       "first_filed": "2022-03-31",
+       "first_accn": "0000950170-22-005212",
+       "first_form": "10-K",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-22-025059",
+       "filed": "2022-11-14",
+       "start": "2021-01-01",
+       "end": "2021-09-30",
+       "value": -2120000,
+       "role": "subtrahend",
+       "first_filed": "2021-11-15",
+       "first_accn": "0001493152-21-028642",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": 1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -12545000,
@@ -2427,14 +3056,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2021-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2021-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -2668,11 +3299,188 @@
      ]
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2022-03-31",
-      "reason": "нет факта за период"
-     }
+     "value": -32332000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-23-022235",
+     "filed": "2023-05-15",
+     "period_start": "2022-01-01",
+     "period_end": "2022-03-31",
+     "method": "derived_operating_income",
+     "first_filed": "2022-05-16",
+     "first_accn": "0000950170-22-010115",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-23-022235"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_cost_of_revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 2394000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-022235"
+         ]
+        },
+        {
+         "component": "CostOfRevenue",
+         "tag": "CostOfRevenue",
+         "sign": -1,
+         "value": 1986000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-022235"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 32740000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-022235"
+         ]
+        }
+       ],
+       "value": -32332000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -37799000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-022235"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -5467000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-022235"
+         ]
+        }
+       ],
+       "value": -32332000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "cost_of_revenue",
+        "tags": [
+         "CostOfRevenue"
+        ],
+        "value": 1986000
+       },
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 32740000
+       }
+      ],
+      "operating_cost_lines_absent": [],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-022235",
+       "filed": "2023-05-15",
+       "start": "2022-01-01",
+       "end": "2022-03-31",
+       "value": 2394000,
+       "first_filed": "2022-05-16",
+       "first_accn": "0000950170-22-010115",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-022235",
+       "filed": "2023-05-15",
+       "start": "2022-01-01",
+       "end": "2022-03-31",
+       "value": 1986000,
+       "first_filed": "2022-05-16",
+       "first_accn": "0000950170-22-010115",
+       "first_form": "10-Q",
+       "component": "CostOfRevenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-022235",
+       "filed": "2023-05-15",
+       "start": "2022-01-01",
+       "end": "2022-03-31",
+       "value": 32740000,
+       "first_filed": "2022-05-16",
+       "first_accn": "0000950170-22-010115",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-022235",
+       "filed": "2023-05-15",
+       "start": "2022-01-01",
+       "end": "2022-03-31",
+       "value": -37799000,
+       "first_filed": "2022-05-16",
+       "first_accn": "0000950170-22-010115",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-022235",
+       "filed": "2023-05-15",
+       "start": "2022-01-01",
+       "end": "2022-03-31",
+       "value": -5467000,
+       "first_filed": "2022-05-16",
+       "first_accn": "0000950170-22-010115",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -37799000,
@@ -2901,11 +3709,188 @@
      ]
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2022-06-30",
-      "reason": "нет факта за период"
-     }
+     "value": -30342000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-23-042394",
+     "filed": "2023-08-14",
+     "period_start": "2022-04-01",
+     "period_end": "2022-06-30",
+     "method": "derived_operating_income",
+     "first_filed": "2022-08-16",
+     "first_accn": "0000950170-22-017458",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-23-042394"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_cost_of_revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 7264000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-042394"
+         ]
+        },
+        {
+         "component": "CostOfRevenue",
+         "tag": "CostOfRevenue",
+         "sign": -1,
+         "value": 2202000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-042394"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 35404000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-042394"
+         ]
+        }
+       ],
+       "value": -30342000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -7972000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-042394"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": 22370000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-042394"
+         ]
+        }
+       ],
+       "value": -30342000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "cost_of_revenue",
+        "tags": [
+         "CostOfRevenue"
+        ],
+        "value": 2202000
+       },
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 35404000
+       }
+      ],
+      "operating_cost_lines_absent": [],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-042394",
+       "filed": "2023-08-14",
+       "start": "2022-04-01",
+       "end": "2022-06-30",
+       "value": 7264000,
+       "first_filed": "2022-08-16",
+       "first_accn": "0000950170-22-017458",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-042394",
+       "filed": "2023-08-14",
+       "start": "2022-04-01",
+       "end": "2022-06-30",
+       "value": 2202000,
+       "first_filed": "2022-08-16",
+       "first_accn": "0000950170-22-017458",
+       "first_form": "10-Q",
+       "component": "CostOfRevenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-042394",
+       "filed": "2023-08-14",
+       "start": "2022-04-01",
+       "end": "2022-06-30",
+       "value": 35404000,
+       "first_filed": "2022-08-16",
+       "first_accn": "0000950170-22-017458",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-042394",
+       "filed": "2023-08-14",
+       "start": "2022-04-01",
+       "end": "2022-06-30",
+       "value": -7972000,
+       "first_filed": "2022-08-16",
+       "first_accn": "0000950170-22-017458",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-042394",
+       "filed": "2023-08-14",
+       "start": "2022-04-01",
+       "end": "2022-06-30",
+       "value": 22370000,
+       "first_filed": "2022-08-16",
+       "first_accn": "0000950170-22-017458",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -7972000,
@@ -3210,11 +4195,188 @@
      ]
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2022-09-30",
-      "reason": "нет факта за период"
-     }
+     "value": -40480000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-23-063737",
+     "filed": "2023-11-14",
+     "period_start": "2022-07-01",
+     "period_end": "2022-09-30",
+     "method": "derived_operating_income",
+     "first_filed": "2022-11-14",
+     "first_accn": "0000950170-22-025059",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-23-063737"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_cost_of_revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 4168000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-063737"
+         ]
+        },
+        {
+         "component": "CostOfRevenue",
+         "tag": "CostOfRevenue",
+         "sign": -1,
+         "value": 2525000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-063737"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 42123000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-063737"
+         ]
+        }
+       ],
+       "value": -40480000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -31502000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-063737"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": 8978000,
+         "method": "reported",
+         "accns": [
+          "0000950170-23-063737"
+         ]
+        }
+       ],
+       "value": -40480000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "cost_of_revenue",
+        "tags": [
+         "CostOfRevenue"
+        ],
+        "value": 2525000
+       },
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 42123000
+       }
+      ],
+      "operating_cost_lines_absent": [],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-063737",
+       "filed": "2023-11-14",
+       "start": "2022-07-01",
+       "end": "2022-09-30",
+       "value": 4168000,
+       "first_filed": "2022-11-14",
+       "first_accn": "0000950170-22-025059",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "CostOfRevenue",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-063737",
+       "filed": "2023-11-14",
+       "start": "2022-07-01",
+       "end": "2022-09-30",
+       "value": 2525000,
+       "first_filed": "2022-11-14",
+       "first_accn": "0000950170-22-025059",
+       "first_form": "10-Q",
+       "component": "CostOfRevenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-063737",
+       "filed": "2023-11-14",
+       "start": "2022-07-01",
+       "end": "2022-09-30",
+       "value": 42123000,
+       "first_filed": "2022-11-14",
+       "first_accn": "0000950170-22-025059",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-063737",
+       "filed": "2023-11-14",
+       "start": "2022-07-01",
+       "end": "2022-09-30",
+       "value": -31502000,
+       "first_filed": "2022-11-14",
+       "first_accn": "0000950170-22-025059",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-23-063737",
+       "filed": "2023-11-14",
+       "start": "2022-07-01",
+       "end": "2022-09-30",
+       "value": 8978000,
+       "first_filed": "2022-11-14",
+       "first_accn": "0000950170-22-025059",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -31502000,
@@ -3586,7 +4748,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2022-12-31",
-      "reason": "нет факта за период"
+      "reason": "два способа расчёта операционной прибыли не сошлись: выручка минус расходы (revenue_minus_cost_of_revenue_minus_OperatingExpenses) = -49321000, прибыль до налога минус неоперационные статьи = -42607000 (расхождение 13.61 % при допуске 0,5 %); строк расходов нет в отчёте: нет; число не выдаётся",
+      "name": "derived_operating_income_mismatch"
      }
     },
     "pretax_income": {
@@ -3689,14 +4852,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2022-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2022-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -3929,7 +5094,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-03-31",
-      "reason": "нет факта за период"
+      "reason": "два способа расчёта операционной прибыли не сошлись: выручка минус расходы (revenue_minus_cost_of_revenue_minus_OperatingExpenses) = -42060000, прибыль до налога минус неоперационные статьи = -44454000 (расхождение 5.39 % при допуске 0,5 %); строк расходов нет в отчёте: нет; число не выдаётся",
+      "name": "derived_operating_income_mismatch"
      }
     },
     "pretax_income": {
@@ -3970,14 +5136,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2023-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2023-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -4114,7 +5282,7 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; вычислить из строк отчёта нельзя: нет выручки за квартал"
      }
     },
     "pretax_income": {
@@ -4155,14 +5323,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2023-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2023-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -4363,7 +5533,7 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; вычислить из строк отчёта нельзя: нет выручки за квартал"
      }
     },
     "pretax_income": {
@@ -4404,14 +5574,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2023-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2023-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -4639,7 +5811,7 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; вычислить из строк отчёта нельзя: нет выручки за квартал"
      }
     },
     "pretax_income": {
@@ -4742,14 +5914,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2023-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2023-12-31",
-      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет"
+      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -4980,15 +6154,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2024-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2024-03-31",
-      "reason": "нет факта за период"
-     }
+     "value": -55500000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-25-069403",
+     "filed": "2025-05-12",
+     "period_start": "2024-01-01",
+     "period_end": "2024-03-31",
+     "method": "derived_operating_income",
+     "first_filed": "2024-05-15",
+     "first_accn": "0000950170-24-060499",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-25-069403"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 500000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-069403"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 56000000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-069403"
+         ]
+        }
+       ],
+       "value": -55500000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -39510000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-069403"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": 15990000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-069403"
+         ]
+        }
+       ],
+       "value": -55500000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 56000000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-069403",
+       "filed": "2025-05-12",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 500000,
+       "first_filed": "2024-05-15",
+       "first_accn": "0000950170-24-060499",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-069403",
+       "filed": "2025-05-12",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 56000000,
+       "first_filed": "2024-05-15",
+       "first_accn": "0000950170-24-060499",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-069403",
+       "filed": "2025-05-12",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": -39510000,
+       "first_filed": "2024-05-15",
+       "first_accn": "0000950170-24-060499",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-069403",
+       "filed": "2025-05-12",
+       "start": "2024-01-01",
+       "end": "2024-03-31",
+       "value": 15990000,
+       "first_filed": "2024-05-15",
+       "first_accn": "0000950170-24-060499",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -39510000,
@@ -5028,14 +6356,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2024-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2024-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -5204,15 +6534,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2024-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2024-06-30",
-      "reason": "нет факта за период"
-     }
+     "value": -62993000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0000950170-25-106627",
+     "filed": "2025-08-11",
+     "period_start": "2024-04-01",
+     "period_end": "2024-06-30",
+     "method": "derived_operating_income",
+     "first_filed": "2024-08-14",
+     "first_accn": "0000950170-24-097099",
+     "first_form": "10-Q",
+     "accns": [
+      "0000950170-25-106627"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 900000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-106627"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 63893000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-106627"
+         ]
+        }
+       ],
+       "value": -62993000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -131119000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-106627"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -68126000,
+         "method": "reported",
+         "accns": [
+          "0000950170-25-106627"
+         ]
+        }
+       ],
+       "value": -62993000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 63893000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-106627",
+       "filed": "2025-08-11",
+       "start": "2024-04-01",
+       "end": "2024-06-30",
+       "value": 900000,
+       "first_filed": "2024-08-14",
+       "first_accn": "0000950170-24-097099",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-106627",
+       "filed": "2025-08-11",
+       "start": "2024-04-01",
+       "end": "2024-06-30",
+       "value": 63893000,
+       "first_filed": "2024-08-14",
+       "first_accn": "0000950170-24-097099",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-106627",
+       "filed": "2025-08-11",
+       "start": "2024-04-01",
+       "end": "2024-06-30",
+       "value": -131119000,
+       "first_filed": "2024-08-14",
+       "first_accn": "0000950170-24-097099",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0000950170-25-106627",
+       "filed": "2025-08-11",
+       "start": "2024-04-01",
+       "end": "2024-06-30",
+       "value": -68126000,
+       "first_filed": "2024-08-14",
+       "first_accn": "0000950170-24-097099",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -131119000,
@@ -5252,7 +6736,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2024-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -5500,15 +6984,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2024-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2024-09-30",
-      "reason": "нет факта за период"
-     }
+     "value": -65546000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-25-274391",
+     "filed": "2025-11-10",
+     "period_start": "2024-07-01",
+     "period_end": "2024-09-30",
+     "method": "derived_operating_income",
+     "first_filed": "2024-11-14",
+     "first_accn": "0000950170-24-127101",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-25-274391"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 1100000,
+         "method": "reported",
+         "accns": [
+          "0001193125-25-274391"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 66646000,
+         "method": "reported",
+         "accns": [
+          "0001193125-25-274391"
+         ]
+        }
+       ],
+       "value": -65546000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -302434000,
+         "method": "reported",
+         "accns": [
+          "0001193125-25-274391"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -236888000,
+         "method": "reported",
+         "accns": [
+          "0001193125-25-274391"
+         ]
+        }
+       ],
+       "value": -65546000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 66646000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 1100000,
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": 66646000,
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": -302434000,
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-07-01",
+       "end": "2024-09-30",
+       "value": -236888000,
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -302434000,
@@ -5548,7 +7186,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2024-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -5829,15 +7467,248 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2024-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2024-12-31",
-      "reason": "нет факта за период"
-     }
+     "value": -58724000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-K",
+     "accn": "0001780312-26-000006",
+     "filed": "2026-03-02",
+     "period_start": "2024-10-01",
+     "period_end": "2024-12-31",
+     "method": "derived_operating_income",
+     "first_filed": "2025-03-03",
+     "first_accn": "0000950170-25-030909",
+     "first_form": "10-K",
+     "first_value_refusal": "в самую раннюю дату подачи поданы два разных значения: однозначного первого значения нет",
+     "accns": [
+      "0001780312-26-000006",
+      "0001193125-25-274391"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 1918000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-25-274391"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 60642000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-25-274391"
+         ]
+        }
+       ],
+       "value": -58724000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -51940000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-25-274391"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": 6784000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-25-274391"
+         ]
+        }
+       ],
+       "value": -58724000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 60642000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2024-01-01",
+       "end": "2024-12-31",
+       "value": 4418000,
+       "role": "minuend",
+       "first_filed": "2025-03-03",
+       "first_accn": "0000950170-25-030909",
+       "first_form": "10-K",
+       "first_value_refusal": "в самую раннюю дату подачи поданы два разных значения: однозначного первого значения нет",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-01-01",
+       "end": "2024-09-30",
+       "value": 2500000,
+       "role": "subtrahend",
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2024-01-01",
+       "end": "2024-12-31",
+       "value": 247180000,
+       "role": "minuend",
+       "first_filed": "2025-03-03",
+       "first_accn": "0000950170-25-030909",
+       "first_form": "10-K",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-01-01",
+       "end": "2024-09-30",
+       "value": 186538000,
+       "role": "subtrahend",
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2024-01-01",
+       "end": "2024-12-31",
+       "value": -525002000,
+       "role": "minuend",
+       "first_filed": "2025-03-03",
+       "first_accn": "0000950170-25-030909",
+       "first_form": "10-K",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-01-01",
+       "end": "2024-09-30",
+       "value": -473062000,
+       "role": "subtrahend",
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": -1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2024-01-01",
+       "end": "2024-12-31",
+       "value": -282240000,
+       "role": "minuend",
+       "first_filed": "2025-03-03",
+       "first_accn": "0000950170-25-030909",
+       "first_form": "10-K",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-25-274391",
+       "filed": "2025-11-10",
+       "start": "2024-01-01",
+       "end": "2024-09-30",
+       "value": -289024000,
+       "role": "subtrahend",
+       "first_filed": "2024-11-14",
+       "first_accn": "0000950170-24-127101",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": 1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -51940000,
@@ -5939,14 +7810,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2024-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2024-12-31",
-      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет"
+      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -6197,15 +8070,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2025-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2025-03-31",
-      "reason": "нет факта за период"
-     }
+     "value": -62963000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-216950",
+     "filed": "2026-05-11",
+     "period_start": "2025-01-01",
+     "period_end": "2025-03-31",
+     "method": "derived_operating_income",
+     "first_filed": "2025-05-12",
+     "first_accn": "0000950170-25-069403",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-26-216950"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 718000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 63681000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        }
+       ],
+       "value": -62963000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -63460000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -497000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        }
+       ],
+       "value": -62963000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 63681000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": 718000,
+       "first_filed": "2025-05-12",
+       "first_accn": "0000950170-25-069403",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": 63681000,
+       "first_filed": "2025-05-12",
+       "first_accn": "0000950170-25-069403",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": -63460000,
+       "first_filed": "2025-05-12",
+       "first_accn": "0000950170-25-069403",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2025-01-01",
+       "end": "2025-03-31",
+       "value": -497000,
+       "first_filed": "2025-05-12",
+       "first_accn": "0000950170-25-069403",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -63460000,
@@ -6245,7 +8272,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2025-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -6431,15 +8458,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2025-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2025-06-30",
-      "reason": "нет факта за период"
-     }
+     "value": -72797000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-342550",
+     "filed": "2026-08-10",
+     "period_start": "2025-04-01",
+     "period_end": "2025-06-30",
+     "method": "derived_operating_income",
+     "first_filed": "2025-08-11",
+     "first_accn": "0000950170-25-106627",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-26-342550"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 1156000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 73953000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        }
+       ],
+       "value": -72797000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -135161000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -62364000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        }
+       ],
+       "value": -72797000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 73953000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2025-04-01",
+       "end": "2025-06-30",
+       "value": 1156000,
+       "first_filed": "2025-08-11",
+       "first_accn": "0000950170-25-106627",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2025-04-01",
+       "end": "2025-06-30",
+       "value": 73953000,
+       "first_filed": "2025-08-11",
+       "first_accn": "0000950170-25-106627",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2025-04-01",
+       "end": "2025-06-30",
+       "value": -135161000,
+       "first_filed": "2025-08-11",
+       "first_accn": "0000950170-25-106627",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2025-04-01",
+       "end": "2025-06-30",
+       "value": -62364000,
+       "first_filed": "2025-08-11",
+       "first_accn": "0000950170-25-106627",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -135161000,
@@ -6479,7 +8660,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2025-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -6727,15 +8908,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2025-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2025-09-30",
-      "reason": "нет факта за период"
-     }
+     "value": -79676000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-453759",
+     "filed": "2026-11-09",
+     "period_start": "2025-07-01",
+     "period_end": "2025-09-30",
+     "method": "derived_operating_income",
+     "first_filed": "2025-11-10",
+     "first_accn": "0001193125-25-274391",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-26-453759"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 14739000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 94415000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        }
+       ],
+       "value": -79676000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -163453000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -83777000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        }
+       ],
+       "value": -79676000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 94415000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 14739000,
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": 94415000,
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": -163453000,
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-07-01",
+       "end": "2025-09-30",
+       "value": -83777000,
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -163453000,
@@ -6775,7 +9110,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2025-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -7074,15 +9409,246 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2025-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2025-12-31",
-      "reason": "нет факта за период"
-     }
+     "value": -72277000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-453759",
+     "filed": "2026-11-09",
+     "period_start": "2025-10-01",
+     "period_end": "2025-12-31",
+     "method": "derived_operating_income",
+     "first_filed": "2026-03-02",
+     "first_accn": "0001780312-26-000006",
+     "first_form": "10-K",
+     "accns": [
+      "0001780312-26-000006",
+      "0001193125-26-453759"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 54305000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-26-453759"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 126582000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-26-453759"
+         ]
+        }
+       ],
+       "value": -72277000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -95039000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-26-453759"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -22762000,
+         "method": "fy_minus_9m",
+         "accns": [
+          "0001780312-26-000006",
+          "0001193125-26-453759"
+         ]
+        }
+       ],
+       "value": -72277000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 126582000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2025-01-01",
+       "end": "2025-12-31",
+       "value": 70918000,
+       "role": "minuend",
+       "first_filed": "2026-03-02",
+       "first_accn": "0001780312-26-000006",
+       "first_form": "10-K",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-01-01",
+       "end": "2025-09-30",
+       "value": 16613000,
+       "role": "subtrahend",
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2025-01-01",
+       "end": "2025-12-31",
+       "value": 358631000,
+       "role": "minuend",
+       "first_filed": "2026-03-02",
+       "first_accn": "0001780312-26-000006",
+       "first_form": "10-K",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-01-01",
+       "end": "2025-09-30",
+       "value": 232049000,
+       "role": "subtrahend",
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2025-01-01",
+       "end": "2025-12-31",
+       "value": -457113000,
+       "role": "minuend",
+       "first_filed": "2026-03-02",
+       "first_accn": "0001780312-26-000006",
+       "first_form": "10-K",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-01-01",
+       "end": "2025-09-30",
+       "value": -362074000,
+       "role": "subtrahend",
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": -1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001780312-26-000006",
+       "filed": "2026-03-02",
+       "start": "2025-01-01",
+       "end": "2025-12-31",
+       "value": -169400000,
+       "role": "minuend",
+       "first_filed": "2026-03-02",
+       "first_accn": "0001780312-26-000006",
+       "first_form": "10-K",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2025-01-01",
+       "end": "2025-09-30",
+       "value": -146638000,
+       "role": "subtrahend",
+       "first_filed": "2025-11-10",
+       "first_accn": "0001193125-25-274391",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": 1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -95039000,
@@ -7184,14 +9750,16 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2025-12-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "shares_diluted": {
      "refusal": {
       "field": "shares_diluted",
       "quarter": "2025-12-31",
-      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет"
+      "reason": "среднее число акций за квартал нельзя получить вычитанием годового и девятимесячного; факта «как есть» нет; возможная причина: у компании несколько классов акций -- прибыль на акцию и среднее число акций подаются по классам (с разрезом), companyfacts разрезов не содержит. Число акций одного класса за число акций компании не принимается; полное число (с учётом обмениваемых долей) из этих данных получить нельзя",
+      "name": "per_share_absent_in_companyfacts"
      }
     },
     "ocf": {
@@ -7442,15 +10010,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2026-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2026-03-31",
-      "reason": "нет факта за период"
-     }
+     "value": -149412000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-216950",
+     "filed": "2026-05-11",
+     "period_start": "2026-01-01",
+     "period_end": "2026-03-31",
+     "method": "derived_operating_income",
+     "first_filed": "2026-05-11",
+     "first_accn": "0001193125-26-216950",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-26-216950"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 14735000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 164147000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        }
+       ],
+       "value": -149412000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -248412000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -99000000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-216950"
+         ]
+        }
+       ],
+       "value": -149412000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 164147000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": 14735000,
+       "first_filed": "2026-05-11",
+       "first_accn": "0001193125-26-216950",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": 164147000,
+       "first_filed": "2026-05-11",
+       "first_accn": "0001193125-26-216950",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": -248412000,
+       "first_filed": "2026-05-11",
+       "first_accn": "0001193125-26-216950",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-216950",
+       "filed": "2026-05-11",
+       "start": "2026-01-01",
+       "end": "2026-03-31",
+       "value": -99000000,
+       "first_filed": "2026-05-11",
+       "first_accn": "0001193125-26-216950",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -248412000,
@@ -7490,7 +10212,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2026-03-31",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -7696,15 +10418,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2026-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2026-06-30",
-      "reason": "нет факта за период"
-     }
+     "value": -297577000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-342550",
+     "filed": "2026-08-10",
+     "period_start": "2026-04-01",
+     "period_end": "2026-06-30",
+     "method": "derived_operating_income",
+     "first_filed": "2026-08-10",
+     "first_accn": "0001193125-26-342550",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-26-342550"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 31520000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 329097000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        }
+       ],
+       "value": -297577000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -298806000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -1229000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-342550"
+         ]
+        }
+       ],
+       "value": -297577000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 329097000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2026-04-01",
+       "end": "2026-06-30",
+       "value": 31520000,
+       "first_filed": "2026-08-10",
+       "first_accn": "0001193125-26-342550",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2026-04-01",
+       "end": "2026-06-30",
+       "value": 329097000,
+       "first_filed": "2026-08-10",
+       "first_accn": "0001193125-26-342550",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2026-04-01",
+       "end": "2026-06-30",
+       "value": -298806000,
+       "first_filed": "2026-08-10",
+       "first_accn": "0001193125-26-342550",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-342550",
+       "filed": "2026-08-10",
+       "start": "2026-04-01",
+       "end": "2026-06-30",
+       "value": -1229000,
+       "first_filed": "2026-08-10",
+       "first_accn": "0001193125-26-342550",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -298806000,
@@ -7744,7 +10620,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2026-06-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
@@ -8012,15 +10888,169 @@
      "refusal": {
       "field": "gross_profit",
       "quarter": "2026-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег GrossProfit подан без разреза за кварталы только до 2023-09-30 (accn 0000950170-23-063737), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "operating_income": {
-     "refusal": {
-      "field": "operating_income",
-      "quarter": "2026-09-30",
-      "reason": "нет факта за период"
-     }
+     "value": -168705000,
+     "unit": "USD",
+     "tag": "derived_operating_income",
+     "form": "10-Q",
+     "accn": "0001193125-26-453759",
+     "filed": "2026-11-09",
+     "period_start": "2026-07-01",
+     "period_end": "2026-09-30",
+     "method": "derived_operating_income",
+     "first_filed": "2026-11-09",
+     "first_accn": "0001193125-26-453759",
+     "first_form": "10-Q",
+     "accns": [
+      "0001193125-26-453759"
+     ],
+     "derivation": {
+      "value_leg": {
+       "formula": "revenue_minus_OperatingExpenses",
+       "terms": [
+        {
+         "component": "revenue",
+         "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+         "sign": 1,
+         "value": 42321000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        },
+        {
+         "component": "OperatingExpenses",
+         "tag": "OperatingExpenses",
+         "sign": -1,
+         "value": 211026000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        }
+       ],
+       "value": -168705000
+      },
+      "check_leg": {
+       "formula": "pretax_income - NonoperatingIncomeExpense",
+       "terms": [
+        {
+         "component": "pretax_income",
+         "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+         "sign": 1,
+         "value": -175595000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        },
+        {
+         "component": "NonoperatingIncomeExpense",
+         "tag": "NonoperatingIncomeExpense",
+         "sign": -1,
+         "value": -6890000,
+         "method": "reported",
+         "accns": [
+          "0001193125-26-453759"
+         ]
+        }
+       ],
+       "value": -168705000
+      },
+      "diff_pct": 0.0,
+      "tolerance_pct": 0.5,
+      "operating_cost_lines": [
+       {
+        "line": "operating_expenses",
+        "tags": [
+         "OperatingExpenses"
+        ],
+        "value": 211026000
+       }
+      ],
+      "operating_cost_lines_absent": [
+       {
+        "line": "cost_of_revenue",
+        "tags_tried": [
+         "CostOfRevenue",
+         "CostOfGoodsAndServicesSold",
+         "CostOfGoodsSold",
+         "CostOfServices"
+        ]
+       }
+      ],
+      "acquired_ipr_and_d_included": false
+     },
+     "check_diff_pct": 0.0,
+     "sources": [
+      {
+       "tag": "RevenueFromContractWithCustomerIncludingAssessedTax",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 42321000,
+       "first_filed": "2026-11-09",
+       "first_accn": "0001193125-26-453759",
+       "first_form": "10-Q",
+       "component": "revenue",
+       "sign": 1,
+       "leg": "value"
+      },
+      {
+       "tag": "OperatingExpenses",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": 211026000,
+       "first_filed": "2026-11-09",
+       "first_accn": "0001193125-26-453759",
+       "first_form": "10-Q",
+       "component": "OperatingExpenses",
+       "sign": -1,
+       "leg": "value"
+      },
+      {
+       "tag": "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": -175595000,
+       "first_filed": "2026-11-09",
+       "first_accn": "0001193125-26-453759",
+       "first_form": "10-Q",
+       "component": "pretax_income",
+       "sign": 1,
+       "leg": "check"
+      },
+      {
+       "tag": "NonoperatingIncomeExpense",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-453759",
+       "filed": "2026-11-09",
+       "start": "2026-07-01",
+       "end": "2026-09-30",
+       "value": -6890000,
+       "first_filed": "2026-11-09",
+       "first_accn": "0001193125-26-453759",
+       "first_form": "10-Q",
+       "component": "NonoperatingIncomeExpense",
+       "sign": -1,
+       "leg": "check"
+      }
+     ]
     },
     "pretax_income": {
      "value": -175595000,
@@ -8060,7 +11090,7 @@
      "refusal": {
       "field": "eps_diluted",
       "quarter": "2026-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег EarningsPerShareDiluted подан без разреза за кварталы только до 2022-09-30 (accn 0000950170-22-025059), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "shares_diluted": {
