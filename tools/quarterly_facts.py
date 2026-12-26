@@ -519,10 +519,46 @@ def _term_json(component, res, sign):
             "method": res["method"], "accns": [s_["accn"] for s_ in res["sources"]]}
 
 
+def _term_period_unit_problem(e, ref, name, r_):
+    """None либо текст расхождения периода/единицы слагаемого r_ с опорой ref (выручка квартала e)."""
+    qs = r_.get("period_start")
+    if qs is None or qs != ref["period_start"] or r_.get("period_end", e) != e:
+        return ("период", "%s: %s..%s, у выручки %s..%s" % (name, qs, r_.get("period_end", e), ref["period_start"], e))
+    for s_ in r_["sources"]:
+        role = s_.get("role")
+        if role == "subtrahend":
+            ok = s_.get("start") is not None and s_.get("end") is not None and _plus1(s_["end"]) == qs
+        else:
+            ok = s_.get("end") == e and (role == "minuend" or s_.get("start") == qs) and s_.get("start") is not None
+        if not ok:
+            return ("период", "%s: факт %s..%s (accn %s) не складывается в квартал %s..%s" % (name, s_.get("start"), s_.get("end"), s_.get("accn"), qs, e))
+    return None
+
+
+def _check_terms_period_unit(e, rev, named):
+    """Период (начало и конец) и единица каждого слагаемого обоих способов совпадают с выручкой (named: [(имя, res)])."""
+    units = {s_.get("unit") for s_ in rev["sources"]}
+    if len(units) != 1 or None in units:
+        raise Refuse("единица выручки не определена однозначно (%s): слагаемые не сверить" % sorted(map(str, units)),
+                     name="derived_operating_income_unit_mismatch")
+    unit = next(iter(units))
+    for name, r_ in named:
+        got = {s_.get("unit") for s_ in r_["sources"]}
+        if got != {unit}:
+            raise Refuse("слагаемое %s подано в единице %s, выручка в %s: операционная прибыль не вычисляется" % (name, sorted(map(str, got)), unit),
+                         name="derived_operating_income_unit_mismatch")
+    for name, r_ in named:
+        pr = _term_period_unit_problem(e, rev, name, r_)
+        if pr:
+            raise Refuse("слагаемое %s относится к другому периоду (%s): операционная прибыль не вычисляется" % (pr[1], pr[0]),
+                         name="derived_operating_income_period_mismatch")
+
+
 def _derive_operating_income(facts, cache, e, cells):
     """Операционная прибыль квартала e из строк отчёта: два способа, сверка 0,5 %. -> res (как у других чисел)
     либо Refuse. Нет всех слагаемых любого способа -- Refuse, ноль не подставляется."""
     rev, pre = cells.get(("revenue", e)), cells.get(("pretax_income", e))
+    absent = []                       # строки расходов из списка, которых в отчёте нет (не нули, не пропуск без следа)
     if not rev or "value" not in rev:
         raise Refuse("нет выручки за квартал")
     # способ-проверка: прибыль до налога минус прочие неоперационные доходы/расходы
@@ -530,17 +566,21 @@ def _derive_operating_income(facts, cache, e, cells):
         raise Refuse("нет прибыли до налога за квартал: второго способа нет")
     try:
         nonop, nq = _aux_term(facts, cache, NONOP_TAG, e)
+        nonop["period_start"] = nq
     except Refuse as r:
         raise Refuse("второго способа нет (%s: %s)" % (NONOP_TAG, r))
     # способ-значение: выручка минус расходы
     terms, lines, variant = [("revenue", rev, 1)], [], None
+    qstarts = {}                      # id(res) -> начало квартала слагаемого (из _flow_value)
     try:
         tot, _q = _aux_term(facts, cache, COST_TOTAL_TAG, e)
+        tot["period_start"] = _q
         terms.append((COST_TOTAL_TAG, tot, -1))
         variant, lines = "revenue_minus_CostsAndExpenses", [{"line": "costs_and_expenses", "tags": [COST_TOTAL_TAG], "value": tot["value"]}]
     except Refuse:
         try:
             opx, _q = _aux_term(facts, cache, OPEX_TOTAL_TAG, e)
+            opx["period_start"] = _q
         except Refuse:
             opx = None
         if opx is not None:
@@ -549,9 +589,12 @@ def _derive_operating_income(facts, cache, e, cells):
                     cr, _q = _aux_term(facts, cache, t, e)
                 except Refuse:
                     continue
+                cr["period_start"] = _q
                 terms.append((t, cr, -1))
                 lines.append({"line": "cost_of_revenue", "tags": [t], "value": cr["value"]})
                 break
+            else:
+                absent.append({"line": "cost_of_revenue", "tags_tried": list(COST_OF_REVENUE_TAGS)})
             terms.append((OPEX_TOTAL_TAG, opx, -1))
             lines.append({"line": "operating_expenses", "tags": [OPEX_TOTAL_TAG], "value": opx["value"]})
             variant = "revenue_minus_cost_of_revenue_minus_OperatingExpenses" if len(lines) == 2 else "revenue_minus_OperatingExpenses"
@@ -559,28 +602,32 @@ def _derive_operating_income(facts, cache, e, cells):
             for name, alts in COST_LINES:
                 for alt in alts:
                     try:
-                        got = [(t, _aux_term(facts, cache, t, e)[0]) for t in alt]
+                        got = []
+                        for t in alt:
+                            g, gq = _aux_term(facts, cache, t, e)
+                            g["period_start"] = gq
+                            got.append((t, g))
                     except Refuse:
                         continue
                     for t, g in got:
                         terms.append((t, g, -1))
                     lines.append({"line": name, "tags": list(alt), "value": sum(g["value"] for _t, g in got)})
                     break
+                else:
+                    absent.append({"line": name, "tags_tried": [list(a) for a in alts]})
             if not any(l["line"] != "cost_of_revenue" for l in lines):
                 raise Refuse("строк расходов (НИОКР, коммерческие и общие, итога расходов) в отчёте нет")
             variant = "revenue_minus_listed_cost_lines"
     value = sum(sg * r_["value"] for _c, r_, sg in terms)
     check = pre["value"] - nonop["value"]
-    # периоды всех слагаемых совпадают (иначе складываем разные кварталы)
-    qs = {rev["period_start"]} | {_q for _q in [nq]}
-    if len({q for q in qs if q}) > 1:
-        raise Refuse("слагаемые относятся к кварталам разной длины")
+    # период (начало и конец) и единица КАЖДОГО слагаемого обоих способов совпадают с выручкой; иначе -- отказ
+    _check_terms_period_unit(e, rev, [(c, r_) for c, r_, _sg in terms] + [("pretax_income", pre), (NONOP_TAG, nonop)])
     base = max(abs(value), abs(check))
     diff = abs(value - check)
     if diff > DERIVE_TOL * base:
         raise Refuse("два способа расчёта операционной прибыли не сошлись: выручка минус расходы (%s) = %s, прибыль до налога "
-                     "минус неоперационные статьи = %s (расхождение %.2f %% при допуске 0,5 %%): число не выдаётся"
-                     % (variant, value, check, 100.0 * diff / base if base else 0.0),
+                     "минус неоперационные статьи = %s (расхождение %.2f %% при допуске 0,5 %%); строк расходов нет в отчёте: %s; число не выдаётся"
+                     % (variant, value, check, 100.0 * diff / base if base else 0.0, ", ".join(a_["line"] for a_ in absent) or "нет"),
                      name="derived_operating_income_mismatch")
     sources = []
     for comp, r_, sg in terms:
@@ -590,7 +637,7 @@ def _derive_operating_income(facts, cache, e, cells):
              "check_leg": {"formula": "pretax_income - %s" % NONOP_TAG,
                            "terms": [_term_json("pretax_income", pre, 1), _term_json(NONOP_TAG, nonop, -1)], "value": check},
              "diff_pct": round(100.0 * diff / base, 6) if base else 0.0, "tolerance_pct": 100 * DERIVE_TOL,
-             "operating_cost_lines": lines,
+             "operating_cost_lines": lines, "operating_cost_lines_absent": absent,
              "acquired_ipr_and_d_included": any(ACQUIRED_IPRD_TAG in l["tags"] for l in lines)}
     return {"value": value, "method": DERIVED, "sources": sources, "derivation": deriv,
             "period_start": rev["period_start"], "period_end": e}
@@ -619,7 +666,7 @@ def _absence_note(facts, field, e):
     return ""
 
 
-MULTI_CLASS_NAME = "per_share_not_reported_without_breakdown"
+MULTI_CLASS_NAME = "per_share_absent_in_companyfacts"   # имя -- только факт («нет в companyfacts»); причину код не проверяет
 
 
 def _post_cells(facts, grid, cells):
@@ -787,6 +834,7 @@ def _number(res, compact=False):
     out["accns"] = list(dict.fromkeys(s["accn"] for s in res["sources"])) if res["method"] == DERIVED else [s["accn"] for s in res["sources"]]
     if res.get("derivation"):
         out["derivation"] = res["derivation"]
+        out["check_diff_pct"] = res["derivation"]["diff_pct"]       # расхождение двух способов -- рядом с числом
     # --compact: у числа «как есть» из одного факта sources дублирует поля самого значения.
     # Расчётные способы и сумма двух частей долга оставляют sources: иначе слагаемые не видны.
     if not (compact and res["method"] == "reported" and len(res["sources"]) == 1):

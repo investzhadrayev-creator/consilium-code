@@ -27,7 +27,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2019-12-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -283,7 +284,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2020-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -456,7 +458,7 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2020-07-09",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; вычислить из строк отчёта нельзя: нет выручки за квартал"
      }
     },
     "pretax_income": {
@@ -589,7 +591,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2020-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -856,7 +859,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2020-12-31",
-      "reason": "нет факта за период (поле не нарастающее, за 2-й/3-й квартал есть только итог с начала года)"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -1436,7 +1440,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2021-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -1715,7 +1720,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2021-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -2021,7 +2027,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2021-12-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -2380,7 +2387,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2022-03-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -2593,7 +2601,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2022-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -2872,7 +2881,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2022-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -3184,7 +3194,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2022-12-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -3547,7 +3558,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-03-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -3760,7 +3772,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -4035,7 +4048,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -4341,7 +4355,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2023-12-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -4690,7 +4705,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2024-03-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -4905,7 +4921,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2024-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -5182,7 +5199,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2024-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -5480,7 +5498,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2024-12-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -5829,7 +5848,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2025-03-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -6032,7 +6052,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2025-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -6297,7 +6318,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2025-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -6603,7 +6625,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2025-12-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -6962,7 +6985,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2026-03-31",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -7175,7 +7199,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2026-06-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -7450,7 +7475,8 @@
      "refusal": {
       "field": "operating_income",
       "quarter": "2026-09-30",
-      "reason": "нет факта за период"
+      "reason": "банк: операционная прибыль не подаётся (в отчёте процентные и непроцентные строки, итога «операционная прибыль» нет; признак: NoninterestExpense за этот период). Не вычисляется; прибыль до налога -- в поле pretax_income",
+      "name": "bank_operating_income_not_reported"
      }
     },
     "pretax_income": {
@@ -7573,7 +7599,7 @@
      "refusal": {
       "field": "capex",
       "quarter": "2026-09-30",
-      "reason": "нет факта за период"
+      "reason": "нет факта за период; тег PaymentsToAcquireProductiveAssets подан без разреза за кварталы только до 2026-03-31 (accn 0001818874-26-000037), позже его в отчётности нет: возможно, число подаётся только с разрезом (классы акций, сегменты) или другим тегом -- companyfacts разрезов не содержит"
      }
     },
     "receivables": {
