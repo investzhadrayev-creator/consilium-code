@@ -620,5 +620,347 @@ class TestSlideTextLayer(unittest.TestCase):
         self.assertEqual(o, [])
 
 
+# =====================================================================================================================
+# Доработка #1325 (задача #1326)
+# =====================================================================================================================
+
+def core_html(end_text, year, scale="(in thousands of U.S. dollars)", rev="1,000", op="200", ni="120", caption="Results"):
+    return tbl(caption, scale, ["Three months ended %s %d" % (end_text, year)], [("Revenues", [rev]), ("Operating profit", [op]), ("Net income", [ni])])
+
+
+def one_metric_html(end_text, year):
+    return tbl("Other news", "(in thousands of U.S. dollars)", ["Three months ended %s %d" % (end_text, year)], [("Revenues", ["5"])])
+
+
+def md_rows(md):
+    """Строки таблицы PR_TABLE -> списки ячеек (без строки заголовка и разделителя)."""
+    out = []
+    for ln in md.splitlines():
+        if ln.startswith("| ") and not ln.startswith("| Компания") and not ln.startswith("|---"):
+            out.append([c.strip() for c in ln.strip().strip("|").split(" | ")])
+    return out
+
+
+def A(accn, filed):
+    return dict(accn=accn, filing_date=filed)
+
+
+def ob(**kw):
+    """Наблюдение одного релиза для derive_quarters (накопленный или квартальный столбец)."""
+    d = {"basis": "reported", "metric": "revenue", "months": 9, "period_end": "2026-09-30", "value": 900.0, "currency": "USD",
+         "accounting_standard": "IFRS", "continuing_operations": None, "table_scope": "full_statement", "accn": "B", "filing_date": "2026-11-10",
+         "file": "b.htm", "row_label": "Revenues", "column_label": "Nine months ended September 30, 2026", "printed": "900",
+         "decimals": 0, "scale": 1}
+    d.update(kw)
+    return d
+
+
+def prior6(**kw):
+    base = dict(months=6, period_end="2026-06-30", value=600.0, accn="A", filing_date="2026-08-10", file="a.htm", printed="600",
+                column_label="Six months ended June 30, 2026")
+    base.update(kw)
+    return ob(**base)
+
+
+# ---------- пункт 1: релиз не исчезает молча ----------
+
+class TestDocumentRefusals(unittest.TestCase):
+    def _run(self, as_of="2025-12-31"):
+        rels = [rel("0000000042-25-000001", "2025-05-10", core_html("March 31,", 2025)),
+                rel("0000000042-25-000002", "2025-08-12", one_metric_html("June 30,", 2025)),
+                rel("0000000042-25-000003", "2025-11-10", core_html("September 30,", 2025))]
+        return F.process_company("ACME", as_of, "2025-01-01", make_deps(rels, year_facts(1)))
+
+    def test_a_document_with_fewer_than_two_core_metrics_is_recorded_with_accn_file_and_date(self):
+        refs = self._run()["quarterly"]["document_refusals"]
+        self.assertEqual([(x["accn"], x["file"], x["filing_date"]) for x in refs], [("0000000042-25-000002", "ex991.htm", "2025-08-12")])
+        self.assertIn("refusal", refs[0])
+
+    def test_the_record_says_how_many_core_metrics_were_found_and_which(self):
+        x = self._run()["quarterly"]["document_refusals"][0]
+        self.assertEqual((x["found_count"], x["found_metrics"]), (1, ["revenue"]))
+
+    def test_a_normal_release_is_not_listed_as_refused(self):
+        accns = {x["accn"] for x in self._run()["quarterly"]["document_refusals"]}
+        self.assertNotIn("0000000042-25-000001", accns)
+        self.assertNotIn("0000000042-25-000003", accns)
+
+    def test_a_document_with_no_numbers_at_all_is_recorded_with_zero(self):
+        rels = [rel("0000000042-25-000002", "2025-08-12", "<html><body><p>Annual meeting notice</p></body></html>")]
+        r = F.process_company("ACME", "2025-12-31", "2025-01-01", make_deps(rels, year_facts(1)))
+        self.assertEqual([(x["found_count"], x["found_metrics"]) for x in r["quarterly"]["document_refusals"]], [(0, [])])
+
+
+class TestMissingReleaseQuarter(unittest.TestCase):
+    def _run(self, as_of="2025-12-31"):
+        rels = [rel("0000000042-25-000001", "2025-05-10", core_html("March 31,", 2025)),
+                rel("0000000042-25-000002", "2025-08-12", one_metric_html("June 30,", 2025)),
+                rel("0000000042-25-000003", "2025-11-10", core_html("September 30,", 2025))]
+        return F.process_company("ACME", as_of, "2025-01-01", make_deps(rels, year_facts(1)))
+
+    def test_a_quarter_without_its_own_release_is_named_with_the_skipped_document(self):
+        m = self._run()["quarterly"]["missing_release_quarters"]
+        self.assertEqual([x["quarter_end"] for x in m], ["2025-06-30"])
+        self.assertEqual([d["accn"] for d in m[0]["skipped_documents"]], ["0000000042-25-000002"])
+
+    def test_a_quarter_too_recent_to_have_a_release_is_not_called_missing(self):
+        m = self._run(as_of="2025-10-20")["quarterly"]["missing_release_quarters"]      # 2025-09-30 + 45 дней > as_of
+        self.assertEqual([x["quarter_end"] for x in m], ["2025-06-30"])
+
+    def test_coverage_has_a_separate_line_for_the_missing_quarter(self):
+        cov = F.coverage_md("2025-12-31", [self._run()])
+        self.assertIn("| ACME | нет релиза за квартал 2025-06-30 |", cov)
+        self.assertNotIn("нет релиза за квартал 2025-03-31", cov)
+
+
+# ---------- пункт 2: PR_TABLE ----------
+
+class TestPrTable(unittest.TestCase):
+    OLD, NEW = "0000000042-25-000003", "0000000042-26-000003"
+
+    def _restated(self):
+        old = rel(self.OLD, "2025-11-10", q_html("September 30,", 2025, 2024, rev=("1,000", "900")))
+        new = rel(self.NEW, "2026-11-10", q_html("September 30,", 2026, 2025, rev=("1,200", "1,050")))
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps([old, new], year_facts(1)))
+        return {row[1]: row for row in md_rows(F.last_four_table([r]))}
+
+    def test_number_currency_and_link_come_from_one_release_the_latest_one(self):
+        row = self._restated()["2025-09-30"]
+        self.assertEqual(row[3], "1.05")                                      # 1 050 тыс. = 1,05 млн из НОВОГО релиза
+        self.assertIn(self.NEW, row[8])
+        self.assertNotIn(self.OLD, row[8])
+        self.assertEqual(row[5], "USD")
+
+    def test_the_link_points_at_the_document_that_holds_the_printed_number(self):
+        row = self._restated()["2025-09-30"]
+        self.assertIn("/000000004226000003/ex991.htm", row[8])
+
+    def test_columns_year_convergence_and_restated_are_there_and_say_yes_for_a_changed_number(self):
+        old = rel(self.OLD, "2025-11-10", q_html("September 30,", 2025, 2024))
+        new = rel(self.NEW, "2026-11-10", q_html("September 30,", 2026, 2025, rev=("1,200", "1,050")))
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps([old, new], year_facts(1)))
+        md = F.last_four_table([r])
+        self.assertIn("Сходимость года", md.splitlines()[2])
+        self.assertIn("Пересмотрено", md.splitlines()[2])
+        rows = {x[1]: x for x in md_rows(md)}
+        self.assertEqual(rows["2025-09-30"][7], "да")
+        self.assertEqual(rows["2026-09-30"][7], "нет")
+        self.assertIn("not_checkable", rows["2026-09-30"][6])
+
+    def test_revenue_and_profit_from_different_releases_give_two_links(self):
+        a = rel(self.OLD, "2025-11-10", tbl("x", "(in thousands of U.S. dollars)", ["Three months ended September 30, 2025"],
+                                            [("Revenues", ["1,000"]), ("Net income", ["5"])]))
+        b = rel(self.NEW, "2026-11-10", tbl("x", "(in thousands of U.S. dollars)", ["Three months ended September 30, 2025"],
+                                            [("Operating profit", ["70"]), ("Net income", ["5"])]))
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps([a, b], year_facts(1)))
+        row = md_rows(F.last_four_table([r]))[0]
+        self.assertIn(self.OLD, row[8])
+        self.assertIn(self.NEW, row[8])
+
+    def test_one_release_gives_one_link(self):
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps([rel(self.OLD, "2025-11-10", core_html("September 30,", 2025))], year_facts(1)))
+        row = md_rows(F.last_four_table([r]))[0]
+        self.assertEqual(row[8].count("]("), 1)
+
+    def test_rows_of_different_bases_are_separate_rows_with_their_own_numbers(self):
+        r = TestContinuingOperations()._r("NBIS")
+        rows = {x[1]: x for x in md_rows(F.last_four_table([r]))}
+        self.assertEqual((rows["2024-03-31"][2], rows["2024-03-31"][3]), ("False", "100"))
+        self.assertEqual((rows["2024-06-30"][2], rows["2024-06-30"][3]), ("True", "12"))
+
+    def test_millions_are_exact_decimal_no_significant_digit_is_rounded(self):
+        self.assertEqual(F.millions(9718100000.0), "9718.1")
+        self.assertEqual(F.millions(398049000.0), "398.049")
+        self.assertEqual(F.millions(-130199999.99999999), "-130.2")
+        self.assertEqual(F.millions(1234.0), "0.001234")
+
+
+# ---------- пункт 3: вычитание накопленных ----------
+
+class TestSubtractionBase(unittest.TestCase):
+    def _q(self, ytd, prior):
+        return F.derive_quarters([ytd, prior])
+
+    def _refused(self, **diff):
+        quarters, refs = self._q(ob(), prior6(**diff))
+        self.assertEqual([q for q in quarters if q["method"] == "ytd_minus_prior" and q["period_end"] == "2026-09-30"], [])
+        mine = [x for x in refs if x["period_end"] == "2026-09-30"]
+        self.assertEqual(len(mine), 1)
+        self.assertIn("нет предыдущего накопленного", mine[0]["refusal"])
+        return mine[0]["refusal"]
+
+    def test_same_base_prior_is_subtracted(self):
+        quarters, refs = self._q(ob(), prior6())
+        self.assertEqual([(q["method"], q["value"]) for q in quarters if q["period_end"] == "2026-09-30"], [("ytd_minus_prior", 300.0)])
+
+    def test_a_prior_in_another_currency_is_never_subtracted(self):
+        self._refused(currency="EUR")
+
+    def test_a_prior_under_another_accounting_standard_is_never_subtracted(self):
+        self._refused(accounting_standard="US GAAP")
+
+    def test_a_prior_with_another_continuing_operations_base_is_never_subtracted(self):
+        self._refused(continuing_operations=True)
+
+    def test_a_prior_from_a_table_of_another_scope_is_never_subtracted(self):
+        self._refused(table_scope="continuing_operations_summary")
+
+    def test_the_refusal_names_what_differs(self):
+        why = self._refused(currency="EUR")
+        self.assertIn("EUR", why)
+
+    def test_a_prior_from_the_same_release_wins_over_a_later_filed_other_release(self):
+        z = prior6(accn="Z", filing_date="2026-11-10", value=600.0)
+        same = prior6(accn="B", filing_date="2026-11-10", value=650.0, file="b.htm")
+        other = prior6()
+        quarters, _ = F.derive_quarters([ob(), other, same, z])
+        q = [x for x in quarters if x["method"] == "ytd_minus_prior"][0]
+        self.assertEqual(q["value"], 250.0)
+        self.assertEqual(q["ytd_minus_prior"]["prior_accn"], "B")
+        self.assertTrue(q["ytd_minus_prior"]["same_release"])
+        self.assertFalse(q["mixed_vintage"])
+
+    def test_cumulative_revised_between_releases_and_not_found_in_one_release_is_mixed_vintage_with_both_accn(self):
+        quarters, _ = F.derive_quarters([ob(), prior6(), prior6(accn="C", filing_date="2026-09-10", value=610.0, file="c.htm")])
+        q = [x for x in quarters if x["method"] == "ytd_minus_prior"][0]
+        self.assertTrue(q["mixed_vintage"])
+        self.assertEqual(q["mixed_vintage_accns"], ["A", "B", "C"])
+        self.assertEqual(q["value"], 290.0)                                   # против позднейшей редакции; обе записаны
+        self.assertEqual([x["value"] for x in q["ytd_minus_prior"]["prior_values_seen"]], [600.0, 610.0])
+
+    def test_an_unrevised_prior_from_another_release_is_not_mixed_vintage(self):
+        quarters, _ = F.derive_quarters([ob(), prior6(), prior6(accn="C", filing_date="2026-09-10", value=600.0, file="c.htm")])
+        q = [x for x in quarters if x["method"] == "ytd_minus_prior"][0]
+        self.assertFalse(q["mixed_vintage"])
+        self.assertNotIn("mixed_vintage_accns", q)
+
+    def test_the_mark_reaches_the_quarterly_series_output(self):
+        h1 = rel("0000000042-26-000002", "2026-08-10", ytd_html("Six months", "June 30,", ["600", "70", "30"]))
+        h1b = rel("0000000042-26-000004", "2026-09-10", ytd_html("Six months", "June 30,", ["610", "70", "30"]))
+        m9 = rel("0000000042-26-000003", "2026-11-10", ytd_html("Nine months", "September 30,", ["900", "100", "50"]))
+        r = F.process_company("ACME", "2026-12-26", "2026-01-01", make_deps([h1, h1b, m9], facts_of(
+            annual("Revenue", "USD", [("2025-12-31", 1, "0-0-1", "2026-03-01", "20-F")]))))
+        q = [x for x in seriesrows(r, "revenue") if x["period_end"] == "2026-09-30"][0]
+        self.assertTrue(q["mixed_vintage"])
+        self.assertTrue(set(q["mixed_vintage_accns"]) >= {"0000000042-26-000002", "0000000042-26-000003", "0000000042-26-000004"})
+
+    def test_two_documents_of_one_release_with_different_subtraction_results_are_refused_not_picked(self):
+        a = ob(file="f1.htm", value=900.0)
+        b = ob(file="f2.htm", value=905.0, printed="905")
+        quarters, refs = F.derive_quarters([a, b, prior6()])
+        self.assertEqual([q for q in quarters if q["method"] == "ytd_minus_prior"], [])
+        self.assertTrue(any("разные числа вычитанием" in r["refusal"] and "f1.htm" in r["refusal"] and "f2.htm" in r["refusal"] for r in refs), refs)
+
+    def test_two_documents_of_one_release_with_the_same_result_give_one_quarter(self):
+        quarters, _ = F.derive_quarters([ob(file="f1.htm"), ob(file="f2.htm"), prior6()])
+        self.assertEqual(len([q for q in quarters if q["method"] == "ytd_minus_prior"]), 1)
+
+    def test_table_scope_is_read_from_the_text_before_the_table(self):
+        c = tbl("Set out below is a summary of cash flows from continuing operations", "(in millions of U.S. dollars)",
+                ["Three months ended June 30, 2026"], [("Revenues", ["1"])])
+        f = tbl("Condensed statements", "(in millions of U.S. dollars)", ["Three months ended June 30, 2026"], [("Revenues", ["1"])])
+        self.assertEqual({o["table_scope"] for o in obs_of(c)[0]}, {"continuing_operations_summary"})
+        self.assertEqual({o["table_scope"] for o in obs_of(f)[0]}, {"full_statement"})
+
+
+# ---------- пункт 4: база года ----------
+
+class TestYearBasis(unittest.TestCase):
+    CAP = "Results of continuing operations; Toloka is presented within discontinued operations"
+
+    def _run(self, annual_op, with_ni=True, ni=100, nic=100):
+        ends = [("March 31,", "2025-05-10", "0000000042-25-000001"), ("June 30,", "2025-08-10", "0000000042-25-000002"),
+                ("September 30,", "2025-11-10", "0000000042-25-000003"), ("December 31,", "2026-02-10", "0000000042-26-000001")]
+        rels = [rel(a, f, tbl(self.CAP, "(in millions of U.S. dollars)", ["Three months ended %s 2025" % e],
+                              [("Revenues", ["100"]), ("Income from operations", ["-%d" % (10 * (i + 1))]), ("Net income", ["5"])]))
+                for i, (e, f, a) in enumerate(ends)]
+        yr = [("2025-12-31", None, "0000000042-26-000009", "2026-03-20", "20-F")]
+
+        def one(tag, val):
+            return annual(tag, "USD", [(y[0], val, y[2], y[3], y[4]) for y in yr], tx="us-gaap")
+        items = [one("Revenues", 400000000), one("OperatingIncomeLoss", annual_op)]
+        if with_ni:
+            items += [one("NetIncomeLoss", ni), one("IncomeLossFromContinuingOperations", nic)]
+        r = F.process_company("NBIS", "2026-12-26", "2025-01-01", make_deps(rels, facts_of(*items)))
+        return seriesrows(r, "operating_income")
+
+    def test_quarters_and_year_on_different_bases_are_not_checkable_with_the_reason_not_failed(self):
+        rows = self._run(-100000000, ni=100, nic=100)                  # в 20-F общая = от продолжающейся: прекращённой деятельности нет
+        self.assertEqual({x["year_check"].split(":")[0] for x in rows}, {"not_checkable"})
+        self.assertIn("база кварталов continuing_operations=True", rows[0]["year_check"])
+        self.assertIn("база года из 20-F continuing_operations=False", rows[0]["year_check"])
+
+    def test_same_base_and_a_real_difference_stays_failed(self):
+        rows = self._run(-103000000, ni=82, nic=10)
+        self.assertEqual({x["year_check"] for x in rows}, {"failed"})
+        self.assertGreater(rows[0]["year_check_numbers"]["difference_pct"], 0.5)
+
+    def test_same_base_and_equal_sums_is_ok(self):
+        rows = self._run(-100000000, ni=82, nic=10)
+        self.assertEqual({x["year_check"] for x in rows}, {"ok"})
+
+    def test_year_base_not_established_is_named_not_guessed(self):
+        rows = self._run(-100000000, with_ni=False)
+        self.assertTrue(all(x["year_check"].startswith("not_checkable: база года по 20-F не установлена") for x in rows), rows[0]["year_check"])
+
+    def test_company_without_the_flag_is_checked_as_before(self):
+        rows = TestYearCheck()._run([100, 200, 300, 400], 1000 * 1000)[0]
+        self.assertEqual({x["year_check"] for x in rows}, {"ok"})
+
+
+# ---------- пункт 6: валюта при restated, ADR ----------
+
+class TestCurrencyAndAdr(unittest.TestCase):
+    def test_same_number_in_another_currency_is_a_restatement_with_both_currencies_named(self):
+        old = rel("0000000042-25-000003", "2025-11-10", tbl("x", "(in thousands of U.S. dollars)", ["Three months ended September 30, 2025"],
+                                                           [("Revenues", ["1,000"]), ("Net income", ["1"])]))
+        new = rel("0000000042-26-000003", "2026-11-10", tbl("x", "(in thousands of euros)", ["Three months ended September 30, 2025"],
+                                                           [("Revenues", ["1,000"]), ("Net income", ["1"])]))
+        r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps([old, new], facts_of(
+            annual("Revenue", "USD", [("2025-12-31", 1, "0-0-1", "2026-03-01", "20-F")]))))
+        q = seriesrows(r, "revenue")[0]
+        self.assertTrue(q["restated"])
+        self.assertIn("USD -> EUR", q["restated_note"])
+        self.assertEqual((q["currency"], q["latest_currency"]), ("USD", "EUR"))
+
+    def test_adr_quote_is_a_verbatim_piece_of_the_20f_text(self):
+        t = "<html><body><p>Title of each class: American Depositary Receipts, each representing one B Share, DKK 0.20 par</p></body></html>"
+        a = F.adr_ratio(CIK, make_deps([], facts_of(), forms_20f=[("0000000042-26-000012", "f20.htm", "2026-02-04", t)]))
+        plain = F.clean(F.R.to_text("f20.htm", t))
+        self.assertIn(a["quote"], plain)
+        self.assertTrue(a["quote"].startswith("American Depositary Receipts, each representing"))
+        self.assertEqual(a["url"].rsplit("/", 1)[-1], "f20.htm")
+
+
+# ---------- пункт 7: зависимость от earnings_releases ----------
+
+class TestEarningsReleasesContract(unittest.TestCase):
+    """foreign_facts берёт из tools/earnings_releases.py имена R.<имя>. Переименование там должно ронять ЭТОТ тест, а не молча ломать ночной прогон."""
+    NEEDED = {"ef", "parse_index", "EX_RE", "to_text", "_live_deps", "ROW_KEYS"}
+
+    def _used(self):
+        import ast
+        src = open(os.path.join(os.path.dirname(REPO), "tools", "foreign_facts.py"), encoding="utf-8").read()
+        return {n.attr for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "R"}
+
+    def test_every_name_the_module_takes_from_earnings_releases_exists_there(self):
+        import earnings_releases as ER
+        used = self._used()
+        self.assertTrue(used >= self.NEEDED, "модуль перестал использовать ожидаемые имена или тест устарел: %s" % sorted(self.NEEDED - used))
+        missing = sorted(n for n in used | self.NEEDED if not hasattr(ER, n))
+        self.assertEqual(missing, [], "в earnings_releases нет имён: %s" % missing)
+
+    def test_the_parts_have_the_shape_the_module_relies_on(self):
+        import earnings_releases as ER
+        self.assertTrue(ER.EX_RE.match("EX-99.1") and ER.EX_RE.match("EX-99") and not ER.EX_RE.match("EX-10.1"))
+        for k in ("accessionNumber", "form", "filingDate", "acceptanceDateTime", "primaryDocument"):
+            self.assertIn(k, ER.ROW_KEYS)
+        docs = ER.parse_index(index_html([("a.htm", "EX-99.1")]))
+        self.assertEqual([(d["name"], d["type"]) for d in docs], [("a.htm", "EX-99.1")])
+        self.assertIn("hello", ER.to_text("a.htm", "<html><body><p>hello</p></body></html>"))
+        self.assertTrue(callable(ER._live_deps))
+        self.assertIs(F.R, ER)
+
+
 if __name__ == "__main__":
     unittest.main()

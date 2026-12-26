@@ -29,6 +29,7 @@ import json
 import os
 import re
 import sys
+from decimal import Decimal
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +44,9 @@ SINCE_DEFAULT = "2024-01-01"
 DATE_TOL_DAYS = 7           # конец периода в разных релизах (52/53 недели) -- тот же квартал, если не дальше 7 дней
 FLOW = ["revenue", "operating_income", "pretax_income", "net_income", "net_income_continuing", "eps_diluted", "shares_diluted", "ocf", "capex"]
 QUARTER_METRICS = ["revenue", "operating_income", "net_income", "net_income_continuing", "eps_diluted", "eps_basic", "ocf", "capex"]
+CORE_METRICS = {"revenue", "operating_income", "net_income", "net_income_continuing", "eps_diluted"}   # «основные показатели» релиза
+MIN_CORE = 2                # документ, где найдено меньше двух основных показателей, пропускается -- с записью в document_refusals
+RELEASE_LAG_DAYS = 45       # квартал, закончившийся позже (as_of - 45 дней), релиза ещё могло не иметь: в «нет релиза» не входит
 ADDITIVE = {"revenue", "operating_income", "net_income", "net_income_continuing", "ocf", "capex"}   # сумма кварталов обязана равняться году
 STANDARD = {"us-gaap": "US GAAP", "ifrs-full": "IFRS"}
 
@@ -656,6 +660,8 @@ def extract_doc(raw, text_for_period, std):
         scale, scale_why = detect_scale(ctx, cap)
         cur, cur_why = detect_currency(ctx, cap)
         title = tb.caption[-1] if tb.caption else None
+        # область таблицы: сводка «по продолжающейся деятельности» (так сказано в тексте перед таблицей) -- не то же самое, что полная отчётность
+        table_scope = "continuing_operations_summary" if re.search(r"continuing operations", cap, re.I) else "full_statement"
         has_cont = any("continuing operations" in (l or "").lower() for l, n, c in p["rows"]) or "discontinued" in (ctx + " " + (tb.caption[-1] if tb.caption else "")).lower() \
             or any("discontinued" in (l or "").lower() for l, n, c in p["rows"])
         for label, nums, cells in p["rows"]:
@@ -695,7 +701,7 @@ def extract_doc(raw, text_for_period, std):
                 mult = 1 if is_eps else scale
                 base.update({"value": n["value"] * mult, "scale": 1 if is_eps else int(scale), "currency": cur,
                              "decimals": decimals(n["printed"]), "accounting_standard": std,
-                             "continuing_operations_marker": has_cont})
+                             "continuing_operations_marker": has_cont, "table_scope": table_scope})
                 obs.append(base)
     return obs, refs
 
@@ -713,6 +719,12 @@ def _tol(o1, o2):
     def unit(o):
         return 0.5 * (10 ** -o["decimals"]) * o["scale"]
     return max(unit(o1), unit(o2))
+
+
+def same_base(x, o):
+    """Числа сопоставимы для вычитания только при одной валюте, одном стандарте и одной базе continuing_operations."""
+    return (x["currency"] == o["currency"] and x.get("accounting_standard") == o.get("accounting_standard")
+            and x.get("continuing_operations") == o.get("continuing_operations") and x.get("table_scope") == o.get("table_scope"))
 
 
 def pick_best(group):
@@ -760,6 +772,7 @@ def derive_quarters(all_obs):
         for o in direct:
             q = dict(o)
             q["method"] = "direct_3m_column"
+            q["mixed_vintage"] = False
             quarters.append(q)
         for o in lst:
             if o["months"] not in (6, 9, 12):
@@ -773,34 +786,67 @@ def derive_quarters(all_obs):
                              "refusal": "прибыль на акцию не вычитается (среднее число акций меняется): нужен столбец за три месяца"})
                 continue
             prior_end = add_months(end, -3)
-            prior = None
-            for x in lst:
-                if x["months"] == o["months"] - 3 and _close(x["period_end"], prior_end.isoformat()) and x is not o \
-                        and x["currency"] == o["currency"]:
-                    # то же начало года: накопленный на 3 месяца короче с общим началом
-                    if _close(add_months(_d(x["period_end"]), -x["months"]).isoformat(), add_months(end, -o["months"]).isoformat()):
-                        if prior is None or (x["filing_date"], x["accn"]) > (prior["filing_date"], prior["accn"]):
-                            prior = x
-            if prior is None:
-                refs.append({"metric": metric, "basis": basis, "period_end": o["period_end"], "accn": o["accn"],
-                             "refusal": "нет предыдущего накопленного значения (%d мес. на %s) для вычитания из %d-месячного столбца"
-                                        % (o["months"] - 3, prior_end.isoformat(), o["months"])})
+            ytd_start = add_months(end, -o["months"]).isoformat()
+            # предыдущий накопленный: тот же показатель и база, на 3 месяца короче, то же начало года, вышел не позже вычитаемого релиза
+            same_period = [x for x in lst if x is not o and x["months"] == o["months"] - 3 and _close(x["period_end"], prior_end.isoformat())
+                           and _close(add_months(_d(x["period_end"]), -x["months"]).isoformat(), ytd_start)
+                           and x["filing_date"] <= o["filing_date"]]
+            cands = [x for x in same_period if same_base(x, o)]
+            if not cands:
+                why = ("нет предыдущего накопленного значения (%d мес. на %s) для вычитания из %d-месячного столбца"
+                       % (o["months"] - 3, prior_end.isoformat(), o["months"]))
+                if same_period:
+                    why += "; найденное имеет другую валюту / стандарт / базу continuing_operations (%s) -- с другой базой не вычитаем" % \
+                           "; ".join("%s %s %s cont=%s" % (x["accn"], x["currency"], x.get("accounting_standard"), x.get("continuing_operations"))
+                                     for x in same_period)
+                refs.append({"metric": metric, "basis": basis, "period_end": o["period_end"], "accn": o["accn"], "refusal": why})
                 continue
+            in_same_release = [x for x in cands if x["accn"] == o["accn"]]       # обе цифры одной редакции -- вычитать можно
+            pool = in_same_release or cands
+            prior = max(pool, key=lambda x: (x["filing_date"], x["accn"]))
+            # накопленная цифра предыдущего периода пересмотрена между релизами: два релиза дают разные числа
+            revised = any(abs(x["value"] - prior["value"]) > _tol(x, prior) for x in cands)
+            mixed = bool(revised and not in_same_release)
             q = dict(o)
             q.update({"months": 3, "method": "ytd_minus_prior", "value": o["value"] - prior["value"],
                       "printed": "%s − %s" % (o["printed"], prior["printed"]),
+                      "mixed_vintage": mixed,
                       "ytd_minus_prior": {"ytd_months": o["months"], "ytd_value": o["value"], "ytd_column_label": o["column_label"],
-                                          "prior_value": prior["value"], "prior_months": prior["months"], "prior_accn": prior["accn"],
-                                          "prior_file": prior["file"], "prior_row_label": prior["row_label"],
-                                          "prior_column_label": prior["column_label"], "prior_period_end": prior["period_end"]}})
+                                          "ytd_accn": o["accn"], "prior_value": prior["value"], "prior_months": prior["months"],
+                                          "prior_accn": prior["accn"], "prior_file": prior["file"], "prior_row_label": prior["row_label"],
+                                          "prior_column_label": prior["column_label"], "prior_period_end": prior["period_end"],
+                                          "same_release": prior["accn"] == o["accn"], "mixed_vintage": mixed}})
+            if mixed:
+                q["mixed_vintage_accns"] = sorted({o["accn"]} | {x["accn"] for x in cands})
+                q["ytd_minus_prior"]["prior_values_seen"] = [{"accn": x["accn"], "value": x["value"], "filing_date": x["filing_date"]}
+                                                             for x in sorted(cands, key=lambda x: (x["filing_date"], x["accn"]))]
             quarters.append(q)
-    return quarters, refs
+    return _drop_conflicts(quarters, refs)
+
+
+def _drop_conflicts(quarters, refs):
+    """Один релиз (accn) дал для одного квартала РАЗНЫЕ числа из разных документов/таблиц (вычитание): не выбираем -- отказ с обоими числами.
+    Квартал из столбца «3 месяца» и квартал из вычитания друг друга не вытесняют: расхождение между ними видно в observations."""
+    keep, groups = [], {}
+    for q in quarters:
+        if q["method"] == "ytd_minus_prior":
+            groups.setdefault((q["basis"], q["metric"], q["accn"], q["period_end"]), []).append(q)
+        else:
+            keep.append(q)
+    for (basis, metric, accn, end), g in groups.items():
+        if any(abs(x["value"] - g[0]["value"]) > _tol(x, g[0]) for x in g[1:]):
+            refs.append({"metric": metric, "basis": basis, "period_end": end, "accn": accn,
+                         "refusal": "релиз дал для квартала разные числа вычитанием из разных документов: %s; выбор не делаем" %
+                                    "; ".join("%s: %s = %s" % (x["file"], x["printed"], x["value"]) for x in g)})
+        else:
+            keep.append(g[0])
+    return keep, refs
 
 
 def _fmt_obs(o):
     keep = ("value", "printed", "scale", "currency", "decimals", "accounting_standard", "basis", "method", "period_end", "months",
             "accn", "file", "url", "filing_date", "acceptance_datetime", "table_title", "row_label", "column_label",
-            "continuing_operations", "ytd_minus_prior", "table_source")
+            "continuing_operations", "ytd_minus_prior", "table_source", "mixed_vintage", "mixed_vintage_accns", "table_scope")
     return {k: o[k] for k in keep if k in o}
 
 
@@ -834,16 +880,14 @@ def build_series(quarters, since, as_of):
                     cur["restated_note"] = "валюта в новом релизе другая: %s -> %s" % (first["currency"], o["currency"])
                 elif abs(o["value"] - first["value"]) > _tol(o, first):
                     cur["restated"] = True
-            if cur["restated"]:
-                # текущее значение для годового контроля -- самое позднее; оба значения сохранены в observations
-                latest = obs[-1]
-                cur["latest_value"] = latest["value"]
-                cur["latest_accn"] = latest["accn"]
-                cur["latest_continuing_operations"] = latest.get("continuing_operations")
-            else:
-                cur["latest_value"] = first["value"]
-                cur["latest_accn"] = first["accn"]
-                cur["latest_continuing_operations"] = first.get("continuing_operations")
+            latest = obs[-1] if cur["restated"] else first      # текущее значение -- самое позднее; оба значения лежат в observations
+            cur["latest_value"] = latest["value"]
+            cur["latest_accn"] = latest["accn"]
+            cur["latest_url"] = latest["url"]
+            cur["latest_file"] = latest["file"]
+            cur["latest_currency"] = latest["currency"]
+            cur["latest_continuing_operations"] = latest.get("continuing_operations")
+            cur["latest_mixed_vintage"] = bool(latest.get("mixed_vintage"))
             cur["source_kind"] = "own_release" if first["months"] == 3 and (_d(first["filing_date"]) - _d(c["end"])).days <= 130 \
                 and _d(first["filing_date"]) >= _d(c["end"]) else "comparative_only"
             rows.append(cur)
@@ -852,6 +896,20 @@ def build_series(quarters, since, as_of):
 
 
 # --- контроль: год ---
+
+def annual_base(years, end):
+    """База годовых чисел 20-F по периоду end -> (True|False|None, причина). True -- в 20-F есть прекращённая деятельность (прибыль от продолжающейся
+    деятельности отличается от общей) и показатели года -- продолжающейся деятельности; False -- обе прибыли равны; None -- не установлено."""
+    def at(m):
+        for y in (years.get(m) if isinstance(years.get(m), list) else []):
+            if y["end"] == end:
+                return y["value"]
+        return None
+    ni, nic = at("net_income"), at("net_income_continuing")
+    if ni is None or nic is None:
+        return None, "в годах 20-F нет и общей прибыли, и прибыли от продолжающейся деятельности"
+    return ni != nic, "общая прибыль года %s, от продолжающейся деятельности %s" % (ni, nic)
+
 
 def year_checks(series_rows, years, metric):
     """series_rows -- квартальный ряд метрики (reported). Проверка по годам 20-F. Меняет ряд (year_check) и возвращает сводку."""
@@ -878,13 +936,20 @@ def year_checks(series_rows, years, metric):
         item = {"fiscal_year_end": y["end"], "annual_value": y["value"], "annual_accn": y["accn"], "currency": y["currency"],
                 "quarters_found": len(qs)}
         flags = {q.get("latest_continuing_operations") for q in qs}
-        cur_ok = {q["currency"] for q in qs} == {y["currency"]}
+        cur_ok = {q["latest_currency"] for q in qs} == {y["currency"]}
         if len(qs) != 4:
             res = "not_checkable: в году найдено кварталов %d из 4" % len(qs)
         elif not cur_ok:
-            res = "not_checkable: валюта кварталов %s не равна валюте года %s" % (sorted({q["currency"] for q in qs}), y["currency"])
+            res = "not_checkable: валюта кварталов %s не равна валюте года %s" % (sorted({q["latest_currency"] for q in qs}), y["currency"])
         elif len(flags) > 1:
             res = "not_checkable: у кварталов года разная база continuing_operations %s" % sorted(map(str, flags))
+        elif flags != {None} and annual_base(years, y["end"])[0] != next(iter(flags)):
+            ab, why = annual_base(years, y["end"])
+            if ab is None:
+                res = "not_checkable: база года по 20-F не установлена (%s); база кварталов continuing_operations=%s" % (why, next(iter(flags)))
+            else:
+                res = ("not_checkable: база кварталов continuing_operations=%s, база года из 20-F continuing_operations=%s: числа разной базы не сравниваем"
+                       % (next(iter(flags)), ab))
         else:
             s = sum(q["latest_value"] for q in qs)
             a = y["value"]
@@ -995,9 +1060,13 @@ def process_company(ticker, as_of, since, deps, cache=None):
             if not plain.strip() and "<" in raw:
                 plain = " ".join(re.sub(r"<[^>]+>", " ", raw).split())
             obs, refs = extract_doc(raw, plain, std)
-            core = {o["metric"] for o in obs if o["basis"] == "reported" and o["months"] in (3, 6, 9, 12)}
-            if len(core & {"revenue", "operating_income", "net_income", "net_income_continuing", "eps_diluted"}) < 2:
-                continue          # не релиз о результатах
+            core = {o["metric"] for o in obs if o["basis"] == "reported" and o["months"] in (3, 6, 9, 12)} & CORE_METRICS
+            if len(core) < MIN_CORE:
+                # не релиз о результатах -- но НЕ молча: документ записан с числом и названиями найденных показателей
+                doc_refs.append({"accn": accn, "file": d["name"], "filing_date": row["filingDate"], "found_count": len(core),
+                                 "found_metrics": sorted(core),
+                                 "refusal": "документ пропущен: основных показателей найдено меньше %d (см. found_count / found_metrics)" % MIN_CORE})
+                continue
             acc_time = row.get("acceptanceDateTime")
             stamp = {"accn": accn, "file": d["name"], "url": url, "filing_date": row["filingDate"],
                      "acceptance_datetime": acc_time if acc_time else refuse("в списке документов SEC нет времени приёма (acceptanceDateTime)"),
@@ -1043,9 +1112,30 @@ def process_company(ticker, as_of, since, deps, cache=None):
     qres["unparsed_cells"] = cell_refs
     qres["derivation_refusals"] = ytd_refs
     qres["document_refusals"] = doc_refs
+    qres["missing_release_quarters"] = missing_release_quarters(series, doc_refs, since, as_of)
     res["quarterly"] = qres
     res["adr_ratio"] = adr_ratio(cik, deps)
     return res
+
+
+def missing_release_quarters(series, doc_refs, since, as_of):
+    """Календарные кварталы между since и (as_of - RELEASE_LAG_DAYS), за которые в отчётном ряду нет ни одного числа из СОБСТВЕННОГО релиза квартала
+    (source_kind=own_release). Не «ноль» и не «нет данных вообще»: квартал назван, рядом -- пропущенные документы, поданные в срок после его конца."""
+    got = [r["period_end"] for (basis, _m), rows in series.items() if basis == "reported" for r in rows if r.get("source_kind") == "own_release"]
+    limit = _d(as_of) - dt.timedelta(days=RELEASE_LAG_DAYS)
+    out = []
+    for y in range(_d(since).year, _d(as_of).year + 1):
+        for m in (3, 6, 9, 12):
+            end = last_day(y, m)
+            if end < _d(since) or end > limit:
+                continue
+            if any(_close(g, end.isoformat()) for g in got):
+                continue
+            skipped = [x for x in doc_refs if x.get("filing_date") and 0 <= (_d(x["filing_date"]) - end).days <= 130]
+            out.append({"quarter_end": end.isoformat(), "refusal": "релиз за квартал не найден: ни одного числа из собственного релиза квартала",
+                        "skipped_documents": [{"accn": x["accn"], "file": x.get("file"), "filing_date": x["filing_date"],
+                                               "found_count": x.get("found_count"), "found_metrics": x.get("found_metrics")} for x in skipped]})
+    return out
 
 
 def _continuing_flag(ticker, plain, good):
@@ -1127,6 +1217,9 @@ def coverage_md(as_of, results):
                 counts[k] = counts.get(k, 0) + 1
             for k, v in sorted(counts.items(), key=lambda kv: -kv[1])[:8]:
                 L.append("| %s | отказы: %s | | | | %d× %s |" % (T, sc, v, k.replace("|", "/")))
+        for x in qq.get("missing_release_quarters") or []:
+            L.append("| %s | нет релиза за квартал %s | | | | %s; пропущено документов в срок: %d |"
+                     % (T, x["quarter_end"], x["refusal"], len(x["skipped_documents"])))
         for x in r.get("refusals", []):
             L.append("| %s | %s | | | | %s |" % (T, x["scope"], x["refusal"].replace("|", "/")))
     L += ["", "Базы: `basis: reported` -- отчётные (IFRS/US GAAP); `basis: adjusted` лежит отдельно (`quarterly.adjusted`).",
@@ -1134,8 +1227,24 @@ def coverage_md(as_of, results):
     return "\n".join(L) + "\n"
 
 
+def millions(v):
+    """Число в миллионах валюты отчёта БЕЗ округления значащих цифр: десятичное деление на 10^6 (значения кратны напечатанному знаку)."""
+    d = Decimal(repr(round(v, 4))) / Decimal(1000000)
+    t = format(d, "f")
+    return t.rstrip("0").rstrip(".") if "." in t else t
+
+
+def _pr_check(rows):
+    cks = {str(r.get("year_check", "")).split(":")[0] for r in rows if r}
+    return "/".join(sorted(cks)) if cks else "—"
+
+
 def last_four_table(results):
-    L = ["| Компания | Период | Выручка | Операционная прибыль | Валюта | Релиз |", "|---|---|---|---|---|---|"]
+    """Последние четыре квартала. Число, валюта и ссылка каждого показателя -- из ОДНОГО релиза (latest_accn). Ряды разной базы
+    continuing_operations -- отдельные строки. Выручка и прибыль из разных релизов -- две ссылки."""
+    L = ["Числа в миллионах валюты отчёта, без округления значащих цифр. «Пересмотрено» -- число квартала менялось между релизами (да/нет).", "",
+         "| Компания | Период | База continuing_operations | Выручка (млн) | Операционная прибыль (млн) | Валюта | Сходимость года | Пересмотрено | Релиз |",
+         "|---|---|---|---|---|---|---|---|---|"]
     for r in results:
         q = (r.get("quarterly") or {}).get("series") or {}
 
@@ -1143,17 +1252,32 @@ def last_four_table(results):
             s = q.get(m)
             if not isinstance(s, dict) or "refusal" in s:
                 return {}
-            lst = s.get("quarters") or [x for v in (s.get("quarters_by_basis") or {}).values() for x in v]
-            return {x["period_end"]: x for x in lst}
+            if "quarters" in s:
+                return {(None, x["period_end"]): x for x in s["quarters"]}
+            return {(k, x["period_end"]): x for k, v in (s.get("quarters_by_basis") or {}).items() for x in v}
         rev, op = rows_of("revenue"), rows_of("operating_income")
-        ends = sorted(set(rev) | set(op))[-4:]
-        if not ends:
-            L.append("| %s | — | отказ | отказ | — | нет ни одного квартала |" % r["ticker"])
-        for e in ends:
-            a, b = rev.get(e), op.get(e)
-            src = a or b
-            fmt = lambda x: ("%.6g" % x["latest_value"]) if x else "отказ"
-            L.append("| %s | %s | %s | %s | %s | [%s](%s) |" % (r["ticker"], e, fmt(a), fmt(b), src["currency"], src["accn"], src["url"]))
+        keys = sorted(set(rev) | set(op), key=lambda k: (k[1], str(k[0])))
+        keys = [k for k in keys if k[1] in sorted({e for _b, e in keys})[-4:]]
+        if not keys:
+            L.append("| %s | — | — | отказ | отказ | — | — | — | нет ни одного квартала |" % r["ticker"])
+        for k in keys:
+            a, b = rev.get(k), op.get(k)
+            cur = {x["latest_currency"] for x in (a, b) if x}
+            val = lambda x: millions(x["latest_value"]) if x else "отказ"
+            links = []
+            for name, x in (("выручка", a), ("операционная", b)):
+                if x:
+                    links.append((x["latest_accn"], x["latest_url"], name))
+            if len({l[0] for l in links}) == 1:
+                link = "[%s](%s)" % (links[0][0], links[0][1])
+            else:
+                link = "; ".join("%s: [%s](%s)" % (n, ac, u) for ac, u, n in links)
+            bases = {x.get("latest_continuing_operations") for x in (a, b) if x}
+            base = "/".join(sorted(str(b_) for b_ in bases if b_ is not None)) or "—"
+            L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                r["ticker"], k[1], base, val(a), val(b), "/".join(sorted(cur)) if cur else "—",
+                "; ".join("%s: %s" % (n, _pr_check([x])) for n, x in (("выр.", a), ("опер.", b)) if x),
+                "да" if any(x and x["restated"] for x in (a, b)) else "нет", link))
     return "\n".join(L) + "\n"
 
 
