@@ -641,6 +641,11 @@ def md_rows(md):
     return out
 
 
+def pr_header(md):
+    """Строка заголовка таблицы PR_TABLE (шапка с временем прогона стоит выше -- по номеру строки её не ищем)."""
+    return [ln for ln in md.splitlines() if ln.startswith("| Компания")][0]
+
+
 def A(accn, filed):
     return dict(accn=accn, filing_date=filed)
 
@@ -740,8 +745,8 @@ class TestPrTable(unittest.TestCase):
         new = rel(self.NEW, "2026-11-10", q_html("September 30,", 2026, 2025, rev=("1,200", "1,050")))
         r = F.process_company("ACME", "2026-12-26", "2025-01-01", make_deps([old, new], year_facts(1)))
         md = F.last_four_table([r])
-        self.assertIn("Сходимость года", md.splitlines()[2])
-        self.assertIn("Пересмотрено", md.splitlines()[2])
+        self.assertIn("Сходимость года", pr_header(md))
+        self.assertIn("Пересмотрено", pr_header(md))
         rows = {x[1]: x for x in md_rows(md)}
         self.assertEqual(rows["2025-09-30"][7], "да")
         self.assertEqual(rows["2026-09-30"][7], "нет")
@@ -1001,7 +1006,8 @@ class TestSlideHeaderCaseAndPlacement(unittest.TestCase):
         self.assertEqual(r[("ocf", "2025-09-28")]["value"], 559.1e6)
         self.assertEqual(r[("ocf", "2025-12-31")]["value"], 11410.3e6)
         self.assertEqual(r[("capex", "2025-12-31")]["value"], -447.9e6)
-        self.assertIn("подтверждён", r[("ocf", "2025-09-28")]["header_inferred"])
+        self.assertIn("совпала с явно озаглавленной таблицей документа по 2 столбцам", r[("ocf", "2025-09-28")]["header_inferred"])
+        self.assertNotIn("подтверждён", r[("ocf", "2025-09-28")]["header_inferred"])
         self.assertEqual(r[("ocf", "2025-09-28")]["months"], 3)
 
     def test_a_net_income_that_does_not_match_gives_no_cash_numbers_and_a_named_reason(self):
@@ -1048,7 +1054,7 @@ class TestMixedVintageIsVisible(unittest.TestCase):
 
     def test_pr_table_has_a_separate_column_naming_the_accns_and_it_is_not_the_restated_flag(self):
         md = F.last_four_table([self._co()])
-        self.assertIn("Смешанные редакции", md.splitlines()[2])
+        self.assertIn("Смешанные редакции", pr_header(md))
         row = [x for x in md_rows(md) if x[1] == "2026-09-30"][0]
         self.assertIn("0000000042-26-000004", row[9])
         self.assertNotEqual(row[9], "нет")
@@ -1190,3 +1196,319 @@ class TestRestatedQuartersInAFailedYear(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# =====================================================================================================================
+# Задача #1345: честная дата расчёта, заголовки таблиц, состав капитальных затрат, Nebius
+# =====================================================================================================================
+
+import datetime as _dt
+import hashlib as _hl
+
+UTC = _dt.timezone.utc
+
+
+def at(y, mo, d, h=7, mi=33, s=15, tz=UTC):
+    return lambda: _dt.datetime(y, mo, d, h, mi, s, tzinfo=tz)
+
+
+def _read(d, name):
+    with open(os.path.join(d, name), encoding="utf-8") as f:
+        return f.read()
+
+
+class TestRunDateIsHonest(unittest.TestCase):
+    """as-of не бывает позже фактической даты (UTC); время прогона записано отдельно; готовый файл не перезаписывается."""
+
+    def _deps(self):
+        return make_deps([rel("0000000042-26-000003", "2026-11-10", q_html("September 30,", 2026, 2025))],
+                         facts_of(annual("Revenue", "USD", [("2025-12-31", 1, "0-0-1", "2026-03-01", "20-F")])))
+
+    def _run(self, d, as_of, now, extra=()):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            code = F.main(["--as-of", as_of, "--tickers", "ACME", "--out-dir", d] + list(extra), deps=self._deps(), now=now)
+        return code, buf.getvalue()
+
+    def test_an_as_of_later_than_the_actual_utc_date_is_refused_and_nothing_is_written(self):
+        d = tempfile.mkdtemp()
+        code, out = self._run(d, "2026-12-27", at(2026, 12, 26, 23, 59))
+        self.assertEqual(code, 2)
+        self.assertIn("позже фактической даты", out)
+        self.assertIn("2026-12-26", out)
+        self.assertEqual(os.listdir(d), [])
+
+    def test_an_as_of_equal_to_the_actual_utc_date_is_accepted(self):
+        d = tempfile.mkdtemp()
+        code, _out = self._run(d, "2026-12-27", at(2026, 12, 27, 0, 0, 1))
+        self.assertEqual(code, 0)
+
+    def test_the_actual_date_is_taken_in_utc_not_in_the_local_zone_of_the_clock(self):
+        msk = _dt.timezone(_dt.timedelta(hours=3))
+        d = tempfile.mkdtemp()
+        # 27.12 01:30 по Москве = 26.12 22:30 UTC: as-of 27.12 -- ещё будущее
+        code, _out = self._run(d, "2026-12-27", at(2026, 12, 27, 1, 30, tz=msk))
+        self.assertEqual(code, 2)
+        self.assertEqual(os.listdir(d), [])
+
+    def test_the_run_time_is_in_every_json_and_in_the_header_of_both_reports_separately_from_as_of(self):
+        d = tempfile.mkdtemp()
+        code, _out = self._run(d, "2026-12-26", at(2026, 12, 27, 7, 33, 15))
+        self.assertEqual(code, 0)
+        r = json.load(open(os.path.join(d, "ACME_2026-12-26.json"), encoding="utf-8"))
+        self.assertEqual(r["generated_at_utc"], "2026-12-27T07:33:15Z")
+        self.assertEqual(r["as_of"], "2026-12-26")
+        for name in ("COVERAGE_2026-12-26.md", "PR_TABLE_2026-12-26.md"):
+            head = "\n".join(_read(d, name).splitlines()[:6])
+            self.assertIn("2026-12-27T07:33:15Z", head, name)
+            self.assertIn("as-of): 2026-12-26", head, name)
+
+    def test_a_run_header_without_a_time_is_a_named_refusal_not_a_made_up_time(self):
+        self.assertIn("не передано", F.coverage_md("2026-12-26", []))
+        self.assertIn("не передано", F.last_four_table([]))
+
+    def test_a_second_run_for_the_same_date_is_refused_and_the_finished_files_are_untouched(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(self._run(d, "2026-12-26", at(2026, 12, 27))[0], 0)
+        before = {n: _hl.sha256(open(os.path.join(d, n), "rb").read()).hexdigest() for n in os.listdir(d)}
+        code, out = self._run(d, "2026-12-26", at(2026, 12, 27, 9, 0, 0))
+        self.assertEqual(code, 3)
+        self.assertIn("ACME_2026-12-26.json", out)
+        self.assertIn("--revision", out)
+        after = {n: _hl.sha256(open(os.path.join(d, n), "rb").read()).hexdigest() for n in os.listdir(d)}
+        self.assertEqual(before, after)
+
+    def test_one_busy_file_stops_the_whole_run_before_anything_is_written(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "COVERAGE_2026-12-26.md"), "w") as f:
+            f.write("старый файл")
+        code, _out = self._run(d, "2026-12-26", at(2026, 12, 27))
+        self.assertEqual(code, 3)
+        self.assertEqual(os.listdir(d), ["COVERAGE_2026-12-26.md"])
+        self.assertEqual(_read(d, "COVERAGE_2026-12-26.md"), "старый файл")
+
+    def test_a_revision_gets_its_own_suffix_and_the_first_edition_is_left_alone(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(self._run(d, "2026-12-26", at(2026, 12, 27))[0], 0)
+        first = _read(d, "ACME_2026-12-26.json")
+        code, _out = self._run(d, "2026-12-26", at(2026, 12, 27, 10), ["--revision", "2"])
+        self.assertEqual(code, 0)
+        self.assertEqual(sorted(os.listdir(d)), sorted(["ACME_2026-12-26.json", "COVERAGE_2026-12-26.md", "PR_TABLE_2026-12-26.md",
+                                                       "ACME_2026-12-26_r2.json", "COVERAGE_2026-12-26_r2.md", "PR_TABLE_2026-12-26_r2.md"]))
+        self.assertEqual(_read(d, "ACME_2026-12-26.json"), first)
+        r2 = json.load(open(os.path.join(d, "ACME_2026-12-26_r2.json"), encoding="utf-8"))
+        self.assertEqual(r2["revision"], 2)
+        self.assertEqual(r2["generated_at_utc"], "2026-12-27T10:33:15Z")
+        self.assertEqual(self._run(d, "2026-12-26", at(2026, 12, 27, 11), ["--revision", "2"])[0], 3)
+
+    def test_revision_one_is_not_a_revision(self):
+        d = tempfile.mkdtemp()
+        code, out = self._run(d, "2026-12-26", at(2026, 12, 27), ["--revision", "1"])
+        self.assertEqual(code, 2)
+        self.assertEqual(os.listdir(d), [])
+
+
+# ---------- пункт 2: заголовки таблиц ----------
+
+class TestHeaderOfTablesTails(unittest.TestCase):
+
+    def test_header_dates_are_found_regardless_of_the_case_of_the_month(self):
+        up = OPS_Q.replace("Sep 28, Dec 31,", "SEP 28, DEC 31,").replace("Three months ended", "THREE MONTHS ENDED")
+        a, _ = F.extract_doc(doc_of(OPS_Q % "unaudited"), "x", "US GAAP")
+        b, _ = F.extract_doc(doc_of(up % "UNAUDITED"), "x", "US GAAP")
+        key = lambda o: sorted((x["metric"], x["period_end"], x["value"]) for x in o)
+        self.assertEqual(len(a), 6)
+        self.assertEqual(key(a), key(b))
+
+    def _release_with_cash_slide(self, ops=OPS_Q % "unaudited", cash=CASH_Q):
+        return [rel("0000000042-26-000001", "2026-02-10", doc_of(ops, cash))]
+
+    def _main(self, rels, as_of="2026-12-26", since="2025-01-01"):
+        d = tempfile.mkdtemp()
+        deps = make_deps(rels, year_facts(1))
+        with redirect_stdout(io.StringIO()):
+            F.main(["--as-of", as_of, "--tickers", "ACME", "--out-dir", d, "--since", since], deps=deps, now=at(2026, 12, 26))
+        return d, json.load(open(os.path.join(d, "ACME_%s.json" % as_of), encoding="utf-8"))
+
+    def test_the_header_inferred_mark_reaches_the_output_json_for_every_number_taken_from_a_lower_header(self):
+        d, r = self._main(self._release_with_cash_slide())
+        rows = seriesrows(r, "ocf")
+        self.assertEqual(len(rows), 2)
+        for x in rows:
+            self.assertIn("ниже рядов", x["header_inferred"])
+            self.assertIn("ниже рядов", x["observations"][0]["header_inferred"])
+        self.assertNotIn("header_inferred", seriesrows(r, "revenue")[0])
+
+    def test_the_text_of_the_mark_states_only_what_was_matched(self):
+        o, _refs = F.extract_doc(doc_of(OPS_Q % "unaudited", CASH_Q), "x", "US GAAP")
+        why = [x for x in o if x["metric"] == "ocf"][0]["header_inferred"]
+        self.assertIn("совпала с явно озаглавленной таблицей документа по 2 столбцам", why)
+        self.assertIn("2025-09-28", why)
+        self.assertIn("остальные строки таблицы этой сверкой не проверялись", why)
+        self.assertNotIn("подтверждён", why)
+
+    def test_equal_net_income_in_two_periods_makes_the_column_order_unverifiable_and_is_refused(self):
+        same = lambda t: t.replace("Net income  2,124.5  2,839.6", "Net income  2,124.5  2,124.5")
+        o, refs = F.extract_doc(doc_of(same(OPS_Q % "unaudited"), same(CASH_Q)), "x", "US GAAP")
+        self.assertEqual([x for x in o if x["metric"] in ("ocf", "capex")], [])
+        why = [x["refusal"] for x in refs if x["metric"] == "ocf"]
+        self.assertTrue(why and all("одинаков" in w and "перестановку столбцов такая сверка не ловит" in w for w in why), why)
+
+    def test_different_net_income_in_two_periods_still_passes_the_check(self):
+        o, _refs = F.extract_doc(doc_of(OPS_Q % "unaudited", CASH_Q), "x", "US GAAP")
+        self.assertEqual(len([x for x in o if x["metric"] == "ocf"]), 2)
+
+    def test_the_prior_cumulative_taken_from_a_lower_header_marks_the_derived_quarter(self):
+        hdr = "заголовок снизу, совпал Net income"
+        q, _refs = F.derive_quarters([prior6(metric="ocf", value=300.0, header_inferred=hdr),
+                                      ob(metric="ocf", months=9, period_end="2026-09-30", value=900.0)])
+        d = [x for x in q if x["method"] == "ytd_minus_prior" and x["period_end"] == "2026-09-30"]
+        self.assertEqual(len(d), 1)
+        self.assertIn(hdr, d[0]["header_inferred"])
+        self.assertIn("вычитаемое", d[0]["header_inferred"])
+
+    def test_coverage_marks_numbers_taken_by_a_lower_header_with_metric_period_and_accn(self):
+        d, r = self._main(self._release_with_cash_slide())
+        cov = _read(d, "COVERAGE_2026-12-26.md")
+        lines = [ln for ln in cov.splitlines() if "число по заголовку снизу (header_inferred)" in ln]
+        self.assertTrue(any("ocf 2025-09-28" in ln and "0000000042-26-000001" in ln for ln in lines), lines)
+        self.assertTrue(any("header_inferred): 2" in ln for ln in cov.splitlines() if "| ocf |" in ln), cov)
+        self.assertFalse(any("| revenue |" in ln and "header_inferred" in ln for ln in cov.splitlines()))
+
+
+# ---------- пункт 3: состав капитальных затрат ----------
+
+def cf_html(end_text, year, cf_rows, rev="1,000"):
+    """Релиз: основные показатели + таблица движения денег с заданными строками (подпись, значение за три месяца)."""
+    return core_html(end_text, year, rev=rev) + tbl("Cash flow", "(in thousands of U.S. dollars)", ["Three months ended %s %d" % (end_text, year)], cf_rows)
+
+
+class TestCapexComposition(unittest.TestCase):
+
+    def test_the_combined_line_the_separate_line_and_the_ppe_line_are_three_different_rows(self):
+        self.assertEqual(F.classify_label("Purchases of property and equipment and intangible assets"), ("capex_incl_intangibles", False))
+        self.assertEqual(F.classify_label("Purchases of property, plant and equipment and intangible assets"), ("capex_incl_intangibles", False))
+        self.assertEqual(F.classify_label("Purchase of intangible assets"), ("capex_intangibles", False))
+        self.assertEqual(F.classify_label("Additions of intangible assets"), ("capex_intangibles", False))
+        self.assertEqual(F.classify_label("Purchase of property, plant and equipment"), ("capex", False))
+        self.assertEqual(F.classify_label("Purchases of property and equipment"), ("capex", False))
+
+    def _res(self, rows, caption_extra="", end="September 30,", year=2026):
+        rels = [rel("0000000042-26-000005", "2026-11-10", cf_html(end, year, rows) + caption_extra)]
+        return F.process_company("ACME", "2026-12-26", "2026-01-01", make_deps(rels, year_facts(1)))
+
+    def test_the_capex_series_stays_the_ppe_line_and_names_it_while_the_intangibles_line_is_a_second_row_not_added_in(self):
+        res = self._res([("Purchase of property, plant and equipment", ["(300)"]), ("Purchase of intangible assets", ["(20)"])])
+        q = res["quarterly"]
+        self.assertEqual(seriesrows(res, "capex")[0]["latest_value"], -300000.0)
+        self.assertEqual(seriesrows(res, "capex_intangibles")[0]["latest_value"], -20000.0)
+        c = q["capex_composition"]
+        self.assertEqual([l["row_label"] for l in c["capex_series_includes"]], ["Purchase of property, plant and equipment"])
+        self.assertTrue(c["separate_intangibles_purchase_line"]["found"])
+        self.assertEqual(c["separate_intangibles_purchase_line"]["lines"][0]["row_label"], "Purchase of intangible assets")
+        self.assertIn("не добавлены", c["note"].replace("нематериальные активы в него не добавлены", "не добавлены"))
+        self.assertNotIn(-320000.0, [r["latest_value"] for m in ("capex", "capex_intangibles", "capex_incl_intangibles")
+                                     for r in (q["series"][m].get("quarters") or [])])
+
+    def test_without_an_intangibles_line_the_second_row_is_a_named_refusal_not_zero(self):
+        res = self._res([("Purchase of property, plant and equipment", ["(300)"])])
+        sep = res["quarterly"]["capex_composition"]["separate_intangibles_purchase_line"]
+        self.assertFalse(sep["found"])
+        self.assertIn("не означает, что покупок нет", sep["refusal"])
+        e = res["quarterly"]["series"]["capex_intangibles"]
+        self.assertIn("refusal", e)
+        self.assertNotIn("quarters", e)
+
+    def test_a_combined_line_only_leaves_capex_without_the_quarter_and_names_why_with_accn(self):
+        res = self._res([("Purchases of property and equipment and intangible assets", ["(2,473)"])])
+        self.assertIn("refusal", res["quarterly"]["series"]["capex"])
+        self.assertEqual(seriesrows(res, "capex_incl_intangibles")[0]["latest_value"], -2473000.0)
+        gap = [g for g in res["quarterly"]["metric_gaps"]["capex"] if g["quarter_end"] == "2026-09-30"][0]
+        self.assertEqual(gap["cause"], "combined_line_only")
+        self.assertIn("0000000042-26-000005", gap["refusal"])
+        self.assertIn("capex_incl_intangibles", gap["refusal"])
+
+    def test_the_same_number_under_two_labels_is_recorded_as_equal_and_a_different_one_as_not(self):
+        both = self._res([("Purchases of property and equipment", ["(417)"]), ("Purchases of property and equipment and intangible assets", ["(417)"])])
+        diff = self._res([("Purchases of property and equipment", ["(417)"]), ("Purchases of property and equipment and intangible assets", ["(430)"])])
+        eq = both["quarterly"]["capex_composition"]["combined_vs_capex_same_quarter"]
+        ne = diff["quarterly"]["capex_composition"]["combined_vs_capex_same_quarter"]
+        self.assertEqual([x["equal"] for x in eq], [True])
+        self.assertEqual([x["equal"] for x in ne], [False])
+        self.assertEqual(ne[0]["capex_value"], -417000.0)
+        self.assertEqual(ne[0]["combined_value"], -430000.0)
+
+    def test_the_company_own_definition_of_capex_is_quoted_verbatim_with_accn(self):
+        text = "<p>Capital expenditures consist of acquisitions of property, plant and equipment and additions of intangible assets.</p>"
+        res = self._res([("Purchase of property, plant and equipment", ["(300)"])], caption_extra=text)
+        qs = res["quarterly"]["capex_composition"]["definition_quotes_from_releases"]
+        self.assertEqual(qs[0]["quote"], "Capital expenditures consist of acquisitions of property, plant and equipment and additions of intangible assets.")
+        self.assertEqual(qs[0]["accns"], ["0000000042-26-000005"])
+
+    def test_the_second_row_has_no_year_check_and_says_why_it_is_not_the_missing_annual_value(self):
+        res = self._res([("Purchase of property, plant and equipment", ["(300)"]), ("Purchase of intangible assets", ["(20)"])])
+        r = seriesrows(res, "capex_intangibles")[0]
+        self.assertEqual(r["year_check_reason"], "no_annual_series")
+        self.assertTrue(r["year_check"].startswith("not_checkable"))
+
+    def test_coverage_has_a_composition_line_per_company(self):
+        res = self._res([("Purchase of property, plant and equipment", ["(300)"]), ("Purchase of intangible assets", ["(20)"])])
+        cov = F.coverage_md("2026-12-26", [res], "2026-12-27T00:00:00Z")
+        line = [ln for ln in cov.splitlines() if "состав капзатрат" in ln][0]
+        self.assertIn("Purchase of property, plant and equipment", line)
+        self.assertIn("найдена («Purchase of intangible assets»)", line)
+
+
+# ---------- пункт 4: Nebius ----------
+
+def eps_html(end_text, year, a_cont, a_tot, b_tot=None):
+    """Релиз Nebius: два раздела «на акцию» с общими подписями Basic / Diluted и столбцами Class A / Class B."""
+    b_tot = a_tot if b_tot is None else b_tot
+    cols = ["Three months ended %s %d" % (end_text, year)] * 1
+    hdr = ("<tr><td></td><td colspan=\"1\">Three months ended %s %d</td><td colspan=\"1\">Three months ended %s %d</td></tr>"
+           "<tr><td>(In millions of U.S. dollars, except share and per share data)</td><td>Class A</td><td>Class B</td></tr>" % (end_text, year, end_text, year))
+    def row(lab, *vals):
+        return "<tr><td>%s</td>%s</tr>" % (lab, "".join("<td>%s</td>" % v for v in vals))
+    body = (row("Revenues", "1,000", "1,000") + row("Operating profit", "200", "200") + row("Net income", "120", "120")
+            + row("Net income / (loss) per share from continuing operations attributable to ordinary shareholders:")
+            + row("Basic", a_cont, a_cont) + row("Diluted", a_cont, a_cont)
+            + row("Net income / (loss) per share attributable to ordinary shareholders:")
+            + row("Basic", a_tot, b_tot) + row("Diluted", a_tot, b_tot))
+    return "<html><body><div>Results</div><table>%s%s</table></body></html>" % (hdr, body)
+
+
+class TestSectionedEps(unittest.TestCase):
+
+    def test_basic_and_diluted_under_the_total_section_are_eps_and_under_continuing_or_discontinued_are_not(self):
+        t = "Net income / (loss) per share attributable to ordinary shareholders:"
+        self.assertEqual(F.classify_in_section("Diluted", t), ("eps_diluted", False))
+        self.assertEqual(F.classify_in_section("Basic", t), ("eps_basic", False))
+        for s in ("Net income / (loss) per share from continuing operations attributable to ordinary shareholders:",
+                  "Net income per share from discontinued operations attributable to ordinary shareholders:", None, "Revenues"):
+            self.assertEqual(F.classify_in_section("Diluted", s), (None, False), s)
+        self.assertEqual(F.classify_in_section("Net income", t), (None, False))
+
+    def test_the_total_eps_is_taken_for_the_named_period_and_the_continuing_section_does_not_leak_into_it(self):
+        o, refs = F.extract_doc(eps_html("September 30,", 2026, "1.39", "1.30"), "x", "US GAAP")
+        eps = [x for x in o if x["metric"] == "eps_diluted"]
+        self.assertEqual({x["value"] for x in eps}, {1.30})
+        self.assertEqual({x["period_end"] for x in eps}, {"2026-09-30"})
+        self.assertEqual(eps[0]["row_label"], "Diluted")
+        self.assertFalse([x for x in refs if x["metric"].startswith("eps")], refs)
+
+    def test_class_a_and_class_b_with_equal_numbers_become_one_number_and_with_different_numbers_a_refusal(self):
+        deps = lambda doc: make_deps([rel("0000000042-26-000005", "2026-11-10", doc)], year_facts(1))
+        ok = F.process_company("ACME", "2026-12-26", "2026-01-01", deps(eps_html("September 30,", 2026, "1.39", "1.30")))
+        self.assertEqual(seriesrows(ok, "eps_diluted")[0]["latest_value"], 1.30)
+        bad = F.process_company("ACME", "2026-12-26", "2026-01-01", deps(eps_html("September 30,", 2026, "1.39", "1.30", "1.31")))
+        self.assertIn("refusal", bad["quarterly"]["series"]["eps_diluted"])
+        self.assertTrue([x for x in bad["quarterly"]["unparsed_cells"] if x.get("metric") == "eps_diluted" and "разные числа" in x["refusal"]])
+
+    def test_a_missing_eps_quarter_says_whether_the_release_text_mentions_per_share_at_all(self):
+        no_eps = core_html("September 30,", 2026)
+        with_text = core_html("September 30,", 2026) + "<p>Net income per share was strong.</p>"
+        for doc, needle in ((no_eps, "нет ни одного упоминания"), (with_text, "упоминаний прибыли на акцию (per share / EPS): 1")):
+            res = F.process_company("ACME", "2026-12-26", "2026-01-01", make_deps([rel("0000000042-26-000005", "2026-11-10", doc)], year_facts(1)))
+            gap = [g for g in res["quarterly"]["metric_gaps"]["eps_diluted"] if g["quarter_end"] == "2026-09-30"][0]
+            self.assertEqual(gap["cause"], "no_row_in_release")
+            self.assertIn(needle, gap["refusal"])
