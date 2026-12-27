@@ -8,7 +8,7 @@
 
 ГЛАВНЫЙ ИНВАРИАНТ: Missing != zero != default. Ничего не подставляется: сохраняется ЗАПРОШЕННЫЙ квартал и сырой ответ;
 дата звонка берётся только если она есть в ответе (иначе -- именованный отказ "дата звонка не указана"); неизвестный
-квартал / пустая расшифровка / лимит / premium -- именованные отказы с текстом поставщика (ключ затёрт).
+квартал / пустая расшифровка / дневной лимит / частые запросы / платный раздел / «не различено» -- именованные отказы с текстом поставщика (ключ затёрт).
 Не проверено (на демо-ключе проверить нельзя): бесплатность на обычном ключе; квартал в параметре финансовый или
 календарный (у Microsoft финансовый год с июля). Поэтому квартал в файле -- ровно тот, что мы запросили, без пересчёта.
 
@@ -33,16 +33,49 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import estimates_snapshot as E      # noqa: E402
 
 TICKERS = ("MSFT", "GOOG")          # эти компании дают прогноз на звонке, а не в пресс-релизе (решение оператора 19.12.2026)
-NEWEST = (2026, 3)                  # (год, квартал): от свежих ...
-OLDEST = (2019, 3)                  # ... к старым; границы включительно
+OLDEST = (2019, 3)                  # (год, квартал): от свежих к старым; граница включительно. Свежая граница -- newest_quarter(as_of)
 EPOCH = dt.date(2026, 12, 24)       # первая ночь очереди (номер ночи = as_of - EPOCH)
 PER_NIGHT = 8                       # срез очереди за ночь (24 запроса - календарь - ~15 снимков = ~8)
 DIR = "transcripts"
 CALL_DATE_KEYS = ("date", "call_date", "callDate", "reportedDate")   # имён нет в демо-ответе; нет ключа -- отказ, не догадка
-STOP_PREMIUM, STOP_LIMIT, STOP_INFO = "premium", "лимит поставщика", "информация поставщика"
+# Имена причин отказа поставщика (в журнал запуска идёт ТОЛЬКО имя; текст поставщика -- в манифест). Каждая останавливает шаг.
+STOP_DAILY = "дневной лимит"
+STOP_FREQ = "слишком частые запросы"
+STOP_PAID = "платный раздел"
+STOP_UNSURE = "лимит или платный доступ, не различено"
+STOP_INFO = "прочее сообщение поставщика"
+# Признаки в тексте поставщика (нижний регистр). Лимит проверяется РАНЬШЕ платного: сообщение о дневном лимите само
+# приглашает на «premium plans», и по слову premium лимит выглядел платным разделом.
+DAILY_SIGNS = ("per day", "a day", "daily", "per 24")
+FREQ_SIGNS = ("per minute", "per second", "a minute", "call frequency", "too many requests", "burst")
+LIMIT_SIGNS = ("rate limit", "requests per", "api call", "call limit", "request limit")   # лимит есть, период не назван
+PAID_SIGNS = ("premium endpoint", "premium feature", "premium-only", "premium only", "this endpoint is premium")
 
 
-def quarters(newest=NEWEST, oldest=OLDEST):
+def newest_quarter(as_of):
+    """Самый свежий календарный квартал, КОНЧИВШИЙСЯ до даты запуска (as_of -- ISO-дата). Звонок по нему мог состояться,
+    а мог и нет: тогда поставщик даст именованный отказ, шаг не остановится. Дата запуска -- не 'сегодня' из системы."""
+    d = dt.date.fromisoformat(as_of)
+    q = (d.month - 1) // 3 + 1                  # квартал даты запуска -- он ещё не кончился
+    return (d.year, q - 1) if q > 1 else (d.year - 1, 4)
+
+
+def refusal_name(low):
+    """Текст поставщика (нижний регистр) -> имя причины. Порядок: дневной лимит, частота, платный раздел (явный признак
+    и НИ ОДНОГО признака лимита), иначе если названо слово premium или лимит без периода -- «не различено»."""
+    if any(s in low for s in DAILY_SIGNS):
+        return STOP_DAILY
+    if any(s in low for s in FREQ_SIGNS):
+        return STOP_FREQ
+    has_limit = any(s in low for s in LIMIT_SIGNS)
+    if any(s in low for s in PAID_SIGNS) and not has_limit:
+        return STOP_PAID
+    if has_limit or "premium" in low:
+        return STOP_UNSURE
+    return STOP_INFO
+
+
+def quarters(newest, oldest=OLDEST):
     out, (y, q) = [], newest
     while (y, q) >= oldest:
         out.append("%dQ%d" % (y, q))
@@ -50,14 +83,16 @@ def quarters(newest=NEWEST, oldest=OLDEST):
     return out
 
 
-def queue():
-    """Очередь пар (тикер, квартал): кварталы от свежих к старым, внутри квартала тикеры по порядку TICKERS."""
-    return [(t, q) for q in quarters() for t in TICKERS]
+def queue(as_of):
+    """Очередь пар (тикер, квартал) на дату запуска: кварталы от свежих (newest_quarter(as_of)) к старым, внутри квартала
+    тикеры по порядку TICKERS. Со сменой квартала очередь растёт на 2 пары в голове и позиции сдвигаются; пара не теряется:
+    каждую ночь срез -- 8 подряд идущих позиций текущей очереди, а за ночи без смены длины очереди срезы покрывают круг."""
+    return [(t, q) for q in quarters(newest_quarter(as_of)) for t in TICKERS]
 
 
 def night_slice(as_of, per_night=PER_NIGHT):
     """Срез очереди на ночь as_of: PER_NIGHT пар подряд, начало = номер ночи * PER_NIGHT, по кругу."""
-    qu = queue()
+    qu = queue(as_of)
     start = ((dt.date.fromisoformat(as_of) - EPOCH).days * per_night) % len(qu)
     return [qu[(start + i) % len(qu)] for i in range(min(per_night, len(qu)))]
 
@@ -73,12 +108,8 @@ def classify(raw, key, ticker):
     for f in ("Information", "Note"):
         if f in data:
             text = E.redact(data[f], key)
-            low = text.lower()
-            if "premium" in low:
-                return None, ("поставщик: premium", text, STOP_PREMIUM)
-            if "rate limit" in low or "requests per" in low or "call frequency" in low:
-                return None, ("поставщик: лимит запросов", text, STOP_LIMIT)
-            return None, ("поставщик вернул %s" % f, text, STOP_INFO)
+            name = refusal_name(text.lower())
+            return None, ("поставщик: %s" % name, text, name)
     if "Error Message" in data:
         return None, ("поставщик вернул Error Message (неизвестный квартал или неверные параметры)",
                       E.redact(data["Error Message"], key), None)
@@ -103,7 +134,7 @@ def fetch_transcripts(as_of, out_dir, key, request, budget, log, per_night=PER_N
     """request(url) -> (raw, fetched_at, err) -- общий счётчик запросов с паузами. budget -- остаток запросов.
     -> раздел манифеста."""
     sl = night_slice(as_of, per_night)
-    sec = {"queue_len": len(queue()), "night_index": (dt.date.fromisoformat(as_of) - EPOCH).days, "slice": sl,
+    sec = {"queue_len": len(queue(as_of)), "newest_quarter": "%dQ%d" % newest_quarter(as_of), "night_index": (dt.date.fromisoformat(as_of) - EPOCH).days, "slice": sl,
            "budget": budget, "saved": [], "refusals": [], "stopped": None, "not_requested": [], "requests_made": 0}
     for i, (t, q) in enumerate(sl):
         if sec["stopped"] or sec["requests_made"] >= budget:
