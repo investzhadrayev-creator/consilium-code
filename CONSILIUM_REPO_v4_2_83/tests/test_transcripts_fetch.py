@@ -36,6 +36,20 @@ SNAP = json.dumps({"symbol": "T", "estimates": [{"date": "2026-12-31", "horizon"
 CAL = "symbol,name,reportDate,fiscalDateEnding,estimate,currency\nAAA,A,2030-01-01,2026-11-30,1.1,USD\n"
 PREMIUM = json.dumps({"Information": "This is a premium endpoint. %s" % PMARK})
 LIMIT = json.dumps({"Information": "Our standard API rate limit is 25 requests per day. %s" % PMARK})
+# Выдуманные короткие строки с теми же ПРИЗНАКАМИ, что у сообщений поставщика (не копии):
+DAILY_WITH_PLANS = "Fictional notice: the free rate limit is 25 requests per day. See premium plans. %s" % PMARK
+FREQ_WITH_PLANS = "Fictional notice: too many requests per minute, slow down. See premium plans. %s" % PMARK
+PAID_WITH_PLANS = "Fictional notice: this is a premium endpoint. See premium plans. %s" % PMARK
+UNSURE_LIMIT_NO_PERIOD = "Fictional notice: rate limit reached. %s" % PMARK
+UNSURE_PLANS_ONLY = "Fictional notice: see premium plans for more. %s" % PMARK
+OTHER_INFO = "Fictional notice: service message with nothing special. %s" % PMARK
+# Тексты, где признаки ДВУХ причин сразу (выдуманы; тот же состав признаков, что в примерах архитектора) и один без признаков:
+PAID_AND_DAILY = "Fictional notice: this endpoint is premium, and a subscription lifts the daily limit. %s" % PMARK
+THREE_CAUSES = ("Fictional notice: calls come too often (burst), a subscription lifts the daily cap and opens the premium "
+                "feature. %s" % PMARK)
+EXTRA_DAY = "Fictional notice: an extra day of maintenance is planned. %s" % PMARK
+DAILY_AND_FREQ = "Fictional notice: burst traffic and the daily cap were both hit. %s" % PMARK
+PAID_AND_LIMIT = "Fictional notice: this is a premium endpoint and the rate limit applies. %s" % PMARK
 
 
 def transcript(sym, quarter, **extra):
@@ -96,8 +110,8 @@ def tr_file(d, t, q):
 
 
 class TestQueue(unittest.TestCase):
-    def test_queue_is_newest_first_from_2026q3_to_2019q3_both_tickers_no_duplicates(self):
-        q = T.queue()
+    def test_queue_is_newest_first_from_the_quarter_before_the_run_date_to_2019q3_no_duplicates(self):
+        q = T.queue(AS_OF)
         self.assertEqual(q[0], ("MSFT", "2026Q3"))
         self.assertEqual(q[1], ("GOOG", "2026Q3"))
         self.assertEqual(q[-1], ("GOOG", "2019Q3"))
@@ -109,8 +123,20 @@ class TestQueue(unittest.TestCase):
         self.assertLess(q.index(("MSFT", "2026Q1")), q.index(("MSFT", "2025Q4")))
         self.assertEqual({p[0] for p in q}, {"MSFT", "GOOG"})
 
+    def test_newest_quarter_is_computed_from_the_run_date_not_fixed(self):
+        cases = {"2026-12-27": (2026, 3), "2026-12-31": (2026, 3), "2027-01-01": (2026, 4), "2027-01-31": (2026, 4),
+                 "2027-03-31": (2026, 4), "2027-04-01": (2027, 1), "2027-07-15": (2027, 2), "2027-10-01": (2027, 3)}
+        for day, want in cases.items():
+            with self.subTest(day=day):
+                self.assertEqual(T.newest_quarter(day), want)
+        q = T.queue("2027-01-02")
+        self.assertEqual(q[0], ("MSFT", "2026Q4"))                      # IV квартал 2026 сам попадает в очередь
+        self.assertEqual(q[1], ("GOOG", "2026Q4"))
+        self.assertEqual(len(q), 2 * 30)
+        self.assertEqual(T.queue("2027-04-02")[0], ("MSFT", "2027Q1"))  # и следующий -- тоже
+
     def test_nights_walk_the_queue_without_gaps_or_overlaps_and_wrap(self):
-        q = T.queue()
+        q = T.queue(T.EPOCH.isoformat())
         seen = []
         for k in range(8):
             day = (T.EPOCH + dt.timedelta(days=k)).isoformat()
@@ -119,6 +145,27 @@ class TestQueue(unittest.TestCase):
         self.assertEqual(set(seen), set(q))                            # за круг видна вся очередь
         self.assertEqual(T.night_slice(T.EPOCH.isoformat()), T.night_slice(T.EPOCH.isoformat()))   # детерминировано
         self.assertEqual(len(T.night_slice(AS_OF)), T.PER_NIGHT)
+
+    def test_a_full_circle_requests_every_pair_also_when_a_new_quarter_joins_the_queue_mid_circle(self):
+        # Ночи подряд через смену квартала (31.12 -> 01.01 очередь растёт на 2 пары в голове и позиции сдвигаются).
+        # Свойство: в любом окне из ceil(len/PER_NIGHT)+1 подряд идущих ночей ПОСЛЕ смены запрошена каждая пара новой очереди,
+        # и ни одна пара, существовавшая до смены, не остаётся без запроса дольше круга после смены.
+        change = dt.date(2027, 1, 1)
+        newq = T.queue(change.isoformat())
+        circle = -(-len(newq) // T.PER_NIGHT) + 1
+        for shift in range(0, 9):                                     # смена попадает на разные места круга
+            start = change + dt.timedelta(days=shift)
+            seen = set()
+            for k in range(circle):
+                seen |= set(T.night_slice((start + dt.timedelta(days=k)).isoformat()))
+            with self.subTest(shift=shift):
+                self.assertEqual(seen, set(T.queue(start.isoformat())))
+        # и через саму границу: окно начинается за 4 ночи ДО смены, пары старой очереди видны не позже круга после смены
+        before = set()
+        for k in range(-4, circle):
+            before |= set(T.night_slice((change + dt.timedelta(days=k)).isoformat()))
+        self.assertTrue(set(T.queue("2026-12-31")) <= before)
+        self.assertTrue(set(newq) <= before)
 
 
 class TestBudgetAndSnapshots(unittest.TestCase):
@@ -179,16 +226,16 @@ class TestBudgetAndSnapshots(unittest.TestCase):
 
 
 class TestRefusals(unittest.TestCase):
-    def test_premium_stops_the_queue_and_is_visible_in_the_manifest(self):
+    def test_paid_section_stops_the_queue_and_is_visible_in_the_manifest(self):
         with tempfile.TemporaryDirectory() as d:
             sl = T.night_slice(AS_OF)
             net = Net(tr={sl[2]: PREMIUM})
             m, _, logs = go(net, d, n_tickers=15)
             self.assertEqual(net.n("EARNINGS_CALL_TRANSCRIPT"), 3)     # 2 сохранены, третий -- premium, дальше нет
             tm = m["transcripts"]
-            self.assertEqual(tm["stopped"], "premium")
+            self.assertEqual(tm["stopped"], T.STOP_PAID)
             self.assertEqual(len(tm["saved"]), 2)
-            self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: premium")
+            self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: платный раздел")
             self.assertIn(PMARK, tm["refusals"][0]["provider_text"])   # текст поставщика -- в манифесте (закрытое хранилище)
             self.assertEqual(len(tm["not_requested"]), T.PER_NIGHT - 3)
 
@@ -198,8 +245,100 @@ class TestRefusals(unittest.TestCase):
             net = Net(tr={sl[0]: LIMIT})
             m, _, _ = go(net, d, n_tickers=15)
             self.assertEqual(net.n("EARNINGS_CALL_TRANSCRIPT"), 1)
-            self.assertEqual(m["transcripts"]["stopped"], T.STOP_LIMIT)
+            self.assertEqual(m["transcripts"]["stopped"], T.STOP_DAILY)
             self.assertEqual(m["transcripts"]["saved"], [])
+
+    def test_the_reason_is_told_apart_by_text_signs_limit_is_checked_before_the_word_premium(self):
+        cases = [(DAILY_WITH_PLANS, T.STOP_DAILY, T.STOP_DAILY),   # лимит + приглашение на premium plans -- ЛИМИТ
+                 (FREQ_WITH_PLANS, T.STOP_FREQ, T.STOP_FREQ),
+                 (PAID_WITH_PLANS, T.STOP_PAID, T.STOP_PAID),
+                 (OTHER_INFO, T.STOP_INFO, T.STOP_INFO)]
+        for text, want, detail in cases:
+            for field in ("Information", "Note"):
+                with self.subTest(want=want, field=field):
+                    with tempfile.TemporaryDirectory() as d:
+                        sl = T.night_slice(AS_OF)
+                        m, _, logs = go(Net(tr={sl[0]: json.dumps({field: text})}), d, n_tickers=15)
+                        tm = m["transcripts"]
+                        self.assertEqual(tm["stopped"], want)
+                        self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s" % detail)
+                        self.assertIn(PMARK, tm["refusals"][0]["provider_text"])      # текст поставщика -- в манифесте
+                        tl = [l for l in logs if l.startswith("%s %s:" % sl[0])]
+                        self.assertEqual(tl, ["%s %s: отказ: %s" % (sl[0][0], sl[0][1], detail)])   # в журнале только имя
+                        self.assertNotIn(PMARK, "\n".join(logs))
+
+    def refuse_with(self, text, field="Information"):
+        with tempfile.TemporaryDirectory() as d:
+            sl = T.night_slice(AS_OF)
+            m, _, logs = go(Net(tr={sl[0]: json.dumps({field: text})}), d, n_tickers=15)
+            return m["transcripts"], [l for l in logs if l.startswith("%s %s:" % sl[0])]
+
+    def assertUnsure(self, text, groups):
+        for field in ("Information", "Note"):
+            with self.subTest(field=field):
+                tm, tl = self.refuse_with(text, field)
+                self.assertEqual(tm["stopped"], T.STOP_UNSURE)
+                self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s: %s" % (T.STOP_UNSURE, groups))
+                self.assertIn(PMARK, tm["refusals"][0]["provider_text"])
+                self.assertEqual(tl[0].split(": отказ: ", 1)[1], "%s: %s" % (T.STOP_UNSURE, groups))
+                self.assertNotIn(PMARK, "\n".join(tl))
+
+    def test_a_paid_section_and_a_daily_limit_in_one_text_are_not_told_apart_and_the_journal_names_both_groups(self):
+        self.assertUnsure(PAID_AND_DAILY, "дневной лимит + платный раздел")
+
+    def test_signs_of_three_causes_in_one_text_are_not_told_apart_and_the_journal_names_all_groups(self):
+        self.assertUnsure(THREE_CAUSES, "дневной лимит + частые запросы + платный раздел")
+
+    def test_a_daily_limit_and_frequency_in_one_text_are_not_told_apart(self):
+        self.assertUnsure(DAILY_AND_FREQ, "дневной лимит + частые запросы")
+
+    def test_a_paid_section_and_a_limit_of_any_kind_are_not_told_apart(self):
+        self.assertUnsure(PAID_AND_LIMIT, "платный раздел + общий признак лимита")
+
+    def test_a_limit_without_a_period_and_the_bare_word_premium_are_not_told_apart(self):
+        self.assertUnsure(UNSURE_LIMIT_NO_PERIOD, "общий признак лимита")
+        self.assertUnsure(UNSURE_PLANS_ONLY, "слово premium")
+
+    def test_signs_are_whole_words_a_day_inside_extra_day_is_not_a_daily_limit(self):
+        for field in ("Information", "Note"):
+            tm, _ = self.refuse_with(EXTRA_DAY, field)
+            self.assertEqual(tm["stopped"], T.STOP_INFO)
+            self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s" % T.STOP_INFO)
+        self.assertEqual(T.refusal_groups("an extra day of maintenance"), [])
+        self.assertEqual(T.refusal_groups("25 requests a day, plural api calls too"), ["дневной лимит", "общий признак лимита"])
+
+    def test_too_frequent_requests_are_a_separate_named_reason(self):
+        tm, tl = self.refuse_with("Fictional notice: too many requests, slow down. %s" % PMARK)
+        self.assertEqual(tm["stopped"], T.STOP_FREQ)
+        self.assertEqual(tl, ["%s %s: отказ: %s" % (T.night_slice(AS_OF)[0] + (T.STOP_FREQ,))])
+
+    def test_the_log_line_of_a_stop_carries_only_the_reason_name_and_groups_never_provider_text(self):
+        for text in (DAILY_WITH_PLANS, PAID_AND_DAILY, EXTRA_DAY):
+            tm, tl = self.refuse_with(text)
+            self.assertEqual(len(tl), 1)
+            self.assertNotIn(PMARK, tl[0])
+            self.assertNotIn("Fictional", tl[0])
+            self.assertEqual(tl[0].split(": отказ: ", 1)[1].split(":")[0], tm["stopped"])
+
+    def test_a_quarter_without_a_call_yet_is_a_named_refusal_and_does_not_stop_the_step(self):
+        # IV квартал 2026 уже в очереди (с 01.01.2027), звонка по нему ещё нет: берём первую ночь, где пара в срезе
+        first_night_with_q4 = [dt.date(2027, 1, 1) + dt.timedelta(days=k) for k in range(12)]
+        pair = next(p for dd in first_night_with_q4 for p in T.night_slice(dd.isoformat()) if p[1] == "2026Q4")
+        d_with = next(dd for dd in first_night_with_q4 if pair in T.night_slice(dd.isoformat()))
+        for bad in (json.dumps({"Error Message": "Invalid inputs. %s" % PMARK}),
+                    json.dumps({"symbol": pair[0], "quarter": pair[1], "transcript": []})):
+            with self.subTest(bad=bad[:20]):
+                with tempfile.TemporaryDirectory() as d:
+                    t = dt.datetime(d_with.year, d_with.month, d_with.day, 23, 30, tzinfo=dt.timezone.utc)
+                    net = Net(tr={pair: bad})
+                    net.t = t
+                    m, _, logs = go(net, d, n_tickers=15, as_of=d_with.isoformat())
+                    tm = m["transcripts"]
+                    self.assertIsNone(tm["stopped"])
+                    self.assertEqual(len(tm["refusals"]), 1)
+                    self.assertEqual((tm["refusals"][0]["ticker"], tm["refusals"][0]["quarter"]), pair)
+                    self.assertEqual(len(tm["saved"]), T.PER_NIGHT - 1)   # остальные пары среза запрошены и сохранены
+                    self.assertEqual(tm["newest_quarter"], "2026Q4")
 
     def test_empty_transcript_and_unknown_quarter_are_named_refusals_nothing_is_written_and_queue_goes_on(self):
         with tempfile.TemporaryDirectory() as d:
@@ -309,7 +448,7 @@ class TestHygiene(unittest.TestCase):
             self.assertEqual(len(tl), 3)
             self.assertEqual(tl[0], "%s %s: сохранено" % sl[0])
             self.assertTrue(tl[1].startswith("%s %s: отказ: " % sl[1]))
-            self.assertEqual(tl[2], "%s %s: отказ: premium" % sl[2])
+            self.assertEqual(tl[2], "%s %s: отказ: платный раздел" % sl[2])
             self.assertIn(MARK, all_text(d))                           # контроль: текст ЕСТЬ в файлах, значит проверка не пуста
 
 
