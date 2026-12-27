@@ -18,7 +18,15 @@
   * отчётные (basis=reported) и скорректированные (basis=adjusted) числа не смешиваются; скорректированные -- отдельным списком;
   * continuing_operations у каждого числа (Nebius: бизнес продан, показатели переизданы); числа с разной базой в один ряд не ставятся;
   * контроль: сумма четырёх кварталов против года из 20-F (допуск 0,5 %), квартал год назад из нового релиза против старого (restated).
-Код возврата: 0 -- получена хотя бы одна компания; 2 -- неверные аргументы / нет SEC_USER_AGENT; 4 -- ни одной.
+Правила (задача №1345):
+  * дата расчёта (as-of) не может быть позже фактической даты по UTC: иначе отказ с причиной, файлы не пишутся;
+  * в каждом JSON и в шапке COVERAGE / PR_TABLE -- generated_at_utc (фактическое время прогона), отдельно от as-of;
+  * готовый файл НЕ перезаписывается: повторный прогон за ту же дату -- названный отказ (код 3), файлы не тронуты.
+    Новая редакция пишется только явным ключом --revision N (N >= 2): имена вида <ТИКЕР>_<дата>_rN.json; занятая редакция -- тот же отказ;
+  * строка капзатрат пишется как напечатана; сумма «основные средства + нематериальные активы» НЕ вычисляется: объединённая строка
+    отчёта (capex_incl_intangibles) и отдельная покупка нематериальных активов (capex_intangibles) -- отдельные ряды рядом с capex.
+Код возврата: 0 -- получена хотя бы одна компания; 2 -- неверные аргументы / нет SEC_USER_AGENT / as-of позже сегодняшней даты UTC;
+3 -- файлы за эту дату (редакцию) уже есть, ничего не записано; 4 -- ни одной компании.
 Сетевой код и User-Agent -- из edgar_facts новейшего дерева (через tools/quarterly_facts.py), не дублируются.
 """
 import argparse
@@ -43,11 +51,12 @@ YEARS_BACK = 8
 SINCE_DEFAULT = "2024-01-01"
 DATE_TOL_DAYS = 7           # конец периода в разных релизах (52/53 недели) -- тот же квартал, если не дальше 7 дней
 FLOW = ["revenue", "operating_income", "pretax_income", "net_income", "net_income_continuing", "eps_diluted", "shares_diluted", "ocf", "capex"]
-QUARTER_METRICS = ["revenue", "operating_income", "net_income", "net_income_continuing", "eps_diluted", "eps_basic", "ocf", "capex"]
+CAPEX_EXTRA = ["capex_intangibles", "capex_incl_intangibles"]   # второй ряд капзатрат: только строки, названные в отчёте явно
+QUARTER_METRICS = ["revenue", "operating_income", "net_income", "net_income_continuing", "eps_diluted", "eps_basic", "ocf", "capex"] + CAPEX_EXTRA
 CORE_METRICS = {"revenue", "operating_income", "net_income", "net_income_continuing", "eps_diluted"}   # «основные показатели» релиза
 MIN_CORE = 2                # документ, где найдено меньше двух основных показателей, пропускается -- с записью в document_refusals
 RELEASE_LAG_DAYS = 45       # квартал, закончившийся позже (as_of - 45 дней), релиза ещё могло не иметь: в «нет релиза» не входит
-ADDITIVE = {"revenue", "operating_income", "net_income", "net_income_continuing", "ocf", "capex"}   # сумма кварталов обязана равняться году
+ADDITIVE = {"revenue", "operating_income", "net_income", "net_income_continuing", "ocf", "capex", "capex_intangibles", "capex_incl_intangibles"}   # сумма кварталов обязана равняться году
 STANDARD = {"us-gaap": "US GAAP", "ifrs-full": "IFRS"}
 
 YEAR_TAGS = {
@@ -303,7 +312,7 @@ _SLIDE_RE = re.compile(r'<FONT[^>]*font-size:1pt[^>]*>(.*?)</FONT>', re.S | re.I
 _NUMRUN = re.compile(r"(?:(?<=\s)|^)((?:%s|—|–)(?:\s*%%)?(?:\s+(?:%s|—|–)(?:\s*%%)?)*)(?=\s|$)" % (NUM, NUM))
 _SLIDE_TITLE = re.compile(r"((?:Quarterly )?Summary US GAAP Consolidated (?:Statements of Operations|Balance Sheets|Statements of Cash Flows)"
                           r"|(?:Quarterly )?Summary US GAAP Ratios and Other Data)")
-_DATES = re.compile(r"((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},)")
+_DATES = re.compile(r"((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},)", re.I)
 
 
 _HEAD_RE = re.compile(r"((?:(?:three|six|nine|twelve) months ended\s+)*)((?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? \d{1,2},\s*)+)"
@@ -582,7 +591,26 @@ LABEL_RULES = [
     ("eps_diluted", _m(r"^diluted (?:net )?(?:income |earnings |profit )?(?:\(?loss\)? ?/ ?)?(?:income |earnings )?(?:/ ?\(?loss\)? )?per (?:ordinary )?share(?:/adr| / adr)?(?: \([a-z$€]*\))?$|^diluted earnings per share.*$")),
     ("eps_basic", _m(r"^basic (?:net )?(?:income |earnings |profit )?(?:\(?loss\)? ?/ ?)?(?:income |earnings )?(?:/ ?\(?loss\)? )?per (?:ordinary )?share(?: \([a-z$€]*\))?$|^basic earnings per share.*$")),
     ("capex", _m(r"^(?:purchases? of|payments? (?:for|to acquire)|acquisitions? of) property(?:,| and) plant and equipment$|^purchases? of property and equipment$|^capital expenditures?$")),
+    # второй ряд: только явно названные строки. Объединённая строка отчёта и отдельная покупка нематериальных активов -- разные числа
+    ("capex_incl_intangibles", _m(r"^(?:purchases? of|payments? (?:for|to acquire)|acquisitions? of) property(?:, plant)? and equipment and intangible assets$")),
+    ("capex_intangibles", _m(r"^(?:purchases?|acquisitions?|additions?|payments?)(?: (?:of|for|to acquire))? (?:other )?intangible assets$")),
 ]
+EXPLICIT_INTANGIBLE_LABELS = "Purchase(s)/Acquisition(s)/Additions/Payments (of|for|to acquire) [other] intangible assets"
+
+
+EPS_SECTION = re.compile(r"^net (?:income|profit|loss)(?: ?/ ?\(?(?:income|profit|loss)\)?| \(loss\))? per share attributable to ordinary shareholders$")
+
+
+def classify_in_section(label, section):
+    """Строка «Basic» / «Diluted» без слова «на акцию» в подписи: что это, говорит заголовок раздела над ней (Nebius). Берётся только раздел
+    «Net income / (loss) per share attributable to ordinary shareholders» -- общая прибыль на акцию. Разделы «from continuing operations» и
+    «from discontinued operations» -- другие числа, в этот ряд не входят. -> (metric|None, adjusted:False)."""
+    n = norm_label(label)
+    if n not in ("basic", "diluted") or not section:
+        return None, False
+    if EPS_SECTION.match(norm_label(section)):
+        return "eps_" + n, False
+    return None, False
 
 
 SECTION_PREFIX = re.compile(r"^cash flows? from (?:operating|investing|financing) activities:?\s+")
@@ -595,7 +623,7 @@ def classify_label(label):
     if n.startswith("adjusted "):
         adj, n = True, n[len("adjusted "):]
     sec = SECTION_PREFIX.match(n)
-    if sec and LABEL_RULES[-1][1].match(n[sec.end():]):
+    if sec and dict(LABEL_RULES)["capex"].match(n[sec.end():]):
         return "capex", adj      # текстовый слой слайда без переводов строк: заголовок раздела приклеен к подписи первой строки раздела
     if n.startswith("net cash") and "operating activities" in n and not CASH_NEG.search(n):
         return "ocf", adj
@@ -686,6 +714,7 @@ def verify_inferred_header(tb, p, reference, doc_end):
     nums = [n for n in anchor[1] if not n["pct"]]
     if len(nums) < 2:
         return False, "заголовок столбцов стоит ниже рядов на той же странице, в строке «Net income» меньше двух столбцов для сверки"
+    cols = []
     for n in nums:
         col = parse_column(column_parts(p["header"], n), doc_end)
         if isinstance(col, dict) or n.get("dash") or n["value"] is None:
@@ -694,8 +723,18 @@ def verify_inferred_header(tb, p, reference, doc_end):
         if not ref or not any(abs(n["value"] * scale - r) <= 1e-6 * max(1.0, abs(r)) for r in ref):
             return False, ("заголовок столбцов стоит ниже рядов на той же странице; «Net income» %s не совпал с явно озаглавленной "
                            "таблицей документа за %s мес. по %s: порядок столбцов не принят" % (n["printed"], col[0], col[1].isoformat()))
-    return True, ("заголовок столбцов взят с той же страницы ниже рядов; подтверждён: «Net income» совпал по всем %d столбцам с явно "
-                  "озаглавленной таблицей документа" % len(nums))
+        cols.append((n, col, ref))
+    # Сверка по одной строке ловит перестановку столбцов, только если прибыли разных периодов РАЗНЫЕ. Если в явно озаглавленной таблице
+    # у двух периодов этой таблицы «Net income» одинаков, перестановка незаметна: отказ, а не «совпало».
+    for n, col, ref in cols:
+        for n2, col2, ref2 in cols:
+            if col2 != col and any(abs(a - b) <= 1e-6 * max(1.0, abs(a)) for a in ref for b in ref2):
+                return False, ("заголовок столбцов стоит ниже рядов на той же странице; в явно озаглавленной таблице «Net income» за %s мес. по %s "
+                               "и за %s мес. по %s одинаков: перестановку столбцов такая сверка не ловит, порядок столбцов не принят"
+                               % (col[0], col[1].isoformat(), col2[0], col2[1].isoformat()))
+    return True, ("заголовок столбцов взят с той же страницы ниже рядов, а не сверху. Доказательство только одно: строка «Net income» совпала с "
+                  "явно озаглавленной таблицей документа по %d столбцам (%s); остальные строки таблицы этой сверкой не проверялись"
+                  % (len(nums), "; ".join("%s мес. по %s" % (c[0], c[1].isoformat()) for _n, c, _r in cols)))
 
 
 def extract_doc(raw, text_for_period, std):
@@ -736,13 +775,19 @@ def extract_doc(raw, text_for_period, std):
         table_scope = "continuing_operations_summary" if re.search(r"continuing operations", cap, re.I) else "full_statement"
         has_cont = any("continuing operations" in (l or "").lower() for l, n, c in p["rows"]) or "discontinued" in (ctx + " " + (tb.caption[-1] if tb.caption else "")).lower() \
             or any("discontinued" in (l or "").lower() for l, n, c in p["rows"])
+        section = None
         for label, nums, cells in p["rows"]:
             if not label:
                 continue
+            if not [n for n in nums if not n["pct"]]:
+                section = label       # строка-заголовок раздела без чисел: подпись для следующих «Basic» / «Diluted»
+                continue
             metric, adj = classify_label(label)
             if not metric:
+                metric, adj = classify_in_section(label, section)
+            if not metric:
                 continue
-            reconciliation_ok = metric in ("ocf", "capex") and not adj
+            reconciliation_ok = metric in ("ocf", "capex", "capex_incl_intangibles", "capex_intangibles") and not adj
             if nongaap and not adj and not reconciliation_ok:
                 continue
             if nongaap and not adj and metric == "capex" and norm_label(label).startswith("capital expenditure"):
@@ -893,6 +938,9 @@ def derive_quarters(all_obs):
                                           "prior_accn": prior["accn"], "prior_file": prior["file"], "prior_row_label": prior["row_label"],
                                           "prior_column_label": prior["column_label"], "prior_period_end": prior["period_end"],
                                           "same_release": prior["accn"] == o["accn"], "mixed_vintage": mixed}})
+            if prior.get("header_inferred") and not q.get("header_inferred"):
+                q["header_inferred"] = "вычитаемое (предыдущее накопленное, %s): %s" % (prior["accn"], prior["header_inferred"])
+                q["ytd_minus_prior"]["prior_header_inferred"] = prior["header_inferred"]
             if mixed:
                 q["mixed_vintage_accns"] = sorted({o["accn"]} | {x["accn"] for x in cands})
                 q["ytd_minus_prior"]["prior_values_seen"] = [{"accn": x["accn"], "value": x["value"], "filing_date": x["filing_date"]}
@@ -964,6 +1012,7 @@ def build_series(quarters, since, as_of):
             cur["latest_file"] = latest["file"]
             cur["latest_currency"] = latest["currency"]
             cur["latest_continuing_operations"] = latest.get("continuing_operations")
+            cur["latest_header_inferred"] = latest.get("header_inferred")
             cur["latest_mixed_vintage"] = bool(latest.get("mixed_vintage"))
             cur["latest_mixed_vintage_accns"] = latest.get("mixed_vintage_accns")
             cur["source_kind"] = "own_release" if first["months"] == 3 and (_d(first["filing_date"]) - _d(c["end"])).days <= 130 \
@@ -996,6 +1045,11 @@ def year_checks(series_rows, years, metric):
     if metric not in ADDITIVE:
         for r in series_rows:
             r["year_check"] = "not_applicable: показатель на акцию не складывается"
+        return summary
+    if metric in CAPEX_EXTRA:
+        for r in series_rows:
+            r["year_check"] = "not_checkable: годовой ряд этого показателя из 20-F инструмент не извлекает"
+            r["year_check_reason"] = "no_annual_series"
         return summary
     if not isinstance(yrs, list):
         for r in series_rows:
@@ -1143,7 +1197,7 @@ def process_company(ticker, as_of, since, deps, cache=None):
         std = meta["accounting_standard"]
     # --- кварталы ---
     rows = find_6k(cik, since, as_of, deps)
-    rel_all, doc_refs, releases = [], [], []
+    rel_all, doc_refs, releases, extra_refs = [], [], [], []
     for row in rows:
         accn = row["accessionNumber"]
         docs, why = release_docs(cik, row, deps)
@@ -1162,6 +1216,7 @@ def process_company(ticker, as_of, since, deps, cache=None):
             if not plain.strip() and "<" in raw:
                 plain = " ".join(re.sub(r"<[^>]+>", " ", raw).split())
             obs, refs = extract_doc(raw, plain, std)
+            extra_refs.extend(dict(r_, accn=accn, file=d["name"]) for r_ in refs if r_.get("metric") in CAPEX_EXTRA)
             core = {o["metric"] for o in obs if o["basis"] == "reported" and o["months"] in (3, 6, 9, 12)} & CORE_METRICS
             if len(core) < MIN_CORE:
                 # не релиз о результатах -- но НЕ молча: документ записан с числом и названиями найденных показателей
@@ -1195,8 +1250,16 @@ def process_company(ticker, as_of, since, deps, cache=None):
     for metric in QUARTER_METRICS:
         rows_ = series.get(("reported", metric))
         if not rows_:
-            qres["series"][metric] = refuse("в таблицах релизов 6-K не найдено ни одного трёхмесячного столбца с названным концом периода"
-                                           " (см. refusals по ячейкам)")
+            if metric == "capex_intangibles":
+                qres["series"][metric] = refuse("в таблицах релизов 6-K не найдена строка покупки нематериальных активов отдельно (ищутся подписи: %s); "
+                                               "объединённая строка, если она есть, лежит в capex_incl_intangibles. Число не придумывается и не вычисляется"
+                                               % EXPLICIT_INTANGIBLE_LABELS)
+            elif metric == "capex_incl_intangibles":
+                qres["series"][metric] = refuse("в таблицах релизов 6-K не найдена объединённая строка «Purchases of property[, plant] and equipment "
+                                               "and intangible assets»: число не придумывается и не вычисляется")
+            else:
+                qres["series"][metric] = refuse("в таблицах релизов 6-K не найдено ни одного трёхмесячного столбца с названным концом периода"
+                                               " (см. refusals по ячейкам)")
             continue
         flags = {r.get("latest_continuing_operations") for r in rows_}
         ysum = year_checks(rows_, (years or {}), metric)
@@ -1215,8 +1278,127 @@ def process_company(ticker, as_of, since, deps, cache=None):
     qres["derivation_refusals"] = ytd_refs
     qres["document_refusals"] = doc_refs
     qres["missing_release_quarters"] = missing_release_quarters(series, doc_refs, since, as_of)
+    plain_by = {}
+    for stamp, _o, _r, plain in rel_all:
+        plain_by[stamp["accn"]] = plain_by.get(stamp["accn"], "") + " " + plain
+    qres["metric_gaps"] = metric_gaps(series, cell_refs, ytd_refs, since, as_of, plain_by)
+    qres["capex_composition"] = capex_composition(series, plain_by, extra_refs)
     res["quarterly"] = qres
     res["adr_ratio"] = adr_ratio(cik, deps)
+    return res
+
+
+GAP_METRICS = ("capex", "eps_diluted", "eps_basic")
+EPS_TEXT_RE = re.compile(r"per share|per ordinary share|per ADS|earnings per|\bEPS\b", re.I)
+CAPEX_DEF_RE = re.compile(r"capital expenditures?\s+(?:consists?|comprises?|includes?|is defined|are defined|means)[^.]{0,260}\.", re.I)
+
+
+def quarter_ends(since, as_of):
+    """Календарные кварталы между since и (as_of - RELEASE_LAG_DAYS): позже релиза ещё могло не быть."""
+    limit = _d(as_of) - dt.timedelta(days=RELEASE_LAG_DAYS)
+    out = []
+    for y in range(_d(since).year, _d(as_of).year + 1):
+        for m in (3, 6, 9, 12):
+            end = last_day(y, m)
+            if _d(since) <= end <= limit:
+                out.append(end.isoformat())
+    return out
+
+
+def metric_gaps(series, cell_refs, ytd_refs, since, as_of, plain_by_accn=None):
+    """Для capex и прибыли на акцию: каждый календарный квартал, где в отчётном ряду нет числа, -> причина по тому, что реально нашёл разбор.
+    Причины не сливаются: объединённая строка вместо строки основных средств / ячейка найдена, но отказана / вычитание невозможно /
+    в таблицах квартала строки нет совсем. «Нет строки» -- это «разбор не нашёл строку по списку подписей», а не утверждение, что её нет в релизе."""
+    def has(metric, end):
+        return [r for r in (series.get(("reported", metric)) or []) if _close(r["period_end"], end)]
+    out = {}
+    for metric in GAP_METRICS:
+        gaps = []
+        for end in quarter_ends(since, as_of):
+            if has(metric, end):
+                continue
+            own = [r for (b, m), rows in series.items() if b == "reported" for r in rows if _close(r["period_end"], end) and r.get("source_kind") == "own_release"]
+            cells = [x for x in cell_refs if x.get("metric") == metric and x.get("period_end") and _close(x["period_end"], end)]
+            ytd = [x for x in ytd_refs if x.get("metric") == metric and x.get("period_end") and _close(x["period_end"], end)]
+            comb = has("capex_incl_intangibles", end) if metric == "capex" else []
+            if comb:
+                code = "combined_line_only"
+                why = ("в релизе квартала строка капзатрат объединённая: «%s» (accn %s); ряд capex -- только основные средства, объединённое число в него "
+                       "не ставится; оно лежит в ряду capex_incl_intangibles" % (comb[0]["row_label"], comb[0]["latest_accn"]))
+            elif cells:
+                code = "cell_refused"
+                why = "строка найдена, число отказано: " + "; ".join(sorted({x["refusal"][:160] for x in cells}))
+            elif ytd:
+                code = "derivation_refused"
+                why = "накопленное число найдено, квартал вычитанием не получен: " + "; ".join(sorted({x["refusal"][:160] for x in ytd}))
+            elif own:
+                code = "no_row_in_release"
+                accns = sorted({r["accn"] for r in own})
+                why = ("в таблицах собственного релиза квартала (%s) строка не найдена разбором по списку подписей; это не утверждение, что строки нет в релизе"
+                       % ", ".join(accns))
+                if metric.startswith("eps") and plain_by_accn is not None:
+                    hits = sum(len(EPS_TEXT_RE.findall(plain_by_accn.get(a, ""))) for a in accns)
+                    why += ("; в тексте этих релизов нет ни одного упоминания прибыли на акцию (per share / EPS)" if not hits else
+                            "; в тексте этих релизов упоминаний прибыли на акцию (per share / EPS): %d, но таблицы с числами по ним не разобраны" % hits)
+            else:
+                code = "no_release_numbers"
+                why = "собственного релиза квартала с числами нет (см. missing_release_quarters)"
+            gaps.append({"quarter_end": end, "cause": code, "refusal": why})
+        out[metric] = gaps
+    return out
+
+
+def capex_composition(series, plain_by_accn, extra_refs=None):
+    """Что именно вошло в число capex: строки отчёта, из которых оно взято; есть ли отдельная строка покупки нематериальных активов; объединённая
+    строка отчёта; определение капзатрат словами самого релиза (дословно). Состав берётся из строк, найденных разбором; суммы не вычисляются."""
+    def lines(metric):
+        agg = {}
+        for r in series.get(("reported", metric)) or []:
+            for o in r.get("observations") or []:
+                a = agg.setdefault(o["row_label"], {"row_label": o["row_label"], "observations": 0, "periods": set(), "accns": set(),
+                                                    "table_titles": set()})
+                a["observations"] += 1
+                a["periods"].add(o["period_end"])
+                a["accns"].add(o["accn"])
+                t = o.get("table_title")
+                a["table_titles"].add(t if isinstance(t, str) else "перед таблицей нет текста-заголовка")
+        return [{"row_label": a["row_label"], "observations": a["observations"], "first_period": min(a["periods"]), "last_period": max(a["periods"]),
+                 "accns": sorted(a["accns"]), "table_titles": sorted(a["table_titles"])[:3]} for a in agg.values()]
+    inc = lines("capex")
+    intang = lines("capex_intangibles")
+    comb = lines("capex_incl_intangibles")
+    quotes = {}
+    for accn, text in plain_by_accn.items():
+        for m in CAPEX_DEF_RE.finditer(text):
+            q = clean(m.group(0))
+            quotes.setdefault(q, []).append(accn)
+    refused = {}
+    for x in extra_refs or []:
+        k = (x["metric"], x["refusal"][:160])
+        a = refused.setdefault(k, {"metric": x["metric"], "refusal": x["refusal"][:160], "cells": 0, "accns": set(), "row_labels": set()})
+        a["cells"] += 1
+        a["accns"].add(x["accn"])
+        a["row_labels"].add(x.get("row_label", ""))
+    same = []
+    cx = {r["period_end"]: r for r in series.get(("reported", "capex")) or []}
+    for r in series.get(("reported", "capex_incl_intangibles")) or []:
+        for pe, c in cx.items():
+            if _close(pe, r["period_end"]):
+                same.append({"period_end": r["period_end"], "capex_value": c["latest_value"], "capex_accn": c["latest_accn"],
+                             "combined_value": r["latest_value"], "combined_accn": r["latest_accn"],
+                             "equal": abs(c["latest_value"] - r["latest_value"]) <= _tol(c, r)})
+    res = {"capex_series_includes": inc if inc else refuse("в ряду capex нет ни одной строки"),
+           "separate_intangibles_purchase_line": ({"found": True, "series": "capex_intangibles", "lines": intang} if intang else
+                                                  {"found": False, "refusal": "разбор не нашёл в таблицах релизов отдельную строку покупки нематериальных активов "
+                                                   "(ищутся подписи: %s); не означает, что покупок нет" % EXPLICIT_INTANGIBLE_LABELS}),
+           "combined_line_ppe_and_intangibles": ({"found": True, "series": "capex_incl_intangibles", "lines": comb} if comb else
+                                                 {"found": False, "refusal": "разбор не нашёл объединённую строку «основные средства и нематериальные активы»"}),
+           "combined_vs_capex_same_quarter": same,
+           "refused_cells_of_the_second_row": [{"metric": a["metric"], "refusal": a["refusal"], "cells": a["cells"], "accns": sorted(a["accns"])[:8],
+                                                "row_labels": sorted(a["row_labels"])[:3]}
+                                               for a in sorted(refused.values(), key=lambda a: (-a["cells"], a["refusal"]))[:6]],
+           "definition_quotes_from_releases": [{"quote": q, "accns": sorted(set(a))} for q, a in sorted(quotes.items())][:6],
+           "note": "capex -- как напечатана строка основных средств; нематериальные активы в него не добавлены и не вычитаны. Суммы инструмент не вычисляет."}
     return res
 
 
@@ -1290,7 +1472,8 @@ def adr_ratio(cik, deps):
 # =====================================================================================================================
 
 REASON_RU = {"no_four_quarters": "нет четырёх кварталов", "different_base": "разная база", "base_not_established": "база года не установлена",
-             "currency_mismatch": "другая валюта", "no_annual_value": "нет годового значения 20-F"}
+             "currency_mismatch": "другая валюта", "no_annual_value": "нет годового значения 20-F",
+             "no_annual_series": "годовой ряд не извлекается"}
 
 
 def check_key(row):
@@ -1300,15 +1483,21 @@ def check_key(row):
     return "%s (%s)" % (base, REASON_RU.get(reason, reason)) if base == "not_checkable" and reason else base
 
 
-def coverage_md(as_of, results):
-    L = ["# COVERAGE %s -- иностранные компании (20-F / 6-K)" % as_of, "",
+def run_header(as_of, generated_at, revision):
+    """Две разные даты: as-of (на какую дату считаем) и фактическое время прогона по UTC. Не переданное время -- названный отказ, не подстановка."""
+    return ("Дата расчёта (as-of): %s; фактическое время прогона (generated_at_utc): %s; редакция: %s"
+            % (as_of, generated_at or "не передано (отказ: время прогона неизвестно)", revision if revision else 1))
+
+
+def coverage_md(as_of, results, generated_at=None, revision=None):
+    L = ["# COVERAGE %s -- иностранные компании (20-F / 6-K)" % as_of, "", run_header(as_of, generated_at, revision), "",
          "Сгенерировано tools/foreign_facts.py. Числа -- с выхода инструмента; отказы названы причиной.", "",
          "| Компания | Показатель | Лет (из 20-F) | Кварталов (3 мес.) | Сходимость года | Отказы |", "|---|---|---|---|---|---|"]
     for r in results:
         T = r["ticker"]
         y = (r.get("years") or {}).get("series") or {}
         q = (r.get("quarterly") or {}).get("series") or {}
-        for metric in FLOW:
+        for metric in FLOW + CAPEX_EXTRA:
             ys = y.get(metric)
             ny = len(ys) if isinstance(ys, list) else 0
             qs = q.get(metric)
@@ -1326,6 +1515,9 @@ def coverage_md(as_of, results):
                 nmix = sum(1 for x in rows if x.get("latest_mixed_vintage"))
                 if nmix:
                     chk += "; mixed_vintage: %d" % nmix
+                nhdr = sum(1 for x in rows if x.get("latest_header_inferred"))
+                if nhdr:
+                    chk += "; заголовок взят снизу (header_inferred): %d" % nhdr
                 if qs.get("mixed_continuing_operations"):
                     why.append("разная база continuing_operations: ряды разделены")
                 bad = [s for s in qs.get("year_checks", []) if s["result"] == "failed"]
@@ -1358,6 +1550,27 @@ def coverage_md(as_of, results):
                     if x.get("latest_mixed_vintage"):
                         L.append("| %s | смешанные редакции (mixed_vintage): %s %s | | | | квартал вычислен из релизов разных редакций: %s |"
                                  % (T, metric, x["period_end"], ", ".join(x.get("latest_mixed_vintage_accns") or ["accn не назван"])))
+        for metric in QUARTER_METRICS:
+            e = ((qq.get("series") or {}).get(metric))
+            if isinstance(e, dict) and "refusal" not in e:
+                for x in e.get("quarters") or [y_ for v in (e.get("quarters_by_basis") or {}).values() for y_ in v]:
+                    if x.get("latest_header_inferred"):
+                        L.append("| %s | число по заголовку снизу (header_inferred): %s %s | | | | заголовок столбцов взят с той же страницы ниже рядов; accn %s; %s |"
+                                 % (T, metric, x["period_end"], x["latest_accn"], x["latest_header_inferred"].replace("|", "/")))
+        for metric, gaps in sorted((qq.get("metric_gaps") or {}).items()):
+            for g in gaps:
+                L.append("| %s | нет числа: %s за %s | | | | %s: %s |" % (T, metric, g["quarter_end"], g["cause"], g["refusal"].replace("|", "/")))
+        cc = qq.get("capex_composition")
+        if isinstance(cc, dict):
+            inc = cc.get("capex_series_includes")
+            inc_txt = "; ".join("«%s» (%d набл., %s..%s)" % (l["row_label"], l["observations"], l["first_period"], l["last_period"]) for l in inc) \
+                if isinstance(inc, list) else str(inc)
+            sep = cc["separate_intangibles_purchase_line"]
+            comb = cc["combined_line_ppe_and_intangibles"]
+            L.append("| %s | состав капзатрат | | | | в capex вошли строки: %s; отдельная покупка нематериальных активов: %s; объединённая строка: %s |"
+                     % (T, inc_txt.replace("|", "/"),
+                        "найдена («%s»)" % "; ".join(l["row_label"] for l in sep["lines"]) if sep["found"] else "не найдена: " + sep["refusal"],
+                        "найдена («%s»)" % "; ".join(l["row_label"] for l in comb["lines"]) if comb["found"] else "не найдена"))
         for x in qq.get("missing_release_quarters") or []:
             L.append("| %s | нет релиза за квартал %s | | | | %s; пропущено документов в срок: %d |"
                      % (T, x["quarter_end"], x["refusal"], len(x["skipped_documents"])))
@@ -1380,10 +1593,11 @@ def _pr_check(rows):
     return "/".join(sorted(cks)) if cks else "—"
 
 
-def last_four_table(results):
+def last_four_table(results, as_of=None, generated_at=None, revision=None):
     """Последние четыре квартала. Число, валюта и ссылка каждого показателя -- из ОДНОГО релиза (latest_accn). Ряды разной базы
     continuing_operations -- отдельные строки. Выручка и прибыль из разных релизов -- две ссылки."""
-    L = ["Числа в миллионах валюты отчёта, без округления значащих цифр. «Пересмотрено» -- число квартала менялось между релизами (да/нет). «Смешанные редакции» -- квартал вычислен вычитанием из релизов "
+    L = [run_header(as_of or "не передано", generated_at, revision), "",
+         "Числа в миллионах валюты отчёта, без округления значащих цифр. «Пересмотрено» -- число квартала менялось между релизами (да/нет). «Смешанные редакции» -- квартал вычислен вычитанием из релизов "
          "разных редакций (accn назван); это не то же, что «Пересмотрено».", "",
          "| Компания | Период | База continuing_operations | Выручка (млн) | Операционная прибыль (млн) | Валюта | Сходимость года | Пересмотрено | Релиз | Смешанные редакции (mixed_vintage) |",
          "|---|---|---|---|---|---|---|---|---|---|"]
@@ -1429,17 +1643,43 @@ def _tickers(s):
     return [t.strip().upper() for t in s.split(",") if t.strip()]
 
 
-def main(argv, deps=None):
+def utc_now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def out_names(a_tickers, as_of, revision):
+    """Имена файлов прогона. Редакция 1 (без ключа) -- без суффикса; --revision N -- суффикс _rN у всех файлов прогона."""
+    stem = as_of if revision is None else "%s_r%d" % (as_of, revision)
+    return ["%s_%s.json" % (t, stem) for t in a_tickers] + ["COVERAGE_%s.md" % stem, "PR_TABLE_%s.md" % stem], stem
+
+
+def main(argv, deps=None, now=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--as-of", required=True)
     ap.add_argument("--tickers", required=True)
     ap.add_argument("--since", default=SINCE_DEFAULT)
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--revision", type=int, default=None, help="номер редакции (>=2): файлы получат суффикс _rN; без ключа готовый файл не перезаписывается")
     try:
         a = ap.parse_args(argv)
         _d(a.as_of), _d(a.since)
     except (SystemExit, ValueError):
         return 2
+    if a.revision is not None and a.revision < 2:
+        print("--revision: номер редакции начинается с 2 (редакция 1 -- файл без суффикса)")
+        return 2
+    started = (now or utc_now)()
+    today_utc = started.astimezone(dt.timezone.utc).date()
+    if _d(a.as_of) > today_utc:
+        print("as-of %s позже фактической даты по UTC (%s): расчёт на будущую дату невозможен, файлы не пишутся" % (a.as_of, today_utc.isoformat()))
+        return 2
+    generated_at = started.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    names, stem = out_names(_tickers(a.tickers), a.as_of, a.revision)
+    busy = [n for n in names if os.path.exists(os.path.join(a.out_dir, n))]
+    if busy:
+        print("файлы за %s уже есть: %s. Готовый файл не перезаписывается; новая редакция -- ключом --revision N (N >= 2). Ничего не записано"
+              % (stem, ", ".join(busy)))
+        return 3
     if deps is None:
         if not os.environ.get("SEC_USER_AGENT"):
             print("SEC_USER_AGENT не задан: запросы в SEC без настоящего User-Agent не отправляем")
@@ -1455,15 +1695,17 @@ def main(argv, deps=None):
                  "refusals": [{"scope": "company", "refusal": "компания не обработана: %s: %s" % (type(e).__name__, e)}]}
         if r.get("years") or r.get("quarterly"):
             got += 1
-        with open(os.path.join(a.out_dir, "%s_%s.json" % (t, a.as_of)), "w", encoding="utf-8") as f:
+        r["generated_at_utc"] = generated_at
+        r["revision"] = a.revision if a.revision is not None else 1
+        with open(os.path.join(a.out_dir, "%s_%s.json" % (t, stem)), "x", encoding="utf-8") as f:
             json.dump(r, f, ensure_ascii=False, indent=1, default=str)
         results.append(r)
         print("%s: годы=%s кварталов(выручка)=%s" % (t, "да" if r.get("years") and "series" in (r["years"] or {}) else "нет",
                                                     _nq(r, "revenue")))
-    with open(os.path.join(a.out_dir, "COVERAGE_%s.md" % a.as_of), "w", encoding="utf-8") as f:
-        f.write(coverage_md(a.as_of, results))
-    with open(os.path.join(a.out_dir, "PR_TABLE_%s.md" % a.as_of), "w", encoding="utf-8") as f:
-        f.write(last_four_table(results))
+    with open(os.path.join(a.out_dir, "COVERAGE_%s.md" % stem), "x", encoding="utf-8") as f:
+        f.write(coverage_md(a.as_of, results, generated_at, a.revision))
+    with open(os.path.join(a.out_dir, "PR_TABLE_%s.md" % stem), "x", encoding="utf-8") as f:
+        f.write(last_four_table(results, a.as_of, generated_at, a.revision))
     return 0 if got else 4
 
 
