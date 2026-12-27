@@ -43,6 +43,13 @@ PAID_WITH_PLANS = "Fictional notice: this is a premium endpoint. See premium pla
 UNSURE_LIMIT_NO_PERIOD = "Fictional notice: rate limit reached. %s" % PMARK
 UNSURE_PLANS_ONLY = "Fictional notice: see premium plans for more. %s" % PMARK
 OTHER_INFO = "Fictional notice: service message with nothing special. %s" % PMARK
+# Тексты, где признаки ДВУХ причин сразу (выдуманы; тот же состав признаков, что в примерах архитектора) и один без признаков:
+PAID_AND_DAILY = "Fictional notice: this endpoint is premium, and a subscription lifts the daily limit. %s" % PMARK
+THREE_CAUSES = ("Fictional notice: calls come too often (burst), a subscription lifts the daily cap and opens the premium "
+                "feature. %s" % PMARK)
+EXTRA_DAY = "Fictional notice: an extra day of maintenance is planned. %s" % PMARK
+DAILY_AND_FREQ = "Fictional notice: burst traffic and the daily cap were both hit. %s" % PMARK
+PAID_AND_LIMIT = "Fictional notice: this is a premium endpoint and the rate limit applies. %s" % PMARK
 
 
 def transcript(sym, quarter, **extra):
@@ -242,14 +249,11 @@ class TestRefusals(unittest.TestCase):
             self.assertEqual(m["transcripts"]["saved"], [])
 
     def test_the_reason_is_told_apart_by_text_signs_limit_is_checked_before_the_word_premium(self):
-        cases = [(DAILY_WITH_PLANS, T.STOP_DAILY),        # лимит + приглашение на premium plans -- ЛИМИТ, не платный раздел
-                 (FREQ_WITH_PLANS, T.STOP_FREQ),
-                 (PAID_WITH_PLANS, T.STOP_PAID),
-                 (UNSURE_LIMIT_NO_PERIOD, T.STOP_UNSURE),  # период не назван -- не угадываем
-                 (UNSURE_PLANS_ONLY, T.STOP_UNSURE),
-                 (OTHER_INFO, T.STOP_INFO)]
-        self.assertEqual(len({c[1] for c in cases}), 5)       # пять РАЗНЫХ имён
-        for text, want in cases:
+        cases = [(DAILY_WITH_PLANS, T.STOP_DAILY, T.STOP_DAILY),   # лимит + приглашение на premium plans -- ЛИМИТ
+                 (FREQ_WITH_PLANS, T.STOP_FREQ, T.STOP_FREQ),
+                 (PAID_WITH_PLANS, T.STOP_PAID, T.STOP_PAID),
+                 (OTHER_INFO, T.STOP_INFO, T.STOP_INFO)]
+        for text, want, detail in cases:
             for field in ("Information", "Note"):
                 with self.subTest(want=want, field=field):
                     with tempfile.TemporaryDirectory() as d:
@@ -257,11 +261,64 @@ class TestRefusals(unittest.TestCase):
                         m, _, logs = go(Net(tr={sl[0]: json.dumps({field: text})}), d, n_tickers=15)
                         tm = m["transcripts"]
                         self.assertEqual(tm["stopped"], want)
-                        self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s" % want)
+                        self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s" % detail)
                         self.assertIn(PMARK, tm["refusals"][0]["provider_text"])      # текст поставщика -- в манифесте
                         tl = [l for l in logs if l.startswith("%s %s:" % sl[0])]
-                        self.assertEqual(tl, ["%s %s: отказ: %s" % (sl[0][0], sl[0][1], want)])   # в журнале только имя
+                        self.assertEqual(tl, ["%s %s: отказ: %s" % (sl[0][0], sl[0][1], detail)])   # в журнале только имя
                         self.assertNotIn(PMARK, "\n".join(logs))
+
+    def refuse_with(self, text, field="Information"):
+        with tempfile.TemporaryDirectory() as d:
+            sl = T.night_slice(AS_OF)
+            m, _, logs = go(Net(tr={sl[0]: json.dumps({field: text})}), d, n_tickers=15)
+            return m["transcripts"], [l for l in logs if l.startswith("%s %s:" % sl[0])]
+
+    def assertUnsure(self, text, groups):
+        for field in ("Information", "Note"):
+            with self.subTest(field=field):
+                tm, tl = self.refuse_with(text, field)
+                self.assertEqual(tm["stopped"], T.STOP_UNSURE)
+                self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s: %s" % (T.STOP_UNSURE, groups))
+                self.assertIn(PMARK, tm["refusals"][0]["provider_text"])
+                self.assertEqual(tl[0].split(": отказ: ", 1)[1], "%s: %s" % (T.STOP_UNSURE, groups))
+                self.assertNotIn(PMARK, "\n".join(tl))
+
+    def test_a_paid_section_and_a_daily_limit_in_one_text_are_not_told_apart_and_the_journal_names_both_groups(self):
+        self.assertUnsure(PAID_AND_DAILY, "дневной лимит + платный раздел")
+
+    def test_signs_of_three_causes_in_one_text_are_not_told_apart_and_the_journal_names_all_groups(self):
+        self.assertUnsure(THREE_CAUSES, "дневной лимит + частые запросы + платный раздел")
+
+    def test_a_daily_limit_and_frequency_in_one_text_are_not_told_apart(self):
+        self.assertUnsure(DAILY_AND_FREQ, "дневной лимит + частые запросы")
+
+    def test_a_paid_section_and_a_limit_of_any_kind_are_not_told_apart(self):
+        self.assertUnsure(PAID_AND_LIMIT, "платный раздел + общий признак лимита")
+
+    def test_a_limit_without_a_period_and_the_bare_word_premium_are_not_told_apart(self):
+        self.assertUnsure(UNSURE_LIMIT_NO_PERIOD, "общий признак лимита")
+        self.assertUnsure(UNSURE_PLANS_ONLY, "слово premium")
+
+    def test_signs_are_whole_words_a_day_inside_extra_day_is_not_a_daily_limit(self):
+        for field in ("Information", "Note"):
+            tm, _ = self.refuse_with(EXTRA_DAY, field)
+            self.assertEqual(tm["stopped"], T.STOP_INFO)
+            self.assertEqual(tm["refusals"][0]["refusal"], "поставщик: %s" % T.STOP_INFO)
+        self.assertEqual(T.refusal_groups("an extra day of maintenance"), [])
+        self.assertEqual(T.refusal_groups("25 requests a day, plural api calls too"), ["дневной лимит", "общий признак лимита"])
+
+    def test_too_frequent_requests_are_a_separate_named_reason(self):
+        tm, tl = self.refuse_with("Fictional notice: too many requests, slow down. %s" % PMARK)
+        self.assertEqual(tm["stopped"], T.STOP_FREQ)
+        self.assertEqual(tl, ["%s %s: отказ: %s" % (T.night_slice(AS_OF)[0] + (T.STOP_FREQ,))])
+
+    def test_the_log_line_of_a_stop_carries_only_the_reason_name_and_groups_never_provider_text(self):
+        for text in (DAILY_WITH_PLANS, PAID_AND_DAILY, EXTRA_DAY):
+            tm, tl = self.refuse_with(text)
+            self.assertEqual(len(tl), 1)
+            self.assertNotIn(PMARK, tl[0])
+            self.assertNotIn("Fictional", tl[0])
+            self.assertEqual(tl[0].split(": отказ: ", 1)[1].split(":")[0], tm["stopped"])
 
     def test_a_quarter_without_a_call_yet_is_a_named_refusal_and_does_not_stop_the_step(self):
         # IV квартал 2026 уже в очереди (с 01.01.2027), звонка по нему ещё нет: берём первую ночь, где пара в срезе

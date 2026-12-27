@@ -16,6 +16,8 @@
 очередь детерминирована, номер ночи (дата) выбирает срез из PER_NIGHT пар по кругу. Повторный запрос пары безвреден:
 запись append-only (локально режим 'x', в закрытом хранилище публикация не перезаписывает существующий файл).
 Цена способа: если за ночь остатка бюджета меньше PER_NIGHT, пары хвоста среза дождутся следующего круга очереди.
+Имя причины отказа поставщика даётся только при признаках ровно одной причины (по границам слов); иначе -- «не различено»
+с именами найденных групп признаков (без текста поставщика).
 
 Хранение: <out-dir>/transcripts/<TICKER>/<YYYYQM>.json (потом estimates_publish.py кладёт в закрытый consilium-data).
 Журнал запуска: только тикер, квартал, "сохранено" / "отказ: причина" -- ни текста расшифровки, ни чисел из неё,
@@ -25,6 +27,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import re
 import sys
 
 sys.dont_write_bytecode = True
@@ -44,12 +47,17 @@ STOP_FREQ = "слишком частые запросы"
 STOP_PAID = "платный раздел"
 STOP_UNSURE = "лимит или платный доступ, не различено"
 STOP_INFO = "прочее сообщение поставщика"
-# Признаки в тексте поставщика (нижний регистр). Лимит проверяется РАНЬШЕ платного: сообщение о дневном лимите само
-# приглашает на «premium plans», и по слову premium лимит выглядел платным разделом.
-DAILY_SIGNS = ("per day", "a day", "daily", "per 24")
-FREQ_SIGNS = ("per minute", "per second", "a minute", "call frequency", "too many requests", "burst")
-LIMIT_SIGNS = ("rate limit", "requests per", "api call", "call limit", "request limit")   # лимит есть, период не назван
-PAID_SIGNS = ("premium endpoint", "premium feature", "premium-only", "premium only", "this endpoint is premium")
+# Признаки в тексте поставщика -- по ГРАНИЦАМ СЛОВ, не подстрокой («extra day» не содержит «a day»).
+def _signs(*pats):
+    return re.compile(r"(?<!\w)(?:%s)(?!\w)" % "|".join(pats), re.I)
+
+
+DAILY_SIGNS = _signs(r"per\s+day", r"a\s+day", r"daily", r"per\s+24(?:\s*h\w*)?")
+FREQ_SIGNS = _signs(r"per\s+minute", r"per\s+second", r"a\s+minute", r"call\s+frequency", r"too\s+many\s+requests", r"bursts?")
+LIMIT_SIGNS = _signs(r"rate\s+limits?", r"requests?\s+per", r"api\s+calls?", r"call\s+limits?", r"request\s+limits?")   # лимит есть, период не назван
+PAID_SIGNS = _signs(r"premium\s+endpoints?", r"premium\s+features?", r"premium-only", r"premium\s+only", r"this\s+endpoint\s+is\s+premium")
+PREMIUM_WORD = _signs(r"premium")   # голое слово: само по себе признак лишь «не различено»; рядом с признаком лимита не считается
+G_DAILY, G_FREQ, G_PAID, G_LIMIT, G_WORD = "дневной лимит", "частые запросы", "платный раздел", "общий признак лимита", "слово premium"
 
 
 def newest_quarter(as_of):
@@ -60,19 +68,27 @@ def newest_quarter(as_of):
     return (d.year, q - 1) if q > 1 else (d.year - 1, 4)
 
 
-def refusal_name(low):
-    """Текст поставщика (нижний регистр) -> имя причины. Порядок: дневной лимит, частота, платный раздел (явный признак
-    и НИ ОДНОГО признака лимита), иначе если названо слово premium или лимит без периода -- «не различено»."""
-    if any(s in low for s in DAILY_SIGNS):
-        return STOP_DAILY
-    if any(s in low for s in FREQ_SIGNS):
-        return STOP_FREQ
-    has_limit = any(s in low for s in LIMIT_SIGNS)
-    if any(s in low for s in PAID_SIGNS) and not has_limit:
-        return STOP_PAID
-    if has_limit or "premium" in low:
-        return STOP_UNSURE
-    return STOP_INFO
+def refusal_groups(text):
+    """Текст поставщика -> список найденных ГРУПП признаков (имена групп, не текст). Порядок фиксирован."""
+    g = [name for name, rx in ((G_DAILY, DAILY_SIGNS), (G_FREQ, FREQ_SIGNS), (G_PAID, PAID_SIGNS), (G_LIMIT, LIMIT_SIGNS))
+         if rx.search(text)]
+    if not g and PREMIUM_WORD.search(text):
+        g = [G_WORD]
+    return g
+
+
+def refusal_name(text):
+    """Текст поставщика -> (имя причины, группы). Имя даётся, только если найдены признаки РОВНО ОДНОЙ причины:
+    дневной лимит / частота / платный раздел. Общий признак лимита (период не назван) не спорит с названным периодом,
+    но с платным разделом спорит. Две и более причины, лимит без периода, голое premium -- «не различено» (группы названы).
+    Голое слово premium рядом с признаком лимита платным разделом не считается."""
+    g = refusal_groups(text)
+    named = [x for x in g if x in (G_DAILY, G_FREQ, G_PAID)]
+    if len(named) == 1 and not (named[0] == G_PAID and G_LIMIT in g):
+        return {G_DAILY: STOP_DAILY, G_FREQ: STOP_FREQ, G_PAID: STOP_PAID}[named[0]], g
+    if not g:
+        return STOP_INFO, g
+    return STOP_UNSURE, g
 
 
 def quarters(newest, oldest=OLDEST):
@@ -85,8 +101,9 @@ def quarters(newest, oldest=OLDEST):
 
 def queue(as_of):
     """Очередь пар (тикер, квартал) на дату запуска: кварталы от свежих (newest_quarter(as_of)) к старым, внутри квартала
-    тикеры по порядку TICKERS. Со сменой квартала очередь растёт на 2 пары в голове и позиции сдвигаются; пара не теряется:
-    каждую ночь срез -- 8 подряд идущих позиций текущей очереди, а за ночи без смены длины очереди срезы покрывают круг."""
+    тикеры по порядку TICKERS. Со сменой квартала очередь растёт на 2 пары в голове и позиции сдвигаются: перерыв между
+    запросами для части пар при этом длиннее обычного круга, но пара не выпадает (проверено перебором ночей в тестах
+    для заданных дат смены, не доказано для любых). Приоритета свежих кварталов нет: срез идёт по кругу."""
     return [(t, q) for q in quarters(newest_quarter(as_of)) for t in TICKERS]
 
 
@@ -108,8 +125,9 @@ def classify(raw, key, ticker):
     for f in ("Information", "Note"):
         if f in data:
             text = E.redact(data[f], key)
-            name = refusal_name(text.lower())
-            return None, ("поставщик: %s" % name, text, name)
+            name, groups = refusal_name(text)
+            detail = name if name != STOP_UNSURE else "%s: %s" % (name, " + ".join(groups))   # в журнал -- только имена групп
+            return None, ("поставщик: %s" % detail, text, name)
     if "Error Message" in data:
         return None, ("поставщик вернул Error Message (неизвестный квартал или неверные параметры)",
                       E.redact(data["Error Message"], key), None)
@@ -148,7 +166,7 @@ def fetch_transcripts(as_of, out_dir, key, request, budget, log, per_night=PER_N
         def refuse(why, text, stop=None):
             sec["refusals"].append({"ticker": t, "quarter": q, "refusal": why, "provider_text": text,
                                     "fetched_at_utc": fetched})
-            log("%s %s: отказ: %s" % (t, q, why.split(":")[0] if stop is None else stop))
+            log("%s %s: отказ: %s" % (t, q, why.split(":")[0] if stop is None else why.split(": ", 1)[1]))
             if stop:
                 sec["stopped"] = stop
 
