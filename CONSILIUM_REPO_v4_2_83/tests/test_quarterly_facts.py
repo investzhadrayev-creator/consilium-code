@@ -1236,5 +1236,194 @@ class TestDerivedOperatingIncomeConsumers(unittest.TestCase):
             self.assertIsNone(re.search(r"""(\[['"]tag['"]\]|\.get\(['"]tag['"]\)|tags_chosen)""", src), fn)
 
 
+def inst(tag_vals, end=Q1E, which="Q1", accn=None):
+    """Балансовые факты на одну дату: {tag: значение}; accn общий, если не задан."""
+    return {t: ("USD", [dict(fact(None, end, v, which), **({"accn": accn} if accn else {}))]) for t, v in tag_vals.items()}
+
+
+def debt_cell(tag_vals, ticker="T", accn=None):
+    return qby(run(base_facts(**inst(tag_vals, accn=accn)), ticker=ticker), Q1E)["fields"]["debt_total"]
+
+
+class TestDebtThreeStates1358(unittest.TestCase):
+    """#1358: «долг N» / «долга нет» / «не найдено: причина». Пустота -- не состояние."""
+
+    def test_property_nflx_style_parts_are_summed_with_tags_and_accn(self):
+        v = debt_cell({"LongTermDebtNoncurrent": 100, "ShortTermBorrowings": 20, "NotesPayable": 120})
+        self.assertEqual((v["value"], v["state"]), (120, "debt"))
+        self.assertEqual({s["tag"]: (s["value"], s["accn"]) for s in v["sources"]},
+                         {"LongTermDebtNoncurrent": (100, ACC["Q1"]), "ShortTermBorrowings": (20, ACC["Q1"])})
+        self.assertEqual(v["reconciled_to"]["tag"], "NotesPayable")
+
+    def test_property_oracle_style_notes_and_loans_plus_current_notes(self):
+        v = debt_cell({"LongTermNotesAndLoans": 900, "NotesPayableCurrent": 100})
+        self.assertEqual(v["value"], 1000)
+        self.assertEqual(sorted(s["tag"] for s in v["sources"]), ["LongTermNotesAndLoans", "NotesPayableCurrent"])
+
+    def test_property_a_total_that_disagrees_by_more_than_one_percent_is_failed_not_a_number(self):
+        v = debt_cell({"LongTermDebtNoncurrent": 100, "ShortTermBorrowings": 20, "NotesPayable": 130})
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_RECONCILE_FAILED)
+        self.assertIn("failed", v["refusal"]["reason"])
+        ok = debt_cell({"LongTermDebtNoncurrent": 100, "ShortTermBorrowings": 20, "NotesPayable": 120.5})   # 0,4 % -- в допуске
+        self.assertEqual(ok["value"], 120)
+
+    def test_property_parts_of_different_filings_are_not_one_balance(self):
+        fx = base_facts(LongTermNotesAndLoans=("USD", [fact(None, Q1E, 900, "Q1")]),
+                        NotesPayableCurrent=("USD", [fact(None, Q1E, 100, "Q1", accn="0000000009-24-000009")]))
+        v = qby(run(fx), Q1E)["fields"]["debt_total"]
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_PARTS_MISMATCH)
+
+    def test_property_missing_tag_is_not_found_never_no_debt_never_zero(self):
+        v = debt_cell({})
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_NOT_FOUND)
+        self.assertIn("не означает", v["refusal"]["reason"])
+
+    def test_property_zero_tag_is_no_debt_and_nonzero_is_debt(self):
+        z = debt_cell({"LongTermDebt": 0})
+        self.assertEqual((z["value"], z["state"]), (0, "no_debt"))
+        z2 = debt_cell({"LongTermDebtNoncurrent": 0, "LongTermDebtCurrent": 0})
+        self.assertEqual((z2["value"], z2["state"]), (0, "no_debt"))
+        self.assertEqual(debt_cell({"LongTermDebt": 7})["state"], "debt")
+
+    def test_property_one_zero_part_alone_is_not_no_debt(self):
+        v = debt_cell({"LongTermDebtNoncurrent": 0})
+        self.assertNotIn("value", v)
+
+    def test_property_untaken_tags_are_named_in_the_refusal(self):
+        v = debt_cell({"ConvertibleLongTermNotesPayable": 2700}, accn="0000000001-24-000077")
+        self.assertNotIn("value", v)
+        r = v["refusal"]["reason"]
+        self.assertIn("ConvertibleLongTermNotesPayable=2700", r)
+        self.assertIn("0000000001-24-000077", r)
+
+    def test_property_debt_with_capital_leases_is_never_taken_as_debt(self):
+        v = debt_cell({"LongTermDebtAndCapitalLeaseObligations": 450, "LongTermDebtAndCapitalLeaseObligationsCurrent": 30})
+        self.assertNotIn("value", v)
+        self.assertIn("аренду", v["refusal"]["reason"])
+
+    def test_property_finance_lease_is_listed_apart_and_not_in_the_sum(self):
+        v = debt_cell({"LongTermDebtNoncurrent": 50, "LongTermDebtCurrent": 5, "FinanceLeaseLiability": 9})
+        self.assertEqual(v["value"], 55)
+        self.assertEqual(v["excluded_leases"][0]["value"], 9)
+        self.assertTrue(v["excluded_leases"][0]["not_in_debt_total"])
+        self.assertNotIn("excluded_leases", debt_cell({"LongTermDebt": 5}))
+
+    def test_property_old_value_paths_are_unchanged(self):
+        self.assertEqual(debt_cell({"LongTermDebt": 55, "LongTermDebtNoncurrent": 50, "LongTermDebtCurrent": 5})["tag"], "LongTermDebt")
+        v = debt_cell({"LongTermDebtNoncurrent": 50})
+        self.assertIn("одна часть", v["refusal"]["reason"])
+
+    def test_consumer_core2_cards_reads_the_new_debt_cell(self):
+        import core2_cards as C2
+        res = run(base_facts(**inst({"LongTermNotesAndLoans": 900, "NotesPayableCurrent": 100})))
+        self.assertEqual(C2.val(qby(res, Q1E), "debt_total"), 1000)
+
+
+class TestExplicitLines1358(unittest.TestCase):
+    def _capex(self, ticker, **us):
+        return qby(run(base_facts(**us), ticker=ticker), Q1E)["fields"]["capex"]
+
+    def test_property_lly_capex_comes_from_the_named_line_with_what_it_includes(self):
+        tag = "PaymentsToAcquireOtherPropertyPlantAndEquipment"
+        c = self._capex("LLY", **{tag: ("USD", cf_rows(10, 25, 45, 70))})
+        self.assertEqual(c["value"], 10)
+        self.assertEqual(c["tag"], tag)
+        self.assertEqual(c["line"]["label"], "Purchases of property and equipment")
+        self.assertTrue(any("in-process" in x for x in c["line"]["separate_lines_not_included"]))
+
+    def test_property_the_explicit_line_is_for_the_named_company_only(self):
+        tag = "PaymentsToAcquireOtherPropertyPlantAndEquipment"
+        c = self._capex("ZZZ", **{tag: ("USD", cf_rows(10, 25, 45, 70))})
+        self.assertNotIn("value", c)
+
+    def test_property_the_explicit_line_never_overwrites_an_existing_value(self):
+        c = self._capex("LLY", PaymentsToAcquirePropertyPlantAndEquipment=("USD", cf_rows(1, 3, 6, 10)),
+                        PaymentsToAcquireOtherPropertyPlantAndEquipment=("USD", cf_rows(10, 25, 45, 70)))
+        self.assertEqual(c["value"], 1)
+        self.assertNotIn("line", c)
+
+    def test_property_quarters_are_differences_of_cumulative_as_for_the_rest(self):
+        res = run(base_facts(PaymentsToAcquireOtherPropertyPlantAndEquipment=("USD", cf_rows(10, 25, 45, 70))), ticker="LLY")
+        f = qby(res, Q2E)["fields"]["capex"]
+        self.assertEqual((f["value"], f["method"]), (15, "ytd_diff"))
+        self.assertEqual(qby(res, Q4E)["fields"]["capex"]["value"], 25)
+
+    def test_property_a_line_is_not_applied_before_the_date_its_label_was_read(self):
+        old = Q.EXPLICIT_LINES[("LLY", "capex")]
+        try:
+            Q.EXPLICIT_LINES[("LLY", "capex")] = dict(old, valid_from_end="2030-01-01")
+            c = self._capex("LLY", PaymentsToAcquireOtherPropertyPlantAndEquipment=("USD", cf_rows(10, 25, 45, 70)))
+        finally:
+            Q.EXPLICIT_LINES[("LLY", "capex")] = old
+        self.assertNotIn("value", c)
+
+    def test_property_every_explicit_line_names_the_report_it_was_read_from(self):
+        for k, spec in Q.EXPLICIT_LINES.items():
+            self.assertTrue(spec["line_verified_accn"] and spec["valid_from_end"] and spec["line"] and spec["includes"], k)
+            for a in spec["line_verified_accn"]:
+                self.assertRegex(a, r"^\d{10}-\d{2}-\d{6}$")
+
+    def test_property_debt_and_equity_securities_are_separate_series_never_added(self):
+        us = inst({"DebtSecuritiesCurrent": 10, "EquitySecuritiesFvNi": 5})
+        v = qby(run(base_facts(**us), ticker="NVDA", as_of=AS_OF), Q1E)["fields"]
+        # дата теста раньше valid_from_end (2026-01-25): строка акций не применяется, долговой ряд -- тоже
+        self.assertNotIn("value", v["short_term_equity_securities"])
+        old = dict(Q.EXPLICIT_LINES)
+        try:
+            for f in ("short_term_equity_securities", "short_term_debt_securities"):
+                Q.EXPLICIT_LINES[("NVDA", f)] = dict(old[("NVDA", f)], valid_from_end="2000-01-01")
+            v = qby(run(base_facts(**us), ticker="NVDA"), Q1E)["fields"]
+        finally:
+            Q.EXPLICIT_LINES.clear()
+            Q.EXPLICIT_LINES.update(old)
+        self.assertEqual(v["short_term_debt_securities"]["value"], 10)
+        self.assertEqual(v["short_term_equity_securities"]["value"], 5)
+        self.assertEqual(v["short_term_equity_securities"]["tag"], "EquitySecuritiesFvNi")
+        self.assertNotIn("value", v["short_term_investments"])      # старый ряд этими данными не заполняется
+
+    def test_property_old_short_term_investments_series_is_untouched(self):
+        v = qby(run(base_facts(**inst({"MarketableSecuritiesCurrent": 77}))), Q1E)["fields"]
+        self.assertEqual(v["short_term_investments"]["value"], 77)
+        self.assertNotIn("value", v["short_term_equity_securities"])
+        self.assertNotIn("value", v["short_term_debt_securities"])
+
+    def test_property_a_non_current_equity_tag_is_not_taken_for_current_equity(self):
+        v = qby(run(base_facts(**inst({"EquitySecuritiesFVNINoncurrent": 99}))), Q1E)["fields"]
+        self.assertNotIn("value", v["short_term_equity_securities"])
+
+
+class TestCapexReconcile1358(unittest.TestCase):
+    TAG = "PaymentsToAcquirePropertyPlantAndEquipment"
+
+    def _rows(self, q, nine, fy):
+        return [fact(Q1S, Q1E, q[0], "Q1"), fact(Q2S, Q2E, q[1], "Q2"), fact(Q3S, Q3E, q[2], "Q3"),
+                fact(Q1S, Q3E, nine, "Q3"), fact(Q1S, Q4E, fy, "FY")]
+
+    def test_property_quarters_that_sum_to_the_year_are_ok_and_the_check_is_in_the_file(self):
+        res = run(base_facts(**{self.TAG: ("USD", self._rows((10, 10, 10), 30, 55))}))
+        rec = res["reconcile_capex"][0]
+        self.assertEqual((rec["status"], rec["quarters_sum"], rec["annual"]), ("ok", 55, 55))
+        self.assertEqual(qby(res, Q4E)["fields"]["capex"]["value"], 25)
+
+    def test_property_quarters_that_do_not_sum_to_the_year_are_failed_with_a_reason(self):
+        res = run(base_facts(**{self.TAG: ("USD", self._rows((10, 10, 10), 45, 70))}))     # 10+10+10+25 = 55, год 70
+        rec = res["reconcile_capex"][0]
+        self.assertEqual(rec["status"], "failed")
+        self.assertIn("1%", rec["reason"])
+        c = qby(res, Q4E)["fields"]["capex"]
+        self.assertNotIn("value", c)
+        self.assertEqual(c["refusal"]["name"], "capex_reconcile_failed")
+
+    def test_property_tolerance_is_one_percent(self):
+        # Q4 = год - девять месяцев; сумма = 300 + год - девять_месяцев. Девять месяцев 305 -> сумма 995 (0,5 %), 312 -> 988 (1,2 %)
+        ok = run(base_facts(**{self.TAG: ("USD", self._rows((100, 100, 100), 305, 1000))}))
+        self.assertEqual(ok["reconcile_capex"][0]["status"], "ok")
+        bad = run(base_facts(**{self.TAG: ("USD", self._rows((100, 100, 100), 312, 1000))}))
+        self.assertEqual(bad["reconcile_capex"][0]["status"], "failed")
+
+
 if __name__ == "__main__":
     unittest.main()

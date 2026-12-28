@@ -96,7 +96,7 @@ import edgar_facts as ef   # noqa: E402
 FLOW_FIELDS = ["revenue", "gross_profit", "operating_income", "pretax_income", "net_income", "eps_diluted",
                "shares_diluted", "ocf", "capex"]
 STOCK_FIELDS = ["receivables", "inventory", "cash", "short_term_investments", "debt_total",
-                "shares_outstanding"]
+                "shares_outstanding", "short_term_debt_securities", "short_term_equity_securities"]
 ALL_FIELDS = FLOW_FIELDS + STOCK_FIELDS
 CASHFLOW_FIELDS = {"ocf", "capex"}          # в 10-Q идут нарастающим итогом
 NOT_SUBTRACTABLE = {"shares_diluted"}       # среднее за год - среднее за 9 мес. не равно среднему за квартал
@@ -115,6 +115,43 @@ TAGS["receivables"] = ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"]
 TAGS["inventory"] = ["InventoryNet"]
 TAGS["cash"] = list(ef.INSTANT_TAGS["cash"])
 TAGS["short_term_investments"] = list(ef.INSTANT_TAGS["short_term_investments"])
+# (#1358) Долговые бумаги и котируемые акции -- РАЗНЫЕ ряды, друг в друга и в short_term_investments не складываются.
+# Старый ряд short_term_investments не меняется. Общие теги только «Current»; без явной строки отчёта (EXPLICIT_LINES)
+# тег, не называющий текущую часть баланса, не берётся.
+TAGS["short_term_debt_securities"] = ["AvailableForSaleSecuritiesDebtSecuritiesCurrent", "DebtSecuritiesCurrent"]
+TAGS["short_term_equity_securities"] = ["EquitySecuritiesFVNICurrent"]
+# (#1358) Явная строка отчёта по компании. Дополняет, не заменяет: значения, которые поле уже имело, не меняются;
+# valid_from_end -- самый ранний конец периода, где подпись подтверждена отчётом; раньше строка не применяется.
+# Строка заполняет только клетки, где прежний путь дал отказ. line_verified_accn -- отчёты, по которым подпись строки
+# прочитана на лицевой странице (R-страница отчёта SEC), а не угадана по имени тега.
+EXPLICIT_LINES = {
+    ("LLY", "capex"): {
+        "tags": ["PaymentsToAcquireOtherPropertyPlantAndEquipment"],
+        "line": "Purchases of property and equipment", "includes": ["основные средства"],
+        "separate_lines_not_included": ["Purchases of in-process research and development (PaymentsToAcquireInProcessResearchAndDevelopment)",
+                                        "Purchases of noncurrent investments", "Cash paid for acquisitions, net of cash acquired"],
+        "line_verified_accn": ["0000059478-26-000108", "0000059478-26-000013"], "valid_from_end": "2023-03-31"},
+    ("MELI", "capex"): {
+        "tags": ["PaymentsToAcquireProductiveAssets"],
+        "line": "Investments in property and equipment, intangible assets and intangible assets at fair value",
+        "includes": ["основные средства", "нематериальные активы", "нематериальные активы по справедливой стоимости"],
+        "separate_lines_not_included": ["Purchases of investments", "Changes in loans receivable, net"],
+        "scope_note": "охват шире, чем у тега PaymentsToAcquirePropertyPlantAndEquipment в более ранних кварталах (только основные средства): "
+                      "на 2024-03-31 тега расходятся (146000000 против 148000000), шов не проверен",
+        "line_verified_accn": ["0001099590-26-000029", "0001099590-26-000006"], "valid_from_end": "2024-12-31"},
+    ("NVDA", "short_term_equity_securities"): {
+        "tags": ["EquitySecuritiesFvNi"],
+        "line": "Marketable equity securities (оборотные активы)", "includes": ["котируемые акции"],
+        "separate_lines_not_included": ["Marketable debt securities (тег DebtSecuritiesCurrent -- ряд short_term_debt_securities)",
+                                        "Non-marketable securities"],
+        "line_verified_accn": ["0001045810-26-000101"], "valid_from_end": "2026-01-25"},
+    ("NVDA", "short_term_debt_securities"): {
+        "tags": ["DebtSecuritiesCurrent"],
+        "line": "Marketable debt securities (оборотные активы)", "includes": ["долговые бумаги"],
+        "separate_lines_not_included": ["Marketable equity securities (ряд short_term_equity_securities)"],
+        "line_verified_accn": ["0001045810-26-000101"], "valid_from_end": "2026-01-25"},
+}
+CAPEX_RECON_TOL = 0.01
 UNITS = {"eps_diluted": ["USD/shares"], "shares_diluted": ["shares"]}
 DROP_ZERO = set(ef.DROP_ZERO_FIELDS)
 COVER = ("dei", "EntityCommonStockSharesOutstanding")
@@ -313,34 +350,126 @@ def _instant_value(ser, tag, end, first_sers=None):
     return {"value": f["val"], "method": "reported", "sources": [_src(_first_union(f, first_sers), tag)]}
 
 
+DEBT_NOT_FOUND = "debt_not_found"
+DEBT_RECONCILE_FAILED = "debt_reconcile_failed"
+DEBT_PARTS_MISMATCH = "debt_parts_from_different_filings"
+DEBT_TOL = 0.01      # сверка частей с итогом того же отчёта: расхождение больше 1 % -- отказ
+# (#1358) Наборы «долгосрочная часть + краткосрочная часть» ОДНОГО баланса сверх прежних тегов таблицы edgar_facts.
+# Берутся только если ОБЕ части поданы на эту дату тем же отчётом; check -- итог того же отчёта (если подан на дату).
+# Аренда в сумму не входит. Облигации/займы отдельными рядами не прибавляются: SeniorNotes -- детализация, а не часть.
+DEBT_SETS = [
+    {"name": "noncurrent+short_term_borrowings", "noncurrent": ["LongTermDebtNoncurrent"], "current": ["ShortTermBorrowings"],
+     "check": ["NotesPayable", "DebtLongtermAndShorttermCombinedAmount"]},
+    {"name": "notes_and_loans_noncurrent+notes_payable_current", "noncurrent": ["LongTermNotesAndLoans"],
+     "current": ["NotesPayableCurrent"], "check": ["DebtLongtermAndShorttermCombinedAmount"]},
+]
+# Теги долга, которые на дату есть, но в сумму НЕ взяты: нужны, чтобы причина отказа называла, что именно лежит в отчёте.
+DEBT_UNTAKEN = {
+    "ConvertibleLongTermNotesPayable": "только долгосрочная часть конвертируемых нот; текущей части тега нет",
+    "ConvertibleNotesPayable": "одна часть конвертируемых нот; второй части того же баланса нет",
+    "ConvertibleDebtCurrent": "только краткосрочная часть; долгосрочной нет",
+    "ConvertibleDebtNoncurrent": "только долгосрочная часть; краткосрочной нет",
+    "LongTermNotesPayable": "одна часть долга; второй части того же баланса нет",
+    "NotesPayable": "итог без состава, самостоятельно не берётся",
+    "NotesPayableCurrent": "только краткосрочная часть",
+    "LongTermNotesAndLoans": "только долгосрочная часть",
+    "ShortTermBorrowings": "только краткосрочная часть",
+    "LineOfCredit": "одна кредитная линия, не весь долг",
+    "LongTermLineOfCredit": "одна кредитная линия, не весь долг",
+    "SeniorNotes": "детализация внутри долга, не часть",
+    "OtherLongTermDebt": "детализация внутри долга, не часть",
+    "LongTermDebtAndCapitalLeaseObligations": "включает финансовую аренду; отделить аренду по тегам нельзя",
+    "LongTermDebtAndCapitalLeaseObligationsCurrent": "включает финансовую аренду; отделить аренду по тегам нельзя",
+    "DebtAndCapitalLeaseObligations": "включает финансовую аренду; отделить аренду по тегам нельзя",
+    "LongTermDebtNoncurrent": "только долгосрочная часть; текущей части в отчёте нет",
+    "LongTermDebtCurrent": "только краткосрочная часть; долгосрочной в отчёте нет",
+}
+LEASE_TAGS = ["FinanceLeaseLiability", "FinanceLeaseLiabilityNoncurrent", "FinanceLeaseLiabilityCurrent"]
+
+
+def _debt_one(facts, end, tags):
+    for tag in tags:
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "debt")
+        s = _Series(rows, False).instant(end)
+        if s:
+            return tag, s
+    return None, None
+
+
+def _debt_leases(facts, end):
+    """Финансовая аренда на ту же дату: в долг НЕ входит, указывается отдельно (если есть)."""
+    out = []
+    for tag in LEASE_TAGS:
+        t, f = _debt_one(facts, end, [tag])
+        if f:
+            out.append({"tag": t, "value": f["val"], "accn": f.get("accn"), "form": f.get("form"), "filed": f.get("filed"),
+                        "not_in_debt_total": True})
+    return out
+
+
+def _debt_untaken(facts, end):
+    out = []
+    for tag, why in DEBT_UNTAKEN.items():
+        t, f = _debt_one(facts, end, [tag])
+        if f:
+            out.append("%s=%s (accn %s): не взят, %s" % (t, f["val"], f.get("accn"), why))
+    return out
+
+
+def _debt_state(res):
+    res["state"] = "no_debt" if res["value"] == 0 else "debt"
+    return res
+
+
 def _debt(facts, end):
-    def one(tags):
-        for tag in tags:
-            rows, _u = _unit_rows(facts, "us-gaap", tag, "debt")
-            s = _Series(rows, False).instant(end)
-            if s:
-                return tag, s
-        return None, None
-    ft, full = one(ef.DEBT_FULL_LT)
-    nt, nonc = one(ef.DEBT_NONCURRENT)
-    ct, cur = one(ef.DEBT_CUR)
+    """Три состояния (#1358): долг N (state=debt) / долга нет (state=no_debt: итоговый тег или обе части РАВНЫ НУЛЮ в отчёте) /
+    не найдено (отказ debt_not_found с причиной). Отсутствие тега «долга нет» НЕ значит."""
+    ft, full = _debt_one(facts, end, ef.DEBT_FULL_LT)
+    nt, nonc = _debt_one(facts, end, ef.DEBT_NONCURRENT)
+    ct, cur = _debt_one(facts, end, ef.DEBT_CUR)
     if full and nonc and cur:
         comp = nonc["val"] + cur["val"]
         if full["val"] and abs(comp - full["val"]) / max(abs(full["val"]), 1) > RECON_TOL:
             raise Refuse("долг спорный: LongTermDebt %s расходится с суммой частей %s больше чем на 20%% (debt_uncertain)"
                          % (full["val"], comp))
+    leases = _debt_leases(facts, end)
+
+    def done(res):
+        if leases:
+            res["excluded_leases"] = leases
+        return _debt_state(res)
     if full:
-        return {"value": full["val"], "method": "reported", "sources": [_src(full, ft)]}
+        return done({"value": full["val"], "method": "reported", "sources": [_src(full, ft)]})
     if nonc and cur:
-        return {"value": nonc["val"] + cur["val"], "method": "reported",
-                "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")]}
-    if nonc or cur:
-        raise Refuse("есть только одна часть долга (%s); недостающую часть нулём не подставляем" %
-                     (nt if nonc else ct))
-    ct2, comb = one(ef.DEBT_COMBINED)
+        return done({"value": nonc["val"] + cur["val"], "method": "reported",
+                     "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")]})
+    part_only = (nt if nonc else ct) if (nonc or cur) else None
+    ct2, comb = _debt_one(facts, end, ef.DEBT_COMBINED)
     if comb:
-        return {"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)]}
-    raise Refuse("нет факта на конец периода (ни полного долга, ни его частей)")
+        return done({"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)]})
+    for st in DEBT_SETS:
+        a_t, a = _debt_one(facts, end, st["noncurrent"])
+        b_t, b = _debt_one(facts, end, st["current"])
+        if not (a and b):
+            continue
+        if a.get("accn") != b.get("accn"):
+            raise Refuse("части долга (%s, %s) поданы разными отчётами (%s, %s): сумма одного баланса не установлена"
+                         % (a_t, b_t, a.get("accn"), b.get("accn")), DEBT_PARTS_MISMATCH)
+        total = a["val"] + b["val"]
+        c_t, c = _debt_one(facts, end, st["check"])
+        if c and c.get("accn") == a.get("accn") and abs(total - c["val"]) / max(abs(c["val"]), 1) > DEBT_TOL:
+            raise Refuse("сверка не сошлась (failed): %s %s + %s %s = %s, итог того же отчёта %s = %s, расхождение больше 1%% (accn %s)"
+                         % (a_t, a["val"], b_t, b["val"], total, c_t, c["val"], a.get("accn")), DEBT_RECONCILE_FAILED)
+        res = {"value": total, "method": "reported", "composition": st["name"],
+               "sources": [_src(a, a_t, "noncurrent"), _src(b, b_t, "current")]}
+        if c and c.get("accn") == a.get("accn"):
+            res["reconciled_to"] = {"tag": c_t, "value": c["val"], "accn": c.get("accn")}
+        return done(res)
+    if part_only:
+        raise Refuse("есть только одна часть долга (%s); недостающую часть нулём не подставляем" % part_only, DEBT_NOT_FOUND)
+    other = _debt_untaken(facts, end)
+    raise Refuse("не найдено: нет факта на конец периода (ни полного долга, ни его частей); отсутствие тега не означает «долга нет»"
+                 + ("; в отчёте есть: " + "; ".join(other) if other else "; других тегов долга на эту дату нет"), DEBT_NOT_FOUND)
 
 # ---------------------------------------------------------------------------------------------
 # Шов тегов. Поле компании берётся из «основного» тега (больше кварталов в сетке); кварталы, где основной
@@ -841,9 +970,77 @@ def _number(res, compact=False):
         out["sources"] = res["sources"]
     if res.get("approx"):
         out["approx"] = True
-    for k in ("raw_value", "split_adjusted", "period_days"):
+    for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line"):
         if k in res:
             out[k] = res[k]
+    return out
+
+
+def _explicit_series(ticker, facts):
+    out = {}
+    for (t, field), spec in EXPLICIT_LINES.items():
+        if t != ticker:
+            continue
+        sers = []
+        for tag in spec["tags"]:
+            rows, _u = _unit_rows(facts, "us-gaap", tag, field)
+            ser = _Series(rows, False)
+            if ser.by:
+                sers.append((tag, ser))
+        out[field] = sers
+    return out
+
+
+def _explicit_cell(ticker, field, facts, end, explicit_sers):
+    """Клетка по явной строке отчёта компании; None -- явной строки нет или и она отказывает (прежний отказ остаётся)."""
+    spec = EXPLICIT_LINES.get((ticker, field))
+    if not spec or end < spec["valid_from_end"]:     # до даты, на которой подпись строки прочитана, строка не применяется
+        return None
+    for tag, ser in explicit_sers.get(field, []):
+        try:
+            res, qs = _cell(field, ser, tag, end)
+        except Refuse:
+            continue
+        res["period_start"], res["period_end"] = qs, end
+        res["line"] = {"label": spec["line"], "includes": spec["includes"],
+                       "separate_lines_not_included": spec["separate_lines_not_included"],
+                       "line_verified_accn": spec["line_verified_accn"]}
+        if spec.get("scope_note"):
+            res["line"]["scope_note"] = spec["scope_note"]
+        return res
+    return None
+
+
+def _capex_reconcile(ticker, facts, grid, cells):
+    """Сумма четырёх кварталов финансового года = годовое значение из 10-K (то же тег и период). Расхождение больше 1 % --
+    failed с причиной (Q4 клетка становится именованным отказом: число, не прошедшее сверку, не выдаём)."""
+    out = []
+    ends = [e for e in grid if e]
+    for i in range(3, len(ends)):
+        qs = ends[i - 3:i + 1]
+        cs = [cells.get(("capex", e)) for e in qs]
+        if not all(c and "value" in c for c in cs):
+            continue
+        q4 = cs[3]
+        if q4.get("method") != "fy_minus_9m":
+            continue
+        src = q4["sources"][0]
+        tag = src["tag"]
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "capex")
+        ser = _Series(rows, False)
+        yr = [f for (s_, e_), f in ser.by.items() if e_ == qs[3] and s_ is not None and _idx(ef._days(s_, e_)) == 4]
+        if not yr:
+            continue
+        annual = yr[0]["val"]
+        tot = sum(c["value"] for c in cs)
+        diff = abs(tot - annual) / max(abs(annual), 1)
+        rec = {"fiscal_year_end": qs[3], "quarters_sum": tot, "annual": annual, "annual_accn": yr[0].get("accn"),
+               "tag": tag, "diff_pct": round(diff * 100, 4), "status": "ok" if diff <= CAPEX_RECON_TOL else "failed"}
+        if rec["status"] == "failed":
+            rec["reason"] = "сумма четырёх кварталов %s расходится с годовым значением %s больше чем на 1%%" % (tot, annual)
+            cells[("capex", qs[3])] = {"refusal": "сверка не сошлась (failed): " + rec["reason"] + " (accn %s)" % yr[0].get("accn"),
+                                       "name": "capex_reconcile_failed"}
+        out.append(rec)
     return out
 
 
@@ -931,6 +1128,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
                 plans[field] = _plan_field(field, pick[2], {c[2]: c[3] for c in order})
     # ограничим accn_end датой <= обложки (обложка всегда позже конца периода) -- делается при поиске
 
+    explicit_sers = _explicit_series(ticker, facts)
     cells = {}   # (field, end) -> число или отказ
     qmeta = {}
     for e in grid:
@@ -957,11 +1155,16 @@ def build_company(ticker, as_of, n, deps, compact=False):
                 res["period_start"], res["period_end"] = qs, e
                 cells[(field, e)] = res
             except Refuse as r:
-                cells[(field, e)] = {"refusal": str(r), "name": r.name} if r.name else {"refusal": str(r)}
+                ex = _explicit_cell(ticker, field, facts, e, explicit_sers)
+                if ex is not None:
+                    cells[(field, e)] = ex
+                else:
+                    cells[(field, e)] = {"refusal": str(r), "name": r.name} if r.name else {"refusal": str(r)}
         starts = [c["period_start"] for (f, ee), c in cells.items() if ee == e and "value" in c and c.get("period_start")]
         qmeta[e] = min(starts) if starts else None
 
     _post_cells(facts, grid, cells)
+    capex_rec = _capex_reconcile(ticker, facts, grid, cells)
     _apply_splits(grid, cells, facts, cik, as_of, deps)
 
     quarters, prev = [], None
@@ -986,6 +1189,11 @@ def build_company(ticker, as_of, n, deps, compact=False):
         quarters.append({"period_start": qs, "period_end": e, "fy": fy, "fp": fp, "fields": fields})
         prev = e
     base["quarters"] = quarters
+    if capex_rec:
+        base["reconcile_capex"] = capex_rec
+    used_lines = {f: dict(EXPLICIT_LINES[(ticker, f)]) for (t, f) in EXPLICIT_LINES if t == ticker}
+    if used_lines:
+        base["explicit_lines"] = used_lines
     base["tags_chosen"] = {f: chosen[f][0] for f in chosen}
     seams, refused = {}, {}
     for field, plan in plans.items():
