@@ -8252,7 +8252,11 @@
        "filed": "2023-02-02",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -8528,7 +8532,11 @@
        "filed": "2023-04-27",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -8870,7 +8878,11 @@
        "filed": "2023-07-27",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -9212,7 +9224,11 @@
        "filed": "2023-10-26",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -9700,7 +9716,11 @@
        "filed": "2024-02-02",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -10548,7 +10568,11 @@
      "accns": [
       "0001326801-24-000081"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -11030,7 +11054,11 @@
        "filed": "2025-01-30",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -12350,7 +12378,11 @@
        "filed": "2026-01-29",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -12898,7 +12930,11 @@
      "accns": [
       "0001628280-26-050705"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -13239,7 +13275,14 @@
        "first_form": "10-Q"
       }
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -13268,6 +13311,11 @@
  "cik": "0001326801",
  "entity_name": "Meta Platforms, Inc.",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2016-12-31",
+   "status": "not_checked",
+   "reason": "в сетке нет трёх предыдущих кварталов года (начало ряда)"
+  },
   {
    "fiscal_year_end": "2017-12-31",
    "quarters_sum": 6733000000,

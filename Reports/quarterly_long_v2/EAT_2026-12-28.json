@@ -826,7 +826,11 @@
      "accns": [
       "0000703351-17-000030"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 40821597,
@@ -12367,6 +12371,11 @@
  "cik": "0000703351",
  "entity_name": "BRINKER INTERNATIONAL, INC.",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2017-06-28",
+   "status": "not_checked",
+   "reason": "в сетке нет трёх предыдущих кварталов года (начало ряда)"
+  },
   {
    "fiscal_year_end": "2018-06-27",
    "quarters_sum": 101300000,

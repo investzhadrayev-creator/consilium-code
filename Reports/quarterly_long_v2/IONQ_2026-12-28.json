@@ -7466,7 +7466,20 @@
        "filed": "2026-11-05",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     },
+     "zero_next_to_nonzero": {
+      "prev": null,
+      "next": {
+       "period_end": "2026-09-30",
+       "value": 65610000,
+       "accn": "0001193125-26-449829",
+       "grid_steps": 3
+      }
+     }
     },
     "shares_outstanding": {
      "value": 366640756,
@@ -8400,7 +8413,11 @@
        "filed": "2026-11-05",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 432462651,
@@ -8439,6 +8456,11 @@
  "cik": "0001824920",
  "entity_name": "IonQ, Inc.",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2020-12-31",
+   "status": "not_checked",
+   "reason": "в четырёх кварталах года есть пропуск сетки (нет квартала отчётности)"
+  },
   {
    "fiscal_year_end": "2021-12-31",
    "quarters_sum": 7783000,

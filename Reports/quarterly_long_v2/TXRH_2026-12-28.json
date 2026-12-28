@@ -4599,7 +4599,14 @@
        "first_form": "10-Q"
       }
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 69403969,
@@ -4950,7 +4957,14 @@
        "first_form": "10-Q"
       }
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 69482522,
@@ -5363,7 +5377,14 @@
        "filed": "2022-02-25",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -5642,7 +5663,14 @@
        "first_form": "10-Q"
       }
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 69742548,
@@ -12767,6 +12795,11 @@
  "cik": "0001289460",
  "entity_name": "Texas Roadhouse, Inc.",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2016-12-27",
+   "status": "not_checked",
+   "reason": "в сетке нет трёх предыдущих кварталов года (начало ряда)"
+  },
   {
    "fiscal_year_end": "2017-12-26",
    "quarters_sum": 161628000,

@@ -895,7 +895,23 @@
        "first_form": "10-K"
       }
      ],
-     "state": "no_debt"
+     "state": "no_debt",
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     },
+     "zero_next_to_nonzero": {
+      "prev": null,
+      "next": {
+       "period_end": "2021-12-31",
+       "value": 100124000,
+       "accn": "0000950170-23-006499",
+       "grid_steps": 4
+      }
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -2249,7 +2265,14 @@
        "filed": "2023-03-07",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -2548,7 +2571,14 @@
        "filed": "2022-05-16",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 463803788,
@@ -2919,7 +2949,14 @@
        "filed": "2022-08-11",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 469025580,
@@ -3300,7 +3337,14 @@
        "filed": "2022-11-09",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 473257191,
@@ -3874,7 +3918,14 @@
        "filed": "2024-02-28",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -4183,7 +4234,14 @@
        "filed": "2023-05-09",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 478661458,
@@ -4564,7 +4622,14 @@
        "filed": "2023-08-08",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 483326614,
@@ -4945,7 +5010,14 @@
        "filed": "2023-11-08",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 485886993,
@@ -5447,9 +5519,9 @@
      ]
     },
     "debt_total": {
-     "value": 0,
+     "value": 105351000,
      "unit": "USD",
-     "tag": "LongTermDebt",
+     "tag": "LongTermDebtNoncurrent",
      "form": "10-K",
      "accn": "0001628280-25-008724",
      "filed": "2025-02-27",
@@ -5459,12 +5531,41 @@
      "first_filed": "2024-02-28",
      "first_accn": "0000950170-24-022160",
      "first_form": "10-K",
-     "first_value": 110000000,
-     "restated": true,
      "accns": [
+      "0001628280-25-008724",
       "0001628280-25-008724"
      ],
-     "state": "no_debt",
+     "sources": [
+      {
+       "tag": "LongTermDebtNoncurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001628280-25-008724",
+       "filed": "2025-02-27",
+       "start": null,
+       "end": "2023-12-31",
+       "value": 87587000,
+       "role": "noncurrent",
+       "first_filed": "2024-02-28",
+       "first_accn": "0000950170-24-022160",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "LongTermDebtCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001628280-25-008724",
+       "filed": "2025-02-27",
+       "start": null,
+       "end": "2023-12-31",
+       "value": 17764000,
+       "role": "current",
+       "first_filed": "2024-02-28",
+       "first_accn": "0000950170-24-022160",
+       "first_form": "10-K"
+      }
+     ],
+     "state": "debt",
      "excluded_leases": [
       {
        "tag": "FinanceLeaseLiability",
@@ -5489,6 +5590,32 @@
        "form": "10-K",
        "filed": "2025-02-27",
        "not_in_debt_total": true
+      }
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     },
+     "superseded_zero": [
+      {
+       "tag": "LongTermDebt",
+       "value": 0,
+       "accn": "0001628280-25-008724"
+      }
+     ],
+     "contradicted_by": [
+      {
+       "tag": "LongTermDebtNoncurrent",
+       "value": 87587000,
+       "accn": "0001628280-25-008724"
+      },
+      {
+       "tag": "LongTermDebtCurrent",
+       "value": 17764000,
+       "accn": "0001628280-25-008724"
       }
      ]
     },
@@ -5768,7 +5895,11 @@
        "filed": "2024-05-06",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 492779716,
@@ -6118,7 +6249,11 @@
        "filed": "2024-08-08",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 496640145,
@@ -6468,7 +6603,11 @@
        "filed": "2024-11-12",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 499911078,
@@ -8683,7 +8822,11 @@
        "filed": "2026-05-07",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 578750990,
@@ -9033,7 +9176,11 @@
        "filed": "2026-08-10",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 598350482,
@@ -9383,7 +9530,11 @@
        "filed": "2026-11-09",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 632020915,
@@ -9422,6 +9573,11 @@
  "cik": "0001819994",
  "entity_name": "Rocket Lab Corporation",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2020-12-31",
+   "status": "not_checked",
+   "reason": "у кварталов 2020-03-31, 2020-06-30, 2020-09-30 нет значения capex (отказ): сумму четырёх кварталов не из чего составить"
+  },
   {
    "fiscal_year_end": "2021-12-31",
    "quarters_sum": 25699000,

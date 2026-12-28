@@ -1380,7 +1380,11 @@
      "accns": [
       "0001065280-19-000043"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 436598597,
@@ -1640,7 +1644,11 @@
      "accns": [
       "0001065280-18-000205"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 434657303,
@@ -1900,7 +1908,11 @@
      "accns": [
       "0001065280-18-000360"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 435457505,
@@ -2160,7 +2172,11 @@
      "accns": [
       "0001065280-18-000538"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 436084995,
@@ -2528,7 +2544,11 @@
      "accns": [
       "0001065280-20-000040"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 438806649,
@@ -2788,7 +2808,11 @@
      "accns": [
       "0001065280-19-000157"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 437191891,
@@ -3048,7 +3072,11 @@
      "accns": [
       "0001065280-19-000260"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 437834882,
@@ -3308,7 +3336,11 @@
      "accns": [
       "0001065280-19-000368"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 438251289,
@@ -3676,7 +3708,11 @@
      "accns": [
       "0001065280-21-000040"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -3926,7 +3962,11 @@
      "accns": [
       "0001065280-20-000155"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 439780618,
@@ -4186,7 +4226,11 @@
      "accns": [
       "0001065280-20-000309"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 441015443,
@@ -4446,7 +4490,11 @@
      "accns": [
       "0001065280-20-000451"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 441795008,
@@ -4814,7 +4862,11 @@
      "accns": [
       "0001065280-21-000363"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -5054,7 +5106,11 @@
      "accns": [
       "0001065280-21-000144"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 443383732,
@@ -5304,7 +5360,11 @@
      "accns": [
       "0001065280-21-000250"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 442595888,
@@ -5554,7 +5614,11 @@
      "accns": [
       "0001065280-21-000363"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 442952194,
@@ -6053,6 +6117,14 @@
       "tag": "NotesPayable",
       "value": 15393000000,
       "accn": "0001065280-23-000035"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -6340,6 +6412,14 @@
       "tag": "NotesPayable",
       "value": 14535000000,
       "accn": "0001065280-22-000145"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -6627,6 +6707,14 @@
       "tag": "NotesPayable",
       "value": 14233000000,
       "accn": "0001065280-22-000257"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -6914,6 +7002,14 @@
       "tag": "NotesPayable",
       "value": 13888000000,
       "accn": "0001065280-22-000368"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -7413,6 +7509,14 @@
       "tag": "NotesPayable",
       "value": 14353000000,
       "accn": "0001065280-24-000030"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -7710,6 +7814,14 @@
       "tag": "NotesPayable",
       "value": 14437000000,
       "accn": "0001065280-23-000120"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -8007,6 +8119,14 @@
       "tag": "NotesPayable",
       "value": 14470000000,
       "accn": "0001065280-23-000198"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -8304,6 +8424,14 @@
       "tag": "NotesPayable",
       "value": 14300000000,
       "accn": "0001065280-23-000273"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -8755,6 +8883,14 @@
       "tag": "NotesPayable",
       "value": 14543000000,
       "accn": "0001065280-25-000044"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -9052,6 +9188,14 @@
       "tag": "NotesPayable",
       "value": 14016000000,
       "accn": "0001065280-24-000128"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -9349,6 +9493,14 @@
       "tag": "NotesPayable",
       "value": 13980000000,
       "accn": "0001065280-24-000200"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -9646,6 +9798,14 @@
       "tag": "NotesPayable",
       "value": 15981000000,
       "accn": "0001065280-24-000287"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -10097,6 +10257,14 @@
       "tag": "NotesPayable",
       "value": 15583000000,
       "accn": "0001065280-26-000034"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -10376,6 +10544,14 @@
       "tag": "NotesPayable",
       "value": 15017000000,
       "accn": "0001065280-25-000176"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -10665,6 +10841,14 @@
       "tag": "NotesPayable",
       "value": 14453000000,
       "accn": "0001065280-25-000323"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -10954,6 +11138,14 @@
       "tag": "NotesPayable",
       "value": 14463000000,
       "accn": "0001065280-25-000406"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -11451,6 +11643,14 @@
       "tag": "NotesPayable",
       "value": 14463000000,
       "accn": "0001065280-26-000291"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -11736,6 +11936,14 @@
       "tag": "NotesPayable",
       "value": 14361000000,
       "accn": "0001065280-26-000138"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -12021,6 +12229,14 @@
       "tag": "NotesPayable",
       "value": 14309000000,
       "accn": "0001065280-26-000212"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -12306,6 +12522,14 @@
       "tag": "NotesPayable",
       "value": 15132000000,
       "accn": "0001065280-26-000291"
+     },
+     "basis": {
+      "kind": "set",
+      "name": "noncurrent+short_term_borrowings",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "ShortTermBorrowings"
+      ]
      }
     },
     "shares_outstanding": {
@@ -12345,6 +12569,11 @@
  "cik": "0001065280",
  "entity_name": "Netflix, Inc.",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2016-12-31",
+   "status": "not_checked",
+   "reason": "в сетке нет трёх предыдущих кварталов года (начало ряда)"
+  },
   {
    "fiscal_year_end": "2017-12-31",
    "quarters_sum": 173302000,

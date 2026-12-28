@@ -1431,5 +1431,219 @@ class TestCapexReconcile1358(unittest.TestCase):
         self.assertEqual(bad["reconcile_capex"][0]["status"], "failed")
 
 
+ACC_B = "0000000002-24-000009"       # другой отчёт: поздняя подача с теми же датами (сравнительный столбец)
+
+
+def debt_multi(parts, ticker="T", end=Q1E, which="Q1"):
+    """parts: [({тег: значение}, accn)] -- балансовые факты одной даты, поданные разными отчётами."""
+    us = {}
+    for tv, accn in parts:
+        us.update(inst(tv, end=end, which=which, accn=accn))
+    return qby(run(base_facts(**us), ticker=ticker), end)["fields"]["debt_total"]
+
+
+class TestDebtZeroRules1358(unittest.TestCase):
+    """#1358 доработка: ноль -- «долга нет» только если на ту же дату ни один другой тег долга не больше нуля."""
+
+    def test_property_oracle_zero_total_contradicted_by_a_complete_set_takes_the_set_sum(self):
+        v = debt_multi([({"LongTermDebt": 0}, ACC["Q1"]),
+                        ({"LongTermNotesAndLoans": 900, "NotesPayableCurrent": 100, "DebtLongtermAndShorttermCombinedAmount": 1000}, ACC_B)])
+        self.assertEqual((v["value"], v["state"]), (1000, "debt"))
+        self.assertEqual(v["basis"]["kind"], "set")
+        self.assertEqual(v["superseded_zero"], [{"tag": "LongTermDebt", "value": 0, "accn": ACC["Q1"]}])
+        self.assertIn("DebtLongtermAndShorttermCombinedAmount", [c["tag"] for c in v["contradicted_by"]])
+        self.assertTrue(all(a == ACC_B for a in v["accns"]))
+
+    def test_property_rklb_zero_total_contradicted_by_noncurrent_plus_current_takes_their_sum(self):
+        v = debt_cell({"LongTermDebt": 0, "LongTermDebtNoncurrent": 87, "LongTermDebtCurrent": 18})
+        self.assertEqual((v["value"], v["state"]), (105, "debt"))
+        self.assertEqual(v["basis"], {"kind": "sum_of_parts", "tags": ["LongTermDebtNoncurrent", "LongTermDebtCurrent"]})
+        self.assertEqual(v["superseded_zero"][0]["tag"], "LongTermDebt")
+
+    def test_property_a_true_zero_stays_no_debt_when_every_debt_tag_on_the_date_is_zero(self):
+        v = debt_cell({"LongTermDebt": 0, "LongTermDebtNoncurrent": 0, "LongTermDebtCurrent": 0})
+        self.assertEqual((v["value"], v["state"]), (0, "no_debt"))
+        self.assertNotIn("superseded_zero", v)
+        self.assertNotIn("contradicted_by", v)
+        v2 = debt_cell({"LongTermDebtNoncurrent": 0, "LongTermDebtCurrent": 0})      # обе части равны нулю
+        self.assertEqual((v2["value"], v2["state"]), (0, "no_debt"))
+
+    def test_property_a_contradicted_zero_without_a_complete_set_is_a_named_refusal_listing_tags_and_accn(self):
+        v = debt_cell({"LongTermDebt": 0, "ShortTermBorrowings": 50}, accn="0000000007-24-000007")
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], "debt_zero_contradicted")       # имя -- часть контракта: читатели ищут его по строке
+        r = v["refusal"]["reason"]
+        self.assertIn("ShortTermBorrowings=50", r)
+        self.assertIn("0000000007-24-000007", r)
+        self.assertIn("LongTermDebt=0", r)
+
+    def test_property_parts_of_different_reports_do_not_form_a_set_that_overrides_a_zero(self):
+        v = debt_multi([({"LongTermDebt": 0, "LongTermDebtNoncurrent": 87}, ACC["Q1"]), ({"LongTermDebtCurrent": 18}, ACC_B)])
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_ZERO_CONTRADICTED)
+        self.assertIn(ACC_B, v["refusal"]["reason"])
+
+    def test_property_a_set_that_fails_its_own_reconciliation_does_not_override_a_zero(self):
+        v = debt_cell({"LongTermDebt": 0, "LongTermDebtNoncurrent": 100, "ShortTermBorrowings": 20, "NotesPayable": 400})
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_ZERO_CONTRADICTED)
+
+    def test_property_a_set_whose_parts_are_both_zero_does_not_override_a_positive_contradiction(self):
+        v = debt_cell({"LongTermDebt": 0, "LongTermDebtNoncurrent": 0, "LongTermDebtCurrent": 0, "ShortTermBorrowings": 50})
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_ZERO_CONTRADICTED)
+
+    def test_property_a_contradicting_combined_total_alone_is_not_a_set(self):
+        v = debt_cell({"LongTermDebt": 0, "DebtLongtermAndShorttermCombinedAmount": 300})
+        self.assertNotIn("value", v)
+        self.assertEqual(v["refusal"]["name"], Q.DEBT_ZERO_CONTRADICTED)
+
+    def _series(self, q1, q2, q3):
+        us = {}
+        for e, which, v in ((Q1E, "Q1", q1), (Q2E, "Q2", q2), (Q3E, "Q3", q3)):
+            us.update({"LongTermDebt": ("USD", us.get("LongTermDebt", ("USD", []))[1] + [fact(None, e, v, which)])})
+        return run(base_facts(**us), n=4)
+
+    def test_property_zero_between_nonzero_quarters_keeps_no_debt_and_names_the_neighbours(self):
+        res = self._series(100, 0, 80)
+        v = qby(res, Q2E)["fields"]["debt_total"]
+        self.assertEqual((v["value"], v["state"]), (0, "no_debt"))        # число не меняется
+        z = v["zero_between_nonzero"]
+        self.assertEqual((z["prev"]["period_end"], z["prev"]["value"], z["prev"]["accn"]), (Q1E, 100, ACC["Q1"]))
+        self.assertEqual((z["next"]["period_end"], z["next"]["value"], z["next"]["accn"]), (Q3E, 80, ACC["Q3"]))
+        self.assertNotIn("zero_between_nonzero", qby(res, Q1E)["fields"]["debt_total"])
+
+    def test_property_a_nonzero_debt_cell_between_nonzero_cells_carries_no_zero_mark(self):
+        v = qby(self._series(100, 90, 80), Q2E)["fields"]["debt_total"]
+        self.assertEqual((v["value"], v["state"]), (90, "debt"))
+        self.assertFalse({"zero_between_nonzero", "zero_next_to_nonzero"} & set(v))
+
+    def test_property_a_zero_after_a_nonzero_quarter_with_no_later_one_is_marked_one_sided(self):
+        v = qby(self._series(100, 0, 0), Q3E)["fields"]["debt_total"]
+        self.assertEqual(v["value"], 0)
+        self.assertNotIn("zero_between_nonzero", v)
+        self.assertEqual(v["zero_next_to_nonzero"]["prev"]["value"], 100)      # соседний нуль пропущен: ближайший ненулевой
+        self.assertIsNone(v["zero_next_to_nonzero"]["next"])
+
+    def test_property_a_zero_with_no_nonzero_debt_anywhere_has_no_mark(self):
+        v = qby(self._series(0, 0, 0), Q2E)["fields"]["debt_total"]
+        self.assertEqual((v["value"], v["state"]), (0, "no_debt"))
+        self.assertFalse({"zero_between_nonzero", "zero_next_to_nonzero"} & set(v))
+
+    def test_property_every_debt_number_carries_its_basis(self):
+        kinds = {
+            "total_tag": debt_cell({"LongTermDebt": 5}),
+            "sum_of_parts": debt_cell({"LongTermDebtNoncurrent": 5, "LongTermDebtCurrent": 1}),
+            "set": debt_cell({"LongTermDebtNoncurrent": 5, "ShortTermBorrowings": 1}),
+        }
+        for kind, v in kinds.items():
+            self.assertEqual(v["basis"]["kind"], kind)
+        self.assertEqual(kinds["total_tag"]["basis"]["tag"], "LongTermDebt")
+        self.assertEqual(kinds["set"]["basis"]["name"], "noncurrent+short_term_borrowings")
+        self.assertEqual(debt_cell({"DebtLongtermAndShorttermCombinedAmount": 9})["basis"],
+                         {"kind": "total_tag", "tag": "DebtLongtermAndShorttermCombinedAmount"})
+
+    def test_property_snps_style_set_noncurrent_plus_short_term_borrowings_is_added(self):
+        v = debt_cell({"LongTermDebtNoncurrent": 700, "ShortTermBorrowings": 300}, ticker="SNPS")
+        self.assertEqual((v["value"], v["composition"]), (1000, "noncurrent+short_term_borrowings"))
+
+    def test_property_the_oracle_row_carries_a_basis_in_every_cell_and_bases_meet_at_the_seams(self):
+        d = _load_new_file("ORCL")
+        cells = [(q["period_end"], q["fields"]["debt_total"]) for q in d["quarters"] if q["period_end"]]
+        nums = [(e, c) for e, c in cells if "value" in c]
+        self.assertGreater(len(nums), 30)
+        for e, c in nums:
+            self.assertIn(c["basis"]["kind"], ("total_tag", "sum_of_parts", "set"), e)
+            self.assertNotEqual((c["value"], c["state"]), (0, "no_debt"), e)      # «долга нет» у Oracle не бывает
+        fix = dict(nums)["2022-05-31"]
+        self.assertEqual(fix["value"], 75859000000)
+        self.assertEqual(fix["superseded_zero"][0]["accn"], "0001564590-22-023675")
+        for (e0, a), (e1, b) in zip(nums, nums[1:]):       # на стыке баз соседние кварталы одного порядка
+            if a["basis"] != b["basis"]:
+                self.assertLess(max(a["value"], b["value"]) / min(a["value"], b["value"]), 1.35, (e0, e1))
+
+    def test_property_the_snps_file_has_the_eight_added_quarters_from_the_set(self):
+        d = _load_new_file("SNPS")
+        sets = [q["period_end"] for q in d["quarters"] if q["period_end"]
+                and q["fields"]["debt_total"].get("composition") == "noncurrent+short_term_borrowings"]
+        self.assertEqual((len(sets), sets[0], sets[-1]), (8, "2020-04-30", "2022-07-31"))
+
+
+def _load_new_file(t):
+    with open(os.path.join(Q.ROOT, "Reports", "quarterly_long_v2", "%s_2026-12-28.json" % t), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class TestCapexReconcileCoverage1358(unittest.TestCase):
+    TAG = "PaymentsToAcquirePropertyPlantAndEquipment"
+
+    def test_property_a_year_with_an_incomplete_quarter_is_not_checked_with_a_reason_not_skipped(self):
+        rows = [fact(Q1S, Q1E, 10, "Q1"), fact(Q1S, Q3E, 45, "Q3"), fact(Q1S, Q4E, 70, "FY")]      # Q2 нет
+        rec = run(base_facts(**{self.TAG: ("USD", rows)}))["reconcile_capex"]
+        self.assertEqual([r["status"] for r in rec], ["not_checked"])
+        self.assertEqual(rec[0]["fiscal_year_end"], Q4E)
+        self.assertIn(Q2E, rec[0]["reason"])
+
+    def test_property_a_q4_reported_directly_is_not_checked_with_its_method_named(self):
+        rows = [fact(Q1S, Q1E, 10, "Q1"), fact(Q2S, Q2E, 15, "Q2"), fact(Q3S, Q3E, 20, "Q3"),
+                fact(Q4S, Q4E, 25, "FY"), fact(Q1S, Q4E, 70, "FY")]
+        rec = run(base_facts(**{self.TAG: ("USD", rows)}))["reconcile_capex"]
+        self.assertEqual(rec[0]["status"], "not_checked")
+        self.assertIn("reported", rec[0]["reason"])
+
+    def test_property_a_year_whose_annual_value_sits_under_another_tag_is_not_checked_not_skipped(self):
+        rows = [fact(Q1S, Q1E, 10, "Q1"), fact(Q1S, Q2E, 25, "Q2"), fact(Q1S, Q3E, 45, "Q3")]
+        other = [fact(Q1S, Q4E, 70, "FY")]
+        res = run(base_facts(PaymentsToAcquirePropertyPlantAndEquipment=("USD", rows), PaymentsToAcquireProductiveAssets=("USD", other)))
+        rec = res["reconcile_capex"]
+        self.assertEqual([r["status"] for r in rec], ["not_checked"])
+
+    def test_property_ok_and_failed_years_keep_their_status_next_to_not_checked_ones(self):
+        res = run(base_facts(**{self.TAG: ("USD", [fact(Q1S, Q1E, 10, "Q1"), fact(Q1S, Q2E, 25, "Q2"), fact(Q1S, Q3E, 45, "Q3"),
+                                                  fact(Q1S, Q4E, 70, "FY")])}))
+        self.assertEqual([r["status"] for r in res["reconcile_capex"]], ["ok"])
+
+    def test_property_coverage_report_counts_debt_states_securities_and_capex_reconciliation(self):
+        res = run(base_facts(**{self.TAG: ("USD", [fact(Q1S, Q1E, 10, "Q1"), fact(Q1S, Q3E, 45, "Q3"), fact(Q1S, Q4E, 70, "FY")]),
+                                "LongTermDebt": ("USD", [fact(None, Q1E, 5, "Q1"), fact(None, Q2E, 0, "Q2")])}), ticker="TT")
+        md = Q.coverage_md(AS_OF, 4, [("TT", res)])
+        self.assertIn("## Долг (debt_total)", md)
+        self.assertRegex(md, r"\| TT \| 1 \| 1 \| 2 \| 0 \| 0 \| 1 \|")       # долг 1, долга нет 1, не найдено 2, пометка нуля 1
+        self.assertIn("## Краткосрочные вложения", md)
+        self.assertIn("## Сверка capex", md)
+        self.assertIn("не проверялось 1", md)
+
+
+class TestExplicitLineCellMarks1358(unittest.TestCase):
+    def test_property_the_explicit_cell_keeps_the_refusal_it_replaced(self):
+        tag = "PaymentsToAcquireOtherPropertyPlantAndEquipment"
+        c = qby(run(base_facts(**{tag: ("USD", cf_rows(10, 25, 45, 70))}), ticker="LLY"), Q1E)["fields"]["capex"]
+        self.assertEqual(c["value"], 10)
+        self.assertTrue(c["superseded_refusal"]["reason"])
+        self.assertIn("нет", c["superseded_refusal"]["reason"])
+
+    def test_property_a_cell_from_the_ordinary_path_has_no_superseded_refusal(self):
+        c = qby(run(base_facts(PaymentsToAcquirePropertyPlantAndEquipment=("USD", cf_rows(1, 3, 6, 10)))), Q1E)["fields"]["capex"]
+        self.assertNotIn("superseded_refusal", c)
+
+    def test_property_the_first_cell_of_a_wider_line_shows_the_change_of_scope_and_only_it(self):
+        old = Q.EXPLICIT_LINES[("MELI", "capex")]
+        try:
+            Q.EXPLICIT_LINES[("MELI", "capex")] = dict(old, valid_from_end="2000-01-01")
+            res = run(base_facts(PaymentsToAcquirePropertyPlantAndEquipment=("USD", [fact(Q1S, Q1E, 10, "Q1"), fact(Q1S, Q2E, 25, "Q2")]),
+                                 PaymentsToAcquireProductiveAssets=("USD", [fact(Q1S, Q2E, 25, "Q2"), fact(Q1S, Q3E, 45, "Q3"),
+                                                                            fact(Q1S, Q4E, 70, "FY")])), ticker="MELI")
+        finally:
+            Q.EXPLICIT_LINES[("MELI", "capex")] = old
+        q3, q4 = qby(res, Q3E)["fields"]["capex"], qby(res, Q4E)["fields"]["capex"]
+        self.assertEqual((q3["tag"], q4["tag"]), ("PaymentsToAcquireProductiveAssets",) * 2)
+        self.assertIn("line", q4)
+        ch = q3["scope_change"]
+        self.assertEqual((ch["previous_period_end"], ch["previous_tag"]), (Q2E, "PaymentsToAcquirePropertyPlantAndEquipment"))
+        self.assertIn("шире", ch["note"])
+        self.assertNotIn("scope_change", q4)
+        self.assertNotIn("scope_change", qby(res, Q2E)["fields"]["capex"])
+
+
 if __name__ == "__main__":
     unittest.main()

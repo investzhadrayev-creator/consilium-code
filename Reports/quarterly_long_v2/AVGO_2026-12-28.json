@@ -1031,7 +1031,11 @@
      "accns": [
       "0001730168-18-000084"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -1603,7 +1607,11 @@
      "accns": [
       "0001730168-18-000019"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 431680880,
@@ -1945,7 +1953,11 @@
      "accns": [
       "0001730168-18-000039"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 413446755,
@@ -2302,7 +2314,11 @@
      "accns": [
       "0001730168-19-000144"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -2572,7 +2588,11 @@
      "accns": [
       "0001730168-19-000036"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 395845660,
@@ -2914,7 +2934,11 @@
      "accns": [
       "0001730168-19-000101"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 398073576,
@@ -3256,7 +3280,11 @@
      "accns": [
       "0001730168-19-000118"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 396670773,
@@ -3613,7 +3641,11 @@
      "accns": [
       "0001730168-20-000164"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -3909,7 +3941,11 @@
        "filed": "2020-03-13",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 399791345,
@@ -4277,7 +4313,11 @@
        "filed": "2020-06-12",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 402185283,
@@ -4645,7 +4685,11 @@
        "filed": "2020-09-11",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 404501331,
@@ -5028,7 +5072,11 @@
        "filed": "2021-12-17",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -5316,7 +5364,11 @@
        "filed": "2021-03-12",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 408302326,
@@ -5676,7 +5728,11 @@
        "filed": "2021-06-11",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 410260560,
@@ -6036,7 +6092,11 @@
        "filed": "2021-09-09",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 411616288,
@@ -6575,7 +6635,11 @@
        "filed": "2022-12-16",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 417886140,
@@ -6873,7 +6937,11 @@
        "filed": "2022-03-10",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 408281170,
@@ -7264,7 +7332,14 @@
        "filed": "2022-06-09",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 403817700,
@@ -7655,7 +7730,14 @@
        "filed": "2022-09-08",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "basis": {
+      "kind": "sum_of_parts",
+      "tags": [
+       "LongTermDebtNoncurrent",
+       "LongTermDebtCurrent"
+      ]
+     }
     },
     "shares_outstanding": {
      "value": 405001456,
@@ -12237,7 +12319,11 @@
      "accns": [
       "0001730168-26-000094"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -12495,7 +12581,11 @@
      "accns": [
       "0001730168-26-000016"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 4734668184,
@@ -12825,7 +12915,11 @@
      "accns": [
       "0001730168-26-000054"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 4757580198,
@@ -13155,7 +13249,11 @@
      "accns": [
       "0001730168-26-000080"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 4773629865,
@@ -13662,7 +13760,11 @@
      "accns": [
       "0001730168-26-000094"
      ],
-     "state": "debt"
+     "state": "debt",
+     "basis": {
+      "kind": "total_tag",
+      "tag": "LongTermDebt"
+     }
     },
     "shares_outstanding": {
      "value": 4783976303,
@@ -13701,6 +13803,11 @@
  "cik": "0001730168",
  "entity_name": "Broadcom Inc.",
  "reconcile_capex": [
+  {
+   "fiscal_year_end": "2017-10-29",
+   "status": "not_checked",
+   "reason": "у кварталов 2017-01-29, 2017-04-30 нет значения capex (отказ): сумму четырёх кварталов не из чего составить"
+  },
   {
    "fiscal_year_end": "2018-11-04",
    "quarters_sum": 635000000,

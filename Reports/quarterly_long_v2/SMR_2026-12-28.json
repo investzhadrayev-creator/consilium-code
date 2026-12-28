@@ -7458,6 +7458,16 @@
  "entity_name": "NUSCALE POWER CORPORATION",
  "reconcile_capex": [
   {
+   "fiscal_year_end": "2020-12-31",
+   "status": "not_checked",
+   "reason": "в сетке нет трёх предыдущих кварталов года (начало ряда)"
+  },
+  {
+   "fiscal_year_end": "2021-12-31",
+   "status": "not_checked",
+   "reason": "у кварталов 2021-03-31, 2021-06-30 нет значения capex (отказ): сумму четырёх кварталов не из чего составить"
+  },
+  {
    "fiscal_year_end": "2022-12-31",
    "quarters_sum": 2332000,
    "annual": 2332000,
