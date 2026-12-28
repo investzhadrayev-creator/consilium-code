@@ -445,7 +445,7 @@ def _debt(facts, end):
                      "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")]})
     part_only = (nt if nonc else ct) if (nonc or cur) else None
     ct2, comb = _debt_one(facts, end, ef.DEBT_COMBINED)
-    if comb:
+    if comb and not part_only:      # при известной одной части итоговый тег, как раньше, не берётся (иная база: AVGO)
         return done({"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)]})
     for st in DEBT_SETS:
         a_t, a = _debt_one(facts, end, st["noncurrent"])

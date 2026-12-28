@@ -745,22 +745,12 @@
      }
     },
     "debt_total": {
-     "value": 57909000000,
-     "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
-     "form": "10-K",
-     "accn": "0001193125-18-201034",
-     "filed": "2018-06-22",
-     "period_start": null,
-     "period_end": "2017-05-31",
-     "method": "reported",
-     "first_filed": "2017-06-27",
-     "first_accn": "0001193125-17-214833",
-     "first_form": "10-K",
-     "accns": [
-      "0001193125-18-201034"
-     ],
-     "state": "debt"
+     "refusal": {
+      "field": "debt_total",
+      "quarter": "2017-05-31",
+      "reason": "есть только одна часть долга (DebtCurrent); недостающую часть нулём не подставляем",
+      "name": "debt_not_found"
+     }
     },
     "shares_outstanding": {
      "value": 4136682000,
@@ -2198,22 +2188,12 @@
      ]
     },
     "debt_total": {
-     "value": 60619000000,
-     "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
-     "form": "10-K",
-     "accn": "0001564590-19-023119",
-     "filed": "2019-06-21",
-     "period_start": null,
-     "period_end": "2018-05-31",
-     "method": "reported",
-     "first_filed": "2018-06-22",
-     "first_accn": "0001193125-18-201034",
-     "first_form": "10-K",
-     "accns": [
-      "0001564590-19-023119"
-     ],
-     "state": "debt"
+     "refusal": {
+      "field": "debt_total",
+      "quarter": "2018-05-31",
+      "reason": "есть только одна часть долга (DebtCurrent); недостающую часть нулём не подставляем",
+      "name": "debt_not_found"
+     }
     },
     "shares_outstanding": {
      "value": 3981155000,
@@ -3513,20 +3493,57 @@
     "debt_total": {
      "value": 56167000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
+     "tag": "LongTermNotesAndLoans",
      "form": "10-K",
      "accn": "0001564590-20-030125",
      "filed": "2020-06-22",
      "period_start": null,
      "period_end": "2019-05-31",
      "method": "reported",
-     "first_filed": "2019-06-21",
-     "first_accn": "0001564590-19-023119",
-     "first_form": "10-K",
+     "first_filed": "2019-09-13",
+     "first_accn": "0001564590-19-034717",
+     "first_form": "10-Q",
      "accns": [
+      "0001564590-20-030125",
       "0001564590-20-030125"
      ],
-     "state": "debt"
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564590-20-030125",
+       "filed": "2020-06-22",
+       "start": null,
+       "end": "2019-05-31",
+       "value": 51673000000,
+       "role": "noncurrent",
+       "first_filed": "2019-06-21",
+       "first_accn": "0001564590-19-023119",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564590-20-030125",
+       "filed": "2020-06-22",
+       "start": null,
+       "end": "2019-05-31",
+       "value": 4494000000,
+       "role": "current",
+       "first_filed": "2019-09-13",
+       "first_accn": "0001564590-19-034717",
+       "first_form": "10-Q"
+      }
+     ],
+     "state": "debt",
+     "composition": "notes_and_loans_noncurrent+notes_payable_current",
+     "reconciled_to": {
+      "tag": "DebtLongtermAndShorttermCombinedAmount",
+      "value": 56167000000,
+      "accn": "0001564590-20-030125"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -4942,7 +4959,7 @@
     "debt_total": {
      "value": 71597000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
+     "tag": "LongTermNotesAndLoans",
      "form": "10-K",
      "accn": "0001564590-21-033616",
      "filed": "2021-06-21",
@@ -4953,9 +4970,46 @@
      "first_accn": "0001564590-20-030125",
      "first_form": "10-K",
      "accns": [
+      "0001564590-21-033616",
       "0001564590-21-033616"
      ],
-     "state": "debt"
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564590-21-033616",
+       "filed": "2021-06-21",
+       "start": null,
+       "end": "2020-05-31",
+       "value": 69226000000,
+       "role": "noncurrent",
+       "first_filed": "2020-06-22",
+       "first_accn": "0001564590-20-030125",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564590-21-033616",
+       "filed": "2021-06-21",
+       "start": null,
+       "end": "2020-05-31",
+       "value": 2371000000,
+       "role": "current",
+       "first_filed": "2020-06-22",
+       "first_accn": "0001564590-20-030125",
+       "first_form": "10-K"
+      }
+     ],
+     "state": "debt",
+     "composition": "notes_and_loans_noncurrent+notes_payable_current",
+     "reconciled_to": {
+      "tag": "DebtLongtermAndShorttermCombinedAmount",
+      "value": 71597000000,
+      "accn": "0001564590-21-033616"
+     }
     },
     "shares_outstanding": {
      "value": 2792000000,
@@ -6381,7 +6435,7 @@
     "debt_total": {
      "value": 84245000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
+     "tag": "LongTermNotesAndLoans",
      "form": "10-K",
      "accn": "0001564590-22-023675",
      "filed": "2022-06-21",
@@ -6392,9 +6446,46 @@
      "first_accn": "0001564590-21-033616",
      "first_form": "10-K",
      "accns": [
+      "0001564590-22-023675",
       "0001564590-22-023675"
      ],
-     "state": "debt"
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564590-22-023675",
+       "filed": "2022-06-21",
+       "start": null,
+       "end": "2021-05-31",
+       "value": 75995000000,
+       "role": "noncurrent",
+       "first_filed": "2021-06-21",
+       "first_accn": "0001564590-21-033616",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001564590-22-023675",
+       "filed": "2022-06-21",
+       "start": null,
+       "end": "2021-05-31",
+       "value": 8250000000,
+       "role": "current",
+       "first_filed": "2021-06-21",
+       "first_accn": "0001564590-21-033616",
+       "first_form": "10-K"
+      }
+     ],
+     "state": "debt",
+     "composition": "notes_and_loans_noncurrent+notes_payable_current",
+     "reconciled_to": {
+      "tag": "DebtLongtermAndShorttermCombinedAmount",
+      "value": 84245000000,
+      "accn": "0001564590-22-023675"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -9239,7 +9330,7 @@
     "debt_total": {
      "value": 90481000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
+     "tag": "LongTermNotesAndLoans",
      "form": "10-K",
      "accn": "0000950170-24-075605",
      "filed": "2024-06-20",
@@ -9250,9 +9341,46 @@
      "first_accn": "0000950170-23-028914",
      "first_form": "10-K",
      "accns": [
+      "0000950170-24-075605",
       "0000950170-24-075605"
      ],
-     "state": "debt"
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-24-075605",
+       "filed": "2024-06-20",
+       "start": null,
+       "end": "2023-05-31",
+       "value": 86420000000,
+       "role": "noncurrent",
+       "first_filed": "2023-06-20",
+       "first_accn": "0000950170-23-028914",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-24-075605",
+       "filed": "2024-06-20",
+       "start": null,
+       "end": "2023-05-31",
+       "value": 4061000000,
+       "role": "current",
+       "first_filed": "2023-06-20",
+       "first_accn": "0000950170-23-028914",
+       "first_form": "10-K"
+      }
+     ],
+     "state": "debt",
+     "composition": "notes_and_loans_noncurrent+notes_payable_current",
+     "reconciled_to": {
+      "tag": "DebtLongtermAndShorttermCombinedAmount",
+      "value": 90481000000,
+      "accn": "0000950170-24-075605"
+     }
     },
     "shares_outstanding": {
      "value": 2755860000,
@@ -10678,7 +10806,7 @@
     "debt_total": {
      "value": 86869000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
+     "tag": "LongTermNotesAndLoans",
      "form": "10-K",
      "accn": "0000950170-25-087926",
      "filed": "2025-06-18",
@@ -10689,7 +10817,38 @@
      "first_accn": "0000950170-24-075605",
      "first_form": "10-K",
      "accns": [
+      "0000950170-25-087926",
       "0000950170-25-087926"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-25-087926",
+       "filed": "2025-06-18",
+       "start": null,
+       "end": "2024-05-31",
+       "value": 76264000000,
+       "role": "noncurrent",
+       "first_filed": "2024-06-20",
+       "first_accn": "0000950170-24-075605",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0000950170-25-087926",
+       "filed": "2025-06-18",
+       "start": null,
+       "end": "2024-05-31",
+       "value": 10605000000,
+       "role": "current",
+       "first_filed": "2024-06-20",
+       "first_accn": "0000950170-24-075605",
+       "first_form": "10-K"
+      }
      ],
      "state": "debt",
      "excluded_leases": [
@@ -10701,7 +10860,13 @@
        "filed": "2025-06-18",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "composition": "notes_and_loans_noncurrent+notes_payable_current",
+     "reconciled_to": {
+      "tag": "DebtLongtermAndShorttermCombinedAmount",
+      "value": 86869000000,
+      "accn": "0000950170-25-087926"
+     }
     },
     "shares_outstanding": {
      "refusal": {
@@ -12127,7 +12292,7 @@
     "debt_total": {
      "value": 92568000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
+     "tag": "LongTermNotesAndLoans",
      "form": "10-K",
      "accn": "0001193125-26-277521",
      "filed": "2026-06-22",
@@ -12138,7 +12303,38 @@
      "first_accn": "0000950170-25-087926",
      "first_form": "10-K",
      "accns": [
+      "0001193125-26-277521",
       "0001193125-26-277521"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001193125-26-277521",
+       "filed": "2026-06-22",
+       "start": null,
+       "end": "2025-05-31",
+       "value": 85297000000,
+       "role": "noncurrent",
+       "first_filed": "2025-06-18",
+       "first_accn": "0000950170-25-087926",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001193125-26-277521",
+       "filed": "2026-06-22",
+       "start": null,
+       "end": "2025-05-31",
+       "value": 7271000000,
+       "role": "current",
+       "first_filed": "2025-06-18",
+       "first_accn": "0000950170-25-087926",
+       "first_form": "10-K"
+      }
      ],
      "state": "debt",
      "excluded_leases": [
@@ -12166,7 +12362,13 @@
        "filed": "2026-06-22",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "composition": "notes_and_loans_noncurrent+notes_payable_current",
+     "reconciled_to": {
+      "tag": "DebtLongtermAndShorttermCombinedAmount",
+      "value": 92568000000,
+      "accn": "0001193125-26-277521"
+     }
     },
     "shares_outstanding": {
      "value": 2808833000,
@@ -13660,10 +13862,10 @@
     "debt_total": {
      "value": 129541000000,
      "unit": "USD",
-     "tag": "DebtLongtermAndShorttermCombinedAmount",
-     "form": "10-K",
-     "accn": "0001193125-26-277521",
-     "filed": "2026-06-22",
+     "tag": "LongTermNotesAndLoans",
+     "form": "10-Q",
+     "accn": "0001193125-26-497485",
+     "filed": "2026-12-15",
      "period_start": null,
      "period_end": "2026-05-31",
      "method": "reported",
@@ -13671,7 +13873,38 @@
      "first_accn": "0001193125-26-277521",
      "first_form": "10-K",
      "accns": [
-      "0001193125-26-277521"
+      "0001193125-26-497485",
+      "0001193125-26-497485"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermNotesAndLoans",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-497485",
+       "filed": "2026-12-15",
+       "start": null,
+       "end": "2026-05-31",
+       "value": 122342000000,
+       "role": "noncurrent",
+       "first_filed": "2026-06-22",
+       "first_accn": "0001193125-26-277521",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "NotesPayableCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001193125-26-497485",
+       "filed": "2026-12-15",
+       "start": null,
+       "end": "2026-05-31",
+       "value": 7199000000,
+       "role": "current",
+       "first_filed": "2026-06-22",
+       "first_accn": "0001193125-26-277521",
+       "first_form": "10-K"
+      }
      ],
      "state": "debt",
      "excluded_leases": [
@@ -13699,7 +13932,8 @@
        "filed": "2026-12-15",
        "not_in_debt_total": true
       }
-     ]
+     ],
+     "composition": "notes_and_loans_noncurrent+notes_payable_current"
     },
     "shares_outstanding": {
      "value": 2880471000,

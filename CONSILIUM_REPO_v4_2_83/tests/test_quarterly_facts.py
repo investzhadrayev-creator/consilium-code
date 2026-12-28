@@ -1316,6 +1316,12 @@ class TestDebtThreeStates1358(unittest.TestCase):
         v = debt_cell({"LongTermDebtNoncurrent": 50})
         self.assertIn("одна часть", v["refusal"]["reason"])
 
+    def test_property_a_combined_total_is_not_taken_when_one_part_is_known(self):
+        v = debt_cell({"LongTermDebtNoncurrent": 50, "DebtLongtermAndShorttermCombinedAmount": 58})
+        self.assertNotIn("value", v)
+        self.assertIn("одна часть", v["refusal"]["reason"])
+        self.assertEqual(debt_cell({"DebtLongtermAndShorttermCombinedAmount": 58})["value"], 58)
+
     def test_consumer_core2_cards_reads_the_new_debt_cell(self):
         import core2_cards as C2
         res = run(base_facts(**inst({"LongTermNotesAndLoans": 900, "NotesPayableCurrent": 100})))
