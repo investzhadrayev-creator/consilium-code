@@ -38,6 +38,9 @@ def main():
     for provider in ("openai", "gemini"):
         try:
             r = L.call(provider, packet, system=L.AUDITOR_PERSONA)
+            bad = D.incomplete_reason(r)
+            if bad:   # пустое/неподтверждённое не читается как «нет RED»
+                raise L.Incomplete(f"{provider}: {bad}")
             out += [f"## {provider}", L.meta_block(r, packet), "", r["text"], ""]
             red = red or "VERDICT: RED" in r["text"]
         except L.Unavailable as e:

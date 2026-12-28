@@ -30,16 +30,74 @@ def _retry(fn, tries=3):
         time.sleep(5 * (2 ** i))
     raise Unavailable(last or "unknown")
 
-def call_openai(prompt, system=None, max_tokens=6000):
+# --- полнота ответа ---------------------------------------------------------------------------
+# Ответ без текста или оборванный по лимиту — не ответ (Missing != zero). Пустая строка не должна
+# дойти до вызывающего: иначе «нет слова РАСХОЖДЕНИЕ» читается как «чисто» (аудит 2026-12-27).
+# Лимит: Gemini считает «размышления» внутри maxOutputTokens. В опубликованных метках размышления
+# доходили до 6000 (потолок тогдашнего лимита: 2026-12-23 проход 1 = 5167+833 ответа, проход 2 и
+# 2026-12-27 = 6000 и ноль ответа), самый длинный ответ — 3964 токена (OpenAI 2026-12-18), у Gemini 3778.
+# 16000 = 6000 (наблюдённые размышления, сверху они обрезаны потолком) + 4000 (самый длинный ответ)
+# с запасом ~1.6x; повтор — вдвое больше, но не выше RETRY_LIMIT_CAP.
+DEFAULT_MAX_TOKENS = 16000
+RETRY_LIMIT_CAP = 32000
+
+class Incomplete(Unavailable):
+    """Ответ получен, но он пуст или оборван. Подкласс Unavailable: все существующие
+    `except Unavailable` ловят его и пишут REVIEW_UNAVAILABLE с названной причиной."""
+
+def _num(v):
+    """Число из метки ответа. Нет в метке -> «нет» (не 0): отсутствие не равно нулю."""
+    return str(v) if isinstance(v, int) and not isinstance(v, bool) else "нет"
+
+def _tag(v):
+    """finishReason/finish_reason — только безопасные символы и короткая длина (в сообщение/лог)."""
+    return re.sub(r"[^A-Za-z_]", "", str(v))[:30] if v is not None else "нет"
+
+def _judge(text, finish, ok_finish, limit_finish, reasoning, cand, limit):
+    """-> None если ответ полный, иначе (retry: bool, причина). Только числа и теги, без секретов."""
+    nums = (f"лимит {limit}, размышления {_num(reasoning)}, ответ {_num(cand)}, "
+            f"finish={_tag(finish)}")
+    empty = not (text or "").strip()
+    if empty:
+        if finish == limit_finish and isinstance(reasoning, int) and reasoning > 0:
+            return True, f"ответ пуст: лимит ушёл на размышления ({nums})"
+        return True, f"ответ пуст ({nums})"
+    if finish == limit_finish:
+        return True, f"ответ обрезан по лимиту ({nums})"
+    if finish != ok_finish:
+        return False, (f"ответ не подтверждён как полный: finish={_tag(finish)} ({nums})"
+                       if finish is None else f"ответ оборван ({nums})")
+    return None
+
+def _with_one_retry(provider, attempt, max_tokens):
+    """attempt(limit) -> (result_dict_or_None, verdict). Один повтор с увеличенным лимитом
+    для пустого/обрезанного ответа; затем Incomplete с обеими попытками."""
+    log, limit = [], max_tokens
+    for n in (1, 2):
+        res, verdict = attempt(limit)
+        if verdict is None:
+            res.update({"complete": True, "attempts": n, "max_tokens_used": limit})
+            return res
+        retry, why = verdict
+        log.append(f"попытка {n}: {why}")
+        if not retry:
+            break
+        nxt = min(limit * 2, RETRY_LIMIT_CAP)
+        if n == 2 or nxt <= limit:
+            break
+        limit = nxt
+    raise Incomplete(f"{provider}: " + "; ".join(log))
+
+def call_openai(prompt, system=None, max_tokens=DEFAULT_MAX_TOKENS):
     key = os.environ.get("OPENAI_API_KEY") or ""
     model = os.environ.get("OPENAI_MODEL") or ""
     if not key or not model:
         raise Unavailable("OPENAI_API_KEY/OPENAI_MODEL not set (run list_models workflow, set repo variable)")
     msgs = ([{"role": "system", "content": system}] if system else []) + \
            [{"role": "user", "content": prompt}]
-    def once():
+    def once(limit):
         body = {"model": model, "messages": msgs,
-                "max_completion_tokens": max_tokens, "temperature": 0}
+                "max_completion_tokens": limit, "temperature": 0}
         try:
             return _post("https://api.openai.com/v1/chat/completions",
                          {"Authorization": f"Bearer {key}"}, body)
@@ -49,19 +107,30 @@ def call_openai(prompt, system=None, max_tokens=6000):
             if e.code == 400:
                 body2 = {"model": model, "messages": msgs}
                 if "temperature" in txt:
-                    body2["max_completion_tokens"] = max_tokens
+                    body2["max_completion_tokens"] = limit
                 else:
                     body2["temperature"] = 0
-                    body2["max_tokens"] = max_tokens
+                    body2["max_tokens"] = limit
                 return _post("https://api.openai.com/v1/chat/completions",
                              {"Authorization": f"Bearer {key}"}, body2)
             raise
-    j = _retry(once)
-    txt = j["choices"][0]["message"]["content"]
-    return {"text": txt, "model": j.get("model", model),
-            "usage": j.get("usage", {}), "provider": "openai"}
+    def attempt(limit):
+        j = _retry(lambda: once(limit))
+        try:
+            ch = j["choices"][0]
+            content = ch["message"].get("content")
+        except Exception:
+            raise Unavailable(f"openai: unexpected response shape: {str(j)[:300]}")
+        txt = content if isinstance(content, str) else ""
+        usage = j.get("usage") or {}
+        reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+        finish = ch.get("finish_reason")
+        verdict = _judge(txt, finish, "stop", "length", reasoning, usage.get("completion_tokens"), limit)
+        return ({"text": txt, "model": j.get("model", model), "usage": usage,
+                 "provider": "openai", "finish": finish}, verdict)
+    return _with_one_retry("openai", attempt, max_tokens)
 
-def call_gemini(prompt, system=None, max_tokens=6000, model=None):
+def call_gemini(prompt, system=None, max_tokens=DEFAULT_MAX_TOKENS, model=None):
     key = os.environ.get("GEMINI_API_KEY") or ""
     model = model or os.environ.get("GEMINI_MODEL") or ""
     if not key or not model:
@@ -85,15 +154,27 @@ def call_gemini(prompt, system=None, max_tokens=6000, model=None):
                 temp = "not_applied"
                 return _post(url, {}, body)
             raise urllib.error.HTTPError(e.url, e.code, e.msg, e.hdrs, io.BytesIO(txt.encode()))
-    j = _retry(once)
-    try:
-        txt = j["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception:
-        raise Unavailable(f"gemini: unexpected response shape: {str(j)[:300]}")
-    return {"text": txt, "model": model, "temp": temp,
-            "usage": j.get("usageMetadata", {}), "provider": "gemini"}
+    def attempt(limit):
+        body["generationConfig"]["maxOutputTokens"] = limit
+        j = _retry(once)
+        try:
+            cand = j["candidates"][0]
+            content = cand.get("content") or {}
+            parts = content.get("parts") or []
+        except Exception:
+            raise Unavailable(f"gemini: unexpected response shape: {str(j)[:300]}")
+        # все части ответа, кроме размышлений (part.thought == true)
+        txt = "".join(p["text"] for p in parts
+                      if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str))
+        usage = j.get("usageMetadata") or {}
+        finish = cand.get("finishReason")
+        verdict = _judge(txt, finish, "STOP", "MAX_TOKENS", usage.get("thoughtsTokenCount"),
+                         usage.get("candidatesTokenCount"), limit)
+        return ({"text": txt, "model": model, "temp": temp, "usage": usage,
+                 "provider": "gemini", "finish": finish}, verdict)
+    return _with_one_retry("gemini", attempt, max_tokens)
 
-def call(provider, prompt, system=None, max_tokens=6000):
+def call(provider, prompt, system=None, max_tokens=DEFAULT_MAX_TOKENS):
     f = call_openai if provider == "openai" else call_gemini
     return f(prompt, system=system, max_tokens=max_tokens)
 
@@ -101,7 +182,10 @@ def meta_block(resp, input_text):
     h = hashlib.sha256(input_text.encode()).hexdigest()[:16]
     return (f"<!-- provider={resp['provider']} model={resp['model']} "
             f"input_sha256_16={h} usage={json.dumps(resp['usage'])} "
-            f"temp={resp.get('temp', '0')} ts={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} -->")
+            f"temp={resp.get('temp', '0')} "
+            + (f"finish={resp['finish']} attempts={resp['attempts']} max_tokens={resp['max_tokens_used']} "
+               if "attempts" in resp else "") +
+            f"ts={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} -->")
 
 AUDITOR_PERSONA = ("Ты — Senior Equity Research Analyst с 20-летним опытом в value-хедж-фонде "
                    "(школа Грэма-Додда) и внешний аудитор проекта Consilium. Стиль: скептический, "
