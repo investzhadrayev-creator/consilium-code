@@ -582,6 +582,7 @@ FACE_MIXED_LABEL = re.compile(r"accounts\s+payable\s+and\s+accrued", re.I)     #
 FACE_TOTAL_LIKE_TAGS = {"LongTermDebt", "DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations", "DebtInstrumentCarryingAmount",
                         "LongTermDebtFairValue", "LongTermDebtGross", "DebtCurrentAndNoncurrent"}
 FACE_TOL = DEBT_TOL
+DISCOUNT_TAG = "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"   # (#1384) неамортизированный дисконт и расходы по выпуску
 FACE_SCALES = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
 FACE_TITLE_OK = re.compile(r"balance\s+sheets?|financial\s+(condition|position)|statements?\s+of\s+condition|assets\s+and\s+liabilities", re.I)
 FACE_TITLE_NO = re.compile(r"parenthetical|details|narrative|policies|tables?\s*\)?$", re.I)
@@ -810,9 +811,21 @@ def _debt_face_sum(facts, end, view, fj, accn, old, lease_view=None):
         t, f = _fact_in_accn(facts, end, [tag], accn)
         if not f:
             continue
-        checked.append({"tag": t, "value": f["val"], "accn": accn})
-        if abs(total - f["val"]) / max(abs(f["val"]), 1) > FACE_TOL:
+        rec = {"tag": t, "value": f["val"], "accn": accn}
+        checked.append(rec)
+        if abs(total - f["val"]) / max(abs(f["val"]), 1) <= FACE_TOL:
+            continue
+        # (#1384) итог отчёта может быть по НОМИНАЛУ, а строки баланса -- по балансовой стоимости. Сверяем «итог минус дисконт» только если
+        # дисконт есть в том же отчёте (тот же accn и дата); нет тега -- отказ, как раньше.
+        dt, disc = _fact_in_accn(facts, end, [DISCOUNT_TAG], accn)
+        if disc is None:
             refuse("итог долга того же отчёта %s = %s расходится с суммой строк %s больше чем на 1%%" % (t, f["val"], total), FACE_SUM_TOTAL)
+        # знак тега у эмитентов разный (AVGO даёт -2192 млн): дисконт всегда уменьшает номинал, поэтому берём модуль; исходное значение пишем в basis
+        net = f["val"] - abs(disc["val"])
+        rec.update({"discount_tag": dt, "discount_value": disc["val"], "total_less_discount": net})
+        if abs(total - net) / max(abs(net), 1) > FACE_TOL:
+            refuse("итог долга того же отчёта %s = %s (за вычетом дисконта %s = %s: %s) расходится с суммой строк %s больше чем на 1%%"
+                   % (t, f["val"], dt, disc["val"], net, total), FACE_SUM_TOTAL)
     res = {"value": total, "method": "reported", "sources": srcs,
            "basis": {"kind": FACE_SUM_KIND, "accn": accn, "scale": scale, "lines": out, "total_checked": checked,
                      "total_in_report": bool(checked)},

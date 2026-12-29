@@ -12015,58 +12015,162 @@
      }
     },
     "debt_total": {
-     "refusal": {
-      "field": "debt_total",
-      "quarter": "2024-11-03",
-      "reason": "есть только одна часть долга (LongTermDebtCurrent); недостающую часть нулём не подставляем; сумма строк лицевой страницы (accn 0001730168-25-000121) не собрана: итог долга того же отчёта DebtLongtermAndShorttermCombinedAmount = 69847000000 расходится с суммой строк 67566000000.0 больше чем на 1%; число не выдаётся",
-      "name": "debt_face_sum_not_matching_total",
-      "state": "debt_face_sum_not_matching_total",
-      "face_page": {
+     "value": 67566000000.0,
+     "unit": "USD",
+     "tag": "LongTermDebtAndCapitalLeaseObligations",
+     "form": "10-K",
+     "accn": "0001730168-25-000121",
+     "filed": "2025-12-18",
+     "period_start": null,
+     "period_end": "2024-11-03",
+     "method": "reported",
+     "first_filed": "2024-12-20",
+     "first_accn": "0001730168-24-000139",
+     "first_form": "10-K",
+     "accns": [
+      "0001730168-25-000121",
+      "0001730168-25-000121"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebtAndCapitalLeaseObligations",
+       "unit": "USD",
+       "form": "10-K",
        "accn": "0001730168-25-000121",
-       "report": "Consolidated Balance Sheets - USD ($) | $ in Millions",
-       "column_date": "2024-11-03",
-       "scale": 1000000.0,
-       "liability_lines": [
-        {
-         "label": "Accounts payable",
-         "tag": "AccountsPayableCurrent",
-         "section": "current",
-         "shown": 1662.0
-        },
-        {
-         "label": "Employee compensation and benefits",
-         "tag": "EmployeeRelatedLiabilitiesCurrent",
-         "section": "current",
-         "shown": 1971.0
-        },
-        {
-         "label": "Short-term debt",
-         "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
-         "section": "current",
-         "shown": 1271.0
-        },
-        {
-         "label": "Other current liabilities",
-         "tag": "OtherLiabilitiesCurrent",
-         "section": "current",
-         "shown": 11793.0
-        },
-        {
-         "label": "Long-term debt",
-         "tag": "LongTermDebtAndCapitalLeaseObligations",
-         "section": "noncurrent",
-         "shown": 66295.0
-        },
-        {
-         "label": "Other long-term liabilities",
-         "tag": "OtherLiabilitiesNoncurrent",
-         "section": "noncurrent",
-         "shown": 14975.0
-        }
-       ],
-       "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000121/R3.htm"
+       "filed": "2025-12-18",
+       "start": null,
+       "end": "2024-11-03",
+       "value": 66295000000,
+       "role": "noncurrent",
+       "first_filed": "2024-12-20",
+       "first_accn": "0001730168-24-000139",
+       "first_form": "10-K"
+      },
+      {
+       "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+       "unit": "USD",
+       "form": "10-K",
+       "accn": "0001730168-25-000121",
+       "filed": "2025-12-18",
+       "start": null,
+       "end": "2024-11-03",
+       "value": 1271000000,
+       "role": "current",
+       "first_filed": "2024-12-20",
+       "first_accn": "0001730168-24-000139",
+       "first_form": "10-K"
       }
-     }
+     ],
+     "state": "debt",
+     "basis": {
+      "kind": "face_lines_sum",
+      "accn": "0001730168-25-000121",
+      "scale": 1000000.0,
+      "lines": [
+       {
+        "line": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 66295.0,
+        "value": 66295000000.0,
+        "accn": "0001730168-25-000121",
+        "fact_checked": true,
+        "lease_in_tag": true
+       },
+       {
+        "line": "Short-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+        "section": "current",
+        "shown": 1271.0,
+        "value": 1271000000.0,
+        "accn": "0001730168-25-000121",
+        "fact_checked": true,
+        "lease_in_tag": true
+       }
+      ],
+      "total_checked": [
+       {
+        "tag": "DebtLongtermAndShorttermCombinedAmount",
+        "value": 69847000000,
+        "accn": "0001730168-25-000121",
+        "discount_tag": "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet",
+        "discount_value": 2320000000,
+        "total_less_discount": 67527000000
+       }
+      ],
+      "total_in_report": true
+     },
+     "face_page": {
+      "accn": "0001730168-25-000121",
+      "report": "Consolidated Balance Sheets - USD ($) | $ in Millions",
+      "column_date": "2024-11-03",
+      "scale": 1000000.0,
+      "liability_lines": [
+       {
+        "label": "Accounts payable",
+        "tag": "AccountsPayableCurrent",
+        "section": "current",
+        "shown": 1662.0
+       },
+       {
+        "label": "Employee compensation and benefits",
+        "tag": "EmployeeRelatedLiabilitiesCurrent",
+        "section": "current",
+        "shown": 1971.0
+       },
+       {
+        "label": "Short-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+        "section": "current",
+        "shown": 1271.0
+       },
+       {
+        "label": "Other current liabilities",
+        "tag": "OtherLiabilitiesCurrent",
+        "section": "current",
+        "shown": 11793.0
+       },
+       {
+        "label": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 66295.0
+       },
+       {
+        "label": "Other long-term liabilities",
+        "tag": "OtherLiabilitiesNoncurrent",
+        "section": "noncurrent",
+        "shown": 14975.0
+       }
+      ],
+      "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000121/R3.htm"
+     },
+     "finance_lease_inside_lines": [
+      {
+       "tag": "FinanceLeaseLiability",
+       "value": 39000000,
+       "accn": "0001730168-24-000139",
+       "form": "10-K",
+       "filed": "2024-12-20",
+       "included_in_lines": true
+      },
+      {
+       "tag": "FinanceLeaseLiabilityNoncurrent",
+       "value": 13000000,
+       "accn": "0001730168-25-000098",
+       "form": "10-Q",
+       "filed": "2025-09-10",
+       "included_in_lines": true
+      },
+      {
+       "tag": "FinanceLeaseLiabilityCurrent",
+       "value": 26000000,
+       "accn": "0001730168-25-000098",
+       "form": "10-Q",
+       "filed": "2025-09-10",
+       "included_in_lines": true
+      }
+     ]
     },
     "shares_outstanding": {
      "refusal": {
@@ -12309,58 +12413,154 @@
      }
     },
     "debt_total": {
-     "refusal": {
-      "field": "debt_total",
-      "quarter": "2025-02-02",
-      "reason": "есть только одна часть долга (LongTermDebtCurrent); недостающую часть нулём не подставляем; сумма строк лицевой страницы (accn 0001730168-25-000021) не собрана: итог долга того же отчёта DebtLongtermAndShorttermCombinedAmount = 68757000000 расходится с суммой строк 66579000000.0 больше чем на 1%; число не выдаётся",
-      "name": "debt_face_sum_not_matching_total",
-      "state": "debt_face_sum_not_matching_total",
-      "face_page": {
+     "value": 66579000000.0,
+     "unit": "USD",
+     "tag": "LongTermDebtAndCapitalLeaseObligations",
+     "form": "10-Q",
+     "accn": "0001730168-25-000021",
+     "filed": "2025-03-12",
+     "period_start": null,
+     "period_end": "2025-02-02",
+     "method": "reported",
+     "first_filed": "2025-03-12",
+     "first_accn": "0001730168-25-000021",
+     "first_form": "10-Q",
+     "accns": [
+      "0001730168-25-000021",
+      "0001730168-25-000021"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebtAndCapitalLeaseObligations",
+       "unit": "USD",
+       "form": "10-Q",
        "accn": "0001730168-25-000021",
-       "report": "Condensed Consolidated Balance Sheets - Unaudited - USD ($) | $ in Millions",
-       "column_date": "2025-02-02",
-       "scale": 1000000.0,
-       "liability_lines": [
-        {
-         "label": "Accounts payable",
-         "tag": "AccountsPayableCurrent",
-         "section": "current",
-         "shown": 1905.0
-        },
-        {
-         "label": "Employee compensation and benefits",
-         "tag": "EmployeeRelatedLiabilitiesCurrent",
-         "section": "current",
-         "shown": 922.0
-        },
-        {
-         "label": "Short-term debt",
-         "tag": "DebtCurrent",
-         "section": "current",
-         "shown": 5653.0
-        },
-        {
-         "label": "Other current liabilities",
-         "tag": "OtherLiabilitiesCurrent",
-         "section": "current",
-         "shown": 12430.0
-        },
-        {
-         "label": "Long-term debt",
-         "tag": "LongTermDebtAndCapitalLeaseObligations",
-         "section": "noncurrent",
-         "shown": 60926.0
-        },
-        {
-         "label": "Other long-term liabilities",
-         "tag": "OtherLiabilitiesNoncurrent",
-         "section": "noncurrent",
-         "shown": 13733.0
-        }
-       ],
-       "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000021/R2.htm"
+       "filed": "2025-03-12",
+       "start": null,
+       "end": "2025-02-02",
+       "value": 60926000000,
+       "role": "noncurrent",
+       "first_filed": "2025-03-12",
+       "first_accn": "0001730168-25-000021",
+       "first_form": "10-Q"
+      },
+      {
+       "tag": "DebtCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001730168-25-000021",
+       "filed": "2025-03-12",
+       "start": null,
+       "end": "2025-02-02",
+       "value": 5653000000,
+       "role": "current",
+       "first_filed": "2025-03-12",
+       "first_accn": "0001730168-25-000021",
+       "first_form": "10-Q"
       }
-     }
+     ],
+     "state": "debt",
+     "basis": {
+      "kind": "face_lines_sum",
+      "accn": "0001730168-25-000021",
+      "scale": 1000000.0,
+      "lines": [
+       {
+        "line": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 60926.0,
+        "value": 60926000000.0,
+        "accn": "0001730168-25-000021",
+        "fact_checked": true,
+        "lease_in_tag": true
+       },
+       {
+        "line": "Short-term debt",
+        "tag": "DebtCurrent",
+        "section": "current",
+        "shown": 5653.0,
+        "value": 5653000000.0,
+        "accn": "0001730168-25-000021",
+        "fact_checked": true,
+        "lease_in_tag": false
+       }
+      ],
+      "total_checked": [
+       {
+        "tag": "DebtLongtermAndShorttermCombinedAmount",
+        "value": 68757000000,
+        "accn": "0001730168-25-000021",
+        "discount_tag": "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet",
+        "discount_value": -2192000000,
+        "total_less_discount": 66565000000
+       }
+      ],
+      "total_in_report": true
+     },
+     "face_page": {
+      "accn": "0001730168-25-000021",
+      "report": "Condensed Consolidated Balance Sheets - Unaudited - USD ($) | $ in Millions",
+      "column_date": "2025-02-02",
+      "scale": 1000000.0,
+      "liability_lines": [
+       {
+        "label": "Accounts payable",
+        "tag": "AccountsPayableCurrent",
+        "section": "current",
+        "shown": 1905.0
+       },
+       {
+        "label": "Employee compensation and benefits",
+        "tag": "EmployeeRelatedLiabilitiesCurrent",
+        "section": "current",
+        "shown": 922.0
+       },
+       {
+        "label": "Short-term debt",
+        "tag": "DebtCurrent",
+        "section": "current",
+        "shown": 5653.0
+       },
+       {
+        "label": "Other current liabilities",
+        "tag": "OtherLiabilitiesCurrent",
+        "section": "current",
+        "shown": 12430.0
+       },
+       {
+        "label": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 60926.0
+       },
+       {
+        "label": "Other long-term liabilities",
+        "tag": "OtherLiabilitiesNoncurrent",
+        "section": "noncurrent",
+        "shown": 13733.0
+       }
+      ],
+      "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000021/R2.htm"
+     },
+     "finance_lease_inside_lines": [
+      {
+       "tag": "FinanceLeaseLiabilityNoncurrent",
+       "value": 11000000,
+       "accn": "0001730168-25-000021",
+       "form": "10-Q",
+       "filed": "2025-03-12",
+       "included_in_lines": true
+      },
+      {
+       "tag": "FinanceLeaseLiabilityCurrent",
+       "value": 11000000,
+       "accn": "0001730168-25-000021",
+       "form": "10-Q",
+       "filed": "2025-03-12",
+       "included_in_lines": true
+      }
+     ]
     },
     "shares_outstanding": {
      "value": 4701948717,
@@ -12675,58 +12875,154 @@
      }
     },
     "debt_total": {
-     "refusal": {
-      "field": "debt_total",
-      "quarter": "2025-05-04",
-      "reason": "есть только одна часть долга (LongTermDebtCurrent); недостающую часть нулём не подставляем; сумма строк лицевой страницы (accn 0001730168-25-000064) не собрана: итог долга того же отчёта DebtLongtermAndShorttermCombinedAmount = 69407000000 расходится с суммой строк 67282000000.0 больше чем на 1%; число не выдаётся",
-      "name": "debt_face_sum_not_matching_total",
-      "state": "debt_face_sum_not_matching_total",
-      "face_page": {
+     "value": 67282000000.0,
+     "unit": "USD",
+     "tag": "LongTermDebtAndCapitalLeaseObligations",
+     "form": "10-Q",
+     "accn": "0001730168-25-000064",
+     "filed": "2025-06-11",
+     "period_start": null,
+     "period_end": "2025-05-04",
+     "method": "reported",
+     "first_filed": "2025-06-11",
+     "first_accn": "0001730168-25-000064",
+     "first_form": "10-Q",
+     "accns": [
+      "0001730168-25-000064",
+      "0001730168-25-000064"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebtAndCapitalLeaseObligations",
+       "unit": "USD",
+       "form": "10-Q",
        "accn": "0001730168-25-000064",
-       "report": "Condensed Consolidated Balance Sheets - Unaudited - USD ($) | $ in Millions",
-       "column_date": "2025-05-04",
-       "scale": 1000000.0,
-       "liability_lines": [
-        {
-         "label": "Accounts payable",
-         "tag": "AccountsPayableCurrent",
-         "section": "current",
-         "shown": 1297.0
-        },
-        {
-         "label": "Employee compensation and benefits",
-         "tag": "EmployeeRelatedLiabilitiesCurrent",
-         "section": "current",
-         "shown": 1266.0
-        },
-        {
-         "label": "Short-term debt",
-         "tag": "DebtCurrent",
-         "section": "current",
-         "shown": 5531.0
-        },
-        {
-         "label": "Other current liabilities",
-         "tag": "OtherLiabilitiesCurrent",
-         "section": "current",
-         "shown": 12503.0
-        },
-        {
-         "label": "Long-term debt",
-         "tag": "LongTermDebtAndCapitalLeaseObligations",
-         "section": "noncurrent",
-         "shown": 61751.0
-        },
-        {
-         "label": "Other long-term liabilities",
-         "tag": "OtherLiabilitiesNoncurrent",
-         "section": "noncurrent",
-         "shown": 12696.0
-        }
-       ],
-       "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000064/R2.htm"
+       "filed": "2025-06-11",
+       "start": null,
+       "end": "2025-05-04",
+       "value": 61751000000,
+       "role": "noncurrent",
+       "first_filed": "2025-06-11",
+       "first_accn": "0001730168-25-000064",
+       "first_form": "10-Q"
+      },
+      {
+       "tag": "DebtCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001730168-25-000064",
+       "filed": "2025-06-11",
+       "start": null,
+       "end": "2025-05-04",
+       "value": 5531000000,
+       "role": "current",
+       "first_filed": "2025-06-11",
+       "first_accn": "0001730168-25-000064",
+       "first_form": "10-Q"
       }
-     }
+     ],
+     "state": "debt",
+     "basis": {
+      "kind": "face_lines_sum",
+      "accn": "0001730168-25-000064",
+      "scale": 1000000.0,
+      "lines": [
+       {
+        "line": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 61751.0,
+        "value": 61751000000.0,
+        "accn": "0001730168-25-000064",
+        "fact_checked": true,
+        "lease_in_tag": true
+       },
+       {
+        "line": "Short-term debt",
+        "tag": "DebtCurrent",
+        "section": "current",
+        "shown": 5531.0,
+        "value": 5531000000.0,
+        "accn": "0001730168-25-000064",
+        "fact_checked": true,
+        "lease_in_tag": false
+       }
+      ],
+      "total_checked": [
+       {
+        "tag": "DebtLongtermAndShorttermCombinedAmount",
+        "value": 69407000000,
+        "accn": "0001730168-25-000064",
+        "discount_tag": "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet",
+        "discount_value": -2113000000,
+        "total_less_discount": 67294000000
+       }
+      ],
+      "total_in_report": true
+     },
+     "face_page": {
+      "accn": "0001730168-25-000064",
+      "report": "Condensed Consolidated Balance Sheets - Unaudited - USD ($) | $ in Millions",
+      "column_date": "2025-05-04",
+      "scale": 1000000.0,
+      "liability_lines": [
+       {
+        "label": "Accounts payable",
+        "tag": "AccountsPayableCurrent",
+        "section": "current",
+        "shown": 1297.0
+       },
+       {
+        "label": "Employee compensation and benefits",
+        "tag": "EmployeeRelatedLiabilitiesCurrent",
+        "section": "current",
+        "shown": 1266.0
+       },
+       {
+        "label": "Short-term debt",
+        "tag": "DebtCurrent",
+        "section": "current",
+        "shown": 5531.0
+       },
+       {
+        "label": "Other current liabilities",
+        "tag": "OtherLiabilitiesCurrent",
+        "section": "current",
+        "shown": 12503.0
+       },
+       {
+        "label": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 61751.0
+       },
+       {
+        "label": "Other long-term liabilities",
+        "tag": "OtherLiabilitiesNoncurrent",
+        "section": "noncurrent",
+        "shown": 12696.0
+       }
+      ],
+      "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000064/R2.htm"
+     },
+     "finance_lease_inside_lines": [
+      {
+       "tag": "FinanceLeaseLiabilityNoncurrent",
+       "value": 7000000,
+       "accn": "0001730168-25-000064",
+       "form": "10-Q",
+       "filed": "2025-06-11",
+       "included_in_lines": true
+      },
+      {
+       "tag": "FinanceLeaseLiabilityCurrent",
+       "value": 4000000,
+       "accn": "0001730168-25-000064",
+       "form": "10-Q",
+       "filed": "2025-06-11",
+       "included_in_lines": true
+      }
+     ]
     },
     "shares_outstanding": {
      "value": 4703470979,
@@ -13041,58 +13337,154 @@
      }
     },
     "debt_total": {
-     "refusal": {
-      "field": "debt_total",
-      "quarter": "2025-08-03",
-      "reason": "есть только одна часть долга (LongTermDebtCurrent); недостающую часть нулём не подставляем; сумма строк лицевой страницы (accn 0001730168-25-000098) не собрана: итог долга того же отчёта DebtLongtermAndShorttermCombinedAmount = 66257000000 расходится с суммой строк 64229000000.0 больше чем на 1%; число не выдаётся",
-      "name": "debt_face_sum_not_matching_total",
-      "state": "debt_face_sum_not_matching_total",
-      "face_page": {
+     "value": 64229000000.0,
+     "unit": "USD",
+     "tag": "LongTermDebtAndCapitalLeaseObligations",
+     "form": "10-Q",
+     "accn": "0001730168-25-000098",
+     "filed": "2025-09-10",
+     "period_start": null,
+     "period_end": "2025-08-03",
+     "method": "reported",
+     "first_filed": "2025-09-10",
+     "first_accn": "0001730168-25-000098",
+     "first_form": "10-Q",
+     "accns": [
+      "0001730168-25-000098",
+      "0001730168-25-000098"
+     ],
+     "sources": [
+      {
+       "tag": "LongTermDebtAndCapitalLeaseObligations",
+       "unit": "USD",
+       "form": "10-Q",
        "accn": "0001730168-25-000098",
-       "report": "Condensed Consolidated Balance Sheets - Unaudited - USD ($) | $ in Millions",
-       "column_date": "2025-08-03",
-       "scale": 1000000.0,
-       "liability_lines": [
-        {
-         "label": "Accounts payable",
-         "tag": "AccountsPayableCurrent",
-         "section": "current",
-         "shown": 1432.0
-        },
-        {
-         "label": "Employee compensation and benefits",
-         "tag": "EmployeeRelatedLiabilitiesCurrent",
-         "section": "current",
-         "shown": 1719.0
-        },
-        {
-         "label": "Short-term debt",
-         "tag": "DebtCurrent",
-         "section": "current",
-         "shown": 1399.0
-        },
-        {
-         "label": "Other current liabilities",
-         "tag": "OtherLiabilitiesCurrent",
-         "section": "current",
-         "shown": 12154.0
-        },
-        {
-         "label": "Long-term debt",
-         "tag": "LongTermDebtAndCapitalLeaseObligations",
-         "section": "noncurrent",
-         "shown": 62830.0
-        },
-        {
-         "label": "Other long-term liabilities",
-         "tag": "OtherLiabilitiesNoncurrent",
-         "section": "noncurrent",
-         "shown": 12810.0
-        }
-       ],
-       "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000098/R2.htm"
+       "filed": "2025-09-10",
+       "start": null,
+       "end": "2025-08-03",
+       "value": 62830000000,
+       "role": "noncurrent",
+       "first_filed": "2025-09-10",
+       "first_accn": "0001730168-25-000098",
+       "first_form": "10-Q"
+      },
+      {
+       "tag": "DebtCurrent",
+       "unit": "USD",
+       "form": "10-Q",
+       "accn": "0001730168-25-000098",
+       "filed": "2025-09-10",
+       "start": null,
+       "end": "2025-08-03",
+       "value": 1399000000,
+       "role": "current",
+       "first_filed": "2025-09-10",
+       "first_accn": "0001730168-25-000098",
+       "first_form": "10-Q"
       }
-     }
+     ],
+     "state": "debt",
+     "basis": {
+      "kind": "face_lines_sum",
+      "accn": "0001730168-25-000098",
+      "scale": 1000000.0,
+      "lines": [
+       {
+        "line": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 62830.0,
+        "value": 62830000000.0,
+        "accn": "0001730168-25-000098",
+        "fact_checked": true,
+        "lease_in_tag": true
+       },
+       {
+        "line": "Short-term debt",
+        "tag": "DebtCurrent",
+        "section": "current",
+        "shown": 1399.0,
+        "value": 1399000000.0,
+        "accn": "0001730168-25-000098",
+        "fact_checked": true,
+        "lease_in_tag": false
+       }
+      ],
+      "total_checked": [
+       {
+        "tag": "DebtLongtermAndShorttermCombinedAmount",
+        "value": 66257000000,
+        "accn": "0001730168-25-000098",
+        "discount_tag": "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet",
+        "discount_value": -2034000000,
+        "total_less_discount": 64223000000
+       }
+      ],
+      "total_in_report": true
+     },
+     "face_page": {
+      "accn": "0001730168-25-000098",
+      "report": "Condensed Consolidated Balance Sheets - Unaudited - USD ($) | $ in Millions",
+      "column_date": "2025-08-03",
+      "scale": 1000000.0,
+      "liability_lines": [
+       {
+        "label": "Accounts payable",
+        "tag": "AccountsPayableCurrent",
+        "section": "current",
+        "shown": 1432.0
+       },
+       {
+        "label": "Employee compensation and benefits",
+        "tag": "EmployeeRelatedLiabilitiesCurrent",
+        "section": "current",
+        "shown": 1719.0
+       },
+       {
+        "label": "Short-term debt",
+        "tag": "DebtCurrent",
+        "section": "current",
+        "shown": 1399.0
+       },
+       {
+        "label": "Other current liabilities",
+        "tag": "OtherLiabilitiesCurrent",
+        "section": "current",
+        "shown": 12154.0
+       },
+       {
+        "label": "Long-term debt",
+        "tag": "LongTermDebtAndCapitalLeaseObligations",
+        "section": "noncurrent",
+        "shown": 62830.0
+       },
+       {
+        "label": "Other long-term liabilities",
+        "tag": "OtherLiabilitiesNoncurrent",
+        "section": "noncurrent",
+        "shown": 12810.0
+       }
+      ],
+      "url": "https://www.sec.gov/Archives/edgar/data/1730168/000173016825000098/R2.htm"
+     },
+     "finance_lease_inside_lines": [
+      {
+       "tag": "FinanceLeaseLiabilityNoncurrent",
+       "value": 7000000,
+       "accn": "0001730168-25-000098",
+       "form": "10-Q",
+       "filed": "2025-09-10",
+       "included_in_lines": true
+      },
+      {
+       "tag": "FinanceLeaseLiabilityCurrent",
+       "value": 3000000,
+       "accn": "0001730168-25-000098",
+       "form": "10-Q",
+       "filed": "2025-09-10",
+       "included_in_lines": true
+      }
+     ]
     },
     "shares_outstanding": {
      "value": 4722365022,

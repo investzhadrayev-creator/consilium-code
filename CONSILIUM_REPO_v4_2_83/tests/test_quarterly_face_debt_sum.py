@@ -144,5 +144,52 @@ class TestSumReachesTheFile(unittest.TestCase):
         self.assertNotIn("excluded_leases", out)
 
 
+class TestParValueTotalMinusDiscount(unittest.TestCase):
+    """(#1384) Итог отчёта -- по номиналу, строки баланса -- по балансовой стоимости. Образец: AVGO 10-Q 2025-02-02 (числа из XBRL того отчёта;
+    страница собрана по этим числам, настоящей R-страницы этой даты в tests/fixtures нет)."""
+    ACN2, END2 = "0001730168-25-000021", "2025-02-02"
+    DISC = "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"
+    PAGE = staticmethod(lambda: F.make_page(
+        F.ASSETS + [("Current liabilities:", "LiabilitiesCurrentAbstract", [None, None]), AP, ("Short-term debt", "DebtCurrent", [5653, 5000]),
+                    TOTAL_CUR, ("Long-term debt", "LongTermDebtAndCapitalLeaseObligations", [60926, 60000])] + F.EQUITY,
+        dates=("Feb. 2, 2025", "Nov. 3, 2024")))
+
+    def run_it(self, total, disc, **kw):
+        tags = {"LongTermDebtAndCapitalLeaseObligations": 60_926_000_000, "DebtCurrent": 5_653_000_000,
+                "DebtLongtermAndShorttermCombinedAmount": total}
+        if disc is not None:
+            tags[self.DISC] = disc
+        return debt(tags, {self.ACN2: self.PAGE()}, end=self.END2, accn=self.ACN2)
+
+    def test_property_page_sum_matches_total_less_discount_and_both_are_recorded(self):
+        r = self.run_it(68_757_000_000, -2_192_000_000)
+        self.assertEqual((r["value"], r["state"]), (66_579_000_000, "debt"))     # число -- сумма строк страницы, не подставленный итог
+        c = r["basis"]["total_checked"][0]
+        self.assertEqual((c["value"], c["discount_value"], c["total_less_discount"]), (68_757_000_000, -2_192_000_000, 66_565_000_000))
+
+    def test_property_discount_sign_does_not_matter_it_always_lowers_par(self):
+        self.assertEqual(self.run_it(68_757_000_000, 2_192_000_000)["value"], 66_579_000_000)
+
+    def test_property_no_discount_tag_in_the_report_refuses_as_before(self):
+        self.assertEqual(self.run_it(68_757_000_000, None).name, Q.FACE_SUM_TOTAL)
+
+    def test_property_discount_that_does_not_close_the_gap_refuses(self):
+        self.assertEqual(self.run_it(68_757_000_000, -500_000_000).name, Q.FACE_SUM_TOTAL)
+
+    def test_property_total_matching_without_discount_does_not_need_the_discount(self):
+        r = self.run_it(66_600_000_000, None)
+        self.assertNotIn("discount_tag", r["basis"]["total_checked"][0])
+
+    def test_property_discount_from_another_report_is_not_used(self):
+        tags = {"LongTermDebtAndCapitalLeaseObligations": 60_926_000_000, "DebtCurrent": 5_653_000_000, "DebtLongtermAndShorttermCombinedAmount": 68_757_000_000}
+        f = T.facts(dict({t: ("USD", [dict(T.fact(None, self.END2, v, "Q1"), accn=self.ACN2)]) for t, v in tags.items()},
+                         **{self.DISC: ("USD", [dict(T.fact(None, self.END2, -2_192_000_000, "Q1"), accn="0000000000-25-000001")])}))
+        try:
+            r = Q._debt(f, self.END2, F.face_of({self.ACN2: self.PAGE()}, hint=self.ACN2))
+        except Q.Refuse as e:
+            r = e
+        self.assertEqual(r.name, Q.FACE_SUM_TOTAL)
+
+
 if __name__ == "__main__":
     unittest.main()
