@@ -990,5 +990,60 @@ class TestCardAndOutputs(unittest.TestCase):
             self.assertNotIn("from " + bad, src, bad)
 
 
+class TestDebtReaderV1372(unittest.TestCase):
+    """(#1372) Пять случаев словами рядом с долгом; нет строк долга -- ноль не подставляется, написано «считаю без долга»."""
+
+    def cell(self, **kw):
+        return {"fields": {"debt_total": kw}}
+
+    def test_five_cases_are_told_in_words(self):
+        full = C.debt_reading(self.cell(value=1e9, unit="USD", state="debt", basis={"kind": "face_lines_sum"}))
+        self.assertEqual(full["case"], "full")
+        self.assertIn("сумма строк долга", full["text"])
+        oth = C.debt_reading(self.cell(value=1e9, unit="USD", state="debt", current_part_may_be_in_other=[
+            {"line": "Accrued expenses and other", "tag": "X", "shown": 1, "reason": "other_current_liabilities_line_on_balance"}]))
+        self.assertEqual(oth["case"], "current_may_be_in_other")
+        self.assertIn("«Accrued expenses and other»", oth["text"])
+        noline = C.debt_reading(self.cell(refusal={"reason": "r", "name": "no_debt_line_on_balance", "state": "no_debt_line_on_balance"}))
+        self.assertEqual(noline["case"], "no_debt_line_on_balance")
+        self.assertIn("не «долга нет»", noline["text"])
+        none = C.debt_reading(self.cell(value=0, unit="USD", state="no_debt"))
+        self.assertEqual(none["case"], "no_debt")
+        nf = C.debt_reading(self.cell(refusal={"reason": "тест: нет факта", "name": "debt_not_found"}))
+        self.assertEqual(nf["case"], "not_found")
+        self.assertIn("тест: нет факта", nf["text"])
+
+    def test_label_reason_is_told(self):
+        r = C.debt_reading(self.cell(value=1e9, unit="USD", state="debt", current_part_may_be_in_other=[
+            {"line": "Long-term debt, net of current portion", "reason": "label_says_current_portion_exists"}]))
+        self.assertIn("подпись строки", r["text"])
+
+    def test_old_file_without_new_fields_reads_as_before(self):
+        self.assertEqual(C.debt_reading(self.cell(value=5e8, unit="USD"))["case"], "full")
+        self.assertEqual(C.debt_reading(self.cell(refusal="старый отказ строкой"))["case"], "not_found")
+        old_flag = C.debt_reading(self.cell(value=5e8, unit="USD", current_part_may_be_in_other=[{"line": "Other", "tag": "T", "shown": 1}]))
+        self.assertEqual(old_flag["case"], "current_may_be_in_other")
+
+    def test_no_debt_line_does_not_put_zero_and_says_so_in_card_and_notes(self):
+        e = Env(self)
+        j = build("A", no_sti=False)
+        j["quarters"][-1]["fields"]["debt_total"] = {"refusal": {"field": "debt_total", "quarter": "x", "reason": "нет строк", "name": "no_debt_line_on_balance",
+                                                                "state": "no_debt_line_on_balance"}}
+        e.add(j, 20)
+        m = metrics_of(e, peers={})[0]["A"]
+        self.assertIsNone(m["net_debt"])
+        self.assertIsNone(m["ev_oi"])
+        self.assertIn("на балансе нет строк долга, считаю без долга", m["why"]["net_debt"])
+        self.assertTrue(any("на балансе нет строк долга, считаю без долга" in n for n in m["notes"]))
+        self.assertEqual(m["debt_reading"]["case"], "no_debt_line_on_balance")
+
+    def test_card_shows_the_reading_next_to_net_debt(self):
+        e = standard(self)
+        rc, out = e.run(["A"])
+        card = open(os.path.join(out, "CARD_A.md"), encoding="utf-8").read()
+        self.assertIn("Что за число долга", card)
+        self.assertIn("полный долг", card)
+
+
 if __name__ == "__main__":
     unittest.main()

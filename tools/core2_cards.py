@@ -83,6 +83,37 @@ def accns(q, f):
     return out
 
 
+DEBT_FULL, DEBT_OTHER, DEBT_NO_LINE, DEBT_NONE, DEBT_NOT_FOUND = "full", "current_may_be_in_other", "no_debt_line_on_balance", "no_debt", "not_found"
+DEBT_BASIS_WORDS = {"total_tag": "итоговая строка отчёта", "sum_of_parts": "сумма долгосрочной и краткосрочной частей из отчёта",
+                    "set": "сумма долгосрочной и краткосрочной частей из отчёта", "single_balance_line": "единственная строка долга на балансе, краткосрочной строки нет",
+                    "face_lines_sum": "сумма строк долга на лицевой странице баланса"}
+
+
+def debt_reading(q):
+    """(#1372) Что за число стоит в поле debt_total квартала q -- ровно пять случаев, словами. -> {"case", "text", "lines"}.
+    Старые файлы (без state / reason / basis.kind) читаются как раньше: число есть -- это «полный долг», отказ -- «не найдено»."""
+    c = (q.get("fields") or {}).get("debt_total")
+    if not isinstance(c, dict) or "refusal" in c or not num(c.get("value")):
+        r = c.get("refusal") if isinstance(c, dict) else None
+        state = r.get("state") if isinstance(r, dict) else None
+        name = r.get("name") if isinstance(r, dict) else None
+        if DEBT_NO_LINE in (state, name):
+            return {"case": DEBT_NO_LINE, "lines": [], "text": "на балансе нет строк долга: это не «долга нет», число не выдаётся"}
+        return {"case": DEBT_NOT_FOUND, "lines": [], "text": "долг не найден: " + (why(q, "debt_total") or "причина не записана")}
+    flags = [x for x in (c.get("current_part_may_be_in_other") or []) if isinstance(x, dict) and x.get("line")]
+    if flags:
+        names = "; ".join("«%s»" % x["line"] for x in flags)
+        label = [x for x in flags if x.get("reason") == "label_says_current_portion_exists"]
+        why_ = ("подпись строки «%s» сама говорит, что текущая часть вынесена отдельно, а отдельной строки текущей части на балансе нет" % label[0]["line"]
+                if label else "строки краткосрочного долга на балансе нет")
+        return {"case": DEBT_OTHER, "lines": [x["line"] for x in flags],
+                "text": "долг — только долгосрочная часть; %s; текущая часть могла остаться в прочих обязательствах (%s)" % (why_, names)}
+    if c.get("state") == "no_debt" or (c.get("value") == 0 and c.get("state") in (None, "no_debt")):
+        return {"case": DEBT_NONE, "lines": [], "text": "долга нет: в отчёте на эту дату долг равен нулю"}
+    kind = (c.get("basis") or {}).get("kind")
+    return {"case": DEBT_FULL, "lines": [], "text": "полный долг" + ((": " + DEBT_BASIS_WORDS[kind]) if kind in DEBT_BASIS_WORDS else "")}
+
+
 def pick_file(qdir, ticker, as_of):
     """Самый свежий файл тикера с датой в имени не позже as_of. -> (путь | None, причина | None)."""
     best, newer = None, 0
@@ -254,8 +285,17 @@ def metrics(j, price, price_src, sp_10y=None):
     # Здесь net_debt определён только когда есть и деньги, и вложения, и долг.
     cash, sti, debt = val(qs[-1], "cash"), val(qs[-1], "short_term_investments"), val(qs[-1], "debt_total")
     nd_ok = cash is not None and sti is not None and debt is not None
-    put("net_debt", (debt - (cash + sti)) if nd_ok else None,
-        "нет " + ", ".join(n for n, v in (("денег", cash), ("краткосрочных вложений", sti), ("долга", debt)) if v is None) + " в последнем квартале",
+    dr = debt_reading(qs[-1])
+    m["debt_reading"] = dr
+    nd_why = "нет " + ", ".join(n for n, v in (("денег", cash), ("краткосрочных вложений", sti), ("долга", debt)) if v is None) + " в последнем квартале"
+    if dr["case"] == DEBT_NO_LINE:
+        # (#1372) нет строк долга на балансе: ноль в расчёт молча НЕ подставляется; множитель с долгом не считается, сравнение идёт «без долга», и это написано
+        others = [n for n, v in (("денег", cash), ("краткосрочных вложений", sti)) if v is None]
+        nd_why = "на балансе нет строк долга, считаю без долга" + ("; также нет " + ", ".join(others) + " в последнем квартале" if others else "")
+        m["notes"].append("на балансе нет строк долга, считаю без долга: число долга не выдано и нулём не заменено (%s)" % m["last_q"])
+    elif dr["case"] == DEBT_OTHER:
+        m["notes"].append("долг: текущая часть могла остаться в прочих обязательствах (%s)" % "; ".join("«%s»" % x for x in dr["lines"]))
+    put("net_debt", (debt - (cash + sti)) if nd_ok else None, nd_why,
         sorted(set(accns(qs[-1], "cash") + accns(qs[-1], "short_term_investments") + accns(qs[-1], "debt_total"))))
     # множители
     pe_src = ["цена: %s" % price_src] + m["sources"].get("eps_ttm", [])
@@ -691,7 +731,8 @@ def card(m, as_of, peers_in, sp):
     L += [SECTIONS[2], "", "- Цена акции: %s USD (источник: %s)." % (f(m.get("price"), 2), m.get("price_source") or "нет данных: " + why_of(m, "price")),
           "- Цена ÷ прибыль за 4 квартала: %s." % fw(m, "pe_ttm"),
           "- Капитализация ÷ операционная прибыль: %s; (капитализация + чистый долг) ÷ операционная прибыль: %s." % (fw(m, "cap_oi"), fw(m, "ev_oi")),
-          "- Чистый долг (полный долг − деньги − краткосрочные вложения), млн USD: %s." % (fm(m["net_debt"]) if m.get("net_debt") is not None else "нет данных: " + why_of(m, "net_debt"))]
+          "- Чистый долг (полный долг − деньги − краткосрочные вложения), млн USD: %s." % (fm(m["net_debt"]) if m.get("net_debt") is not None else "нет данных: " + why_of(m, "net_debt")),
+          "- Что за число долга (квартал %s): %s." % (m.get("last_q"), (m.get("debt_reading") or {}).get("text") or "нет данных: поле долга не прочитано")]
     if m.get("implied_vs_ttm") is not None:
         d = m["implied_vs_ttm"]
         L.append("- При среднем за 10 лет множителе S&P 500 (%s) цене %s USD соответствует прибыль на акцию %s USD; это на %s %s фактической за 4 квартала (%s USD)." % (
