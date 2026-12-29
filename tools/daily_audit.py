@@ -82,6 +82,10 @@ def classify_unavailable(provider, err):
     """-> (level, текст оператору). Приоритет: 401/403 (ключ) не путаем с оплатой; прочее — ALARM
     с первой строкой ошибки (missing != default: причина называется, не подменяется общей фразой)."""
     name, where, secret = PROVIDER_TEXT.get(provider, (provider, provider, "API-ключ"))
+    if isinstance(err, L.Incomplete):
+        # пустой/обрезанный ответ: причина названа самим сообщением; числа токенов (напр. «…402…»)
+        # не должны сойти за маркер оплаты/ключа
+        return L.ALARM, f"Аудитор {name} дал неполный ответ: {str(err).strip()[:300]}"
     low = str(err).lower()
     if any(m in low for m in BILLING_MARKERS) and not low.startswith(("http 401", "http 403")):
         return L.ACTION, (f"🔴 Аудитор {name} не работает: закончились оплаченные кредиты. "
@@ -96,6 +100,16 @@ def classify_unavailable(provider, err):
                           f"Что сделать: проверить секрет {secret} (GEMINI_API_KEY/OPENAI_API_KEY).")
     first = (str(err).strip().splitlines() or ["(пустая ошибка)"])[0][:300]
     return L.ALARM, f"Аудитор {name} недоступен: {first}"
+
+def incomplete_reason(r):
+    """None, если ответ можно читать как ответ: текст непуст (не из одних пробелов) и клиент
+    подтвердил полноту (complete=True: не оборван по лимиту). Иначе — причина одной строкой.
+    Второй рубеж поверх llm_clients: «пусто» никогда не становится «чисто»."""
+    if not isinstance(r, dict) or not str(r.get("text") or "").strip():
+        return "ответ пуст (текста нет)"
+    if r.get("complete") is not True:
+        return "полнота ответа не подтверждена клиентом (complete != True)"
+    return None
 
 def notify_unavailable(provider, err, day, already=False):
     """Громко сообщает оператору, что рецензент недоступен. already=True (в этот день уже
@@ -128,6 +142,9 @@ def main():
     p1 = packet + PASS1_TASK
     try:
         r1 = L.call(provider, p1, system=L.AUDITOR_PERSONA)
+        bad = incomplete_reason(r1)
+        if bad:
+            raise L.Incomplete(f"{provider}: {bad}")
     except L.Unavailable as e:
         md = (f"# DAILY AUDIT {today}\n\nREVIEW_UNAVAILABLE ({provider}): {e}\n")
         notify_unavailable(provider, e, today,
@@ -152,6 +169,9 @@ def main():
               "ПОДСТАНОВКА — подстановка числа вместо именованного отказа; прочее — ИНОЕ)\nлибо\nОТЗЫВАЮ: <почему первое впечатление ошибочно>")
         try:
             r2 = L.call(provider, p2, system=L.AUDITOR_PERSONA)
+            bad2 = incomplete_reason(r2)
+            if bad2:
+                raise L.Incomplete(f"{provider}: {bad2}")
             out += ["", L.meta_block(r2, p2), "", "## Проход 2 — доследование", "", r2["text"]]
             red = "ПОДТВЕРЖДАЮ НАРУШЕНИЕ" in r2["text"]
             if red:

@@ -591,7 +591,7 @@ class TestRedJobOnPublishFailure(Patched):
             D.write_commit(dt.date(2026, 10, 19), "# x\n", red=False)
 
     def test_monthly_audit_exits_1(self):
-        self.patch(L, "call", lambda *a, **k: {"text": "VERDICT: GREEN", "provider": "x", "model": "m", "usage": {}})
+        self.patch(L, "call", lambda *a, **k: {"text": "VERDICT: GREEN", "complete": True, "provider": "x", "model": "m", "usage": {}})
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as cm:
             M.main()
         self.assertEqual(cm.exception.code, 1)
@@ -646,7 +646,7 @@ class TestGeminiTemperature(Patched):
             if reject_temperature and "temperature" in body["generationConfig"]:
                 raise urllib.error.HTTPError(url, 400, "Bad Request", {}, io.BytesIO(
                     b'{"error":{"message":"Unsupported value: temperature does not support 0"}}'))
-            return {"candidates": [{"content": {"parts": [{"text": "ответ"}]}}], "usageMetadata": {}}
+            return {"candidates": [{"content": {"parts": [{"text": "ответ"}]}, "finishReason": "STOP"}], "usageMetadata": {}}
         return post
 
     def test_retry_without_temperature_and_meta_says_not_applied(self):
