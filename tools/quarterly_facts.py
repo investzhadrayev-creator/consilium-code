@@ -96,7 +96,7 @@ import edgar_facts as ef   # noqa: E402
 FLOW_FIELDS = ["revenue", "gross_profit", "operating_income", "pretax_income", "net_income", "eps_diluted",
                "shares_diluted", "ocf", "capex"]
 STOCK_FIELDS = ["receivables", "inventory", "cash", "short_term_investments", "debt_total",
-                "shares_outstanding"]
+                "shares_outstanding", "short_term_debt_securities", "short_term_equity_securities"]
 ALL_FIELDS = FLOW_FIELDS + STOCK_FIELDS
 CASHFLOW_FIELDS = {"ocf", "capex"}          # в 10-Q идут нарастающим итогом
 NOT_SUBTRACTABLE = {"shares_diluted"}       # среднее за год - среднее за 9 мес. не равно среднему за квартал
@@ -115,6 +115,43 @@ TAGS["receivables"] = ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent"]
 TAGS["inventory"] = ["InventoryNet"]
 TAGS["cash"] = list(ef.INSTANT_TAGS["cash"])
 TAGS["short_term_investments"] = list(ef.INSTANT_TAGS["short_term_investments"])
+# (#1358) Долговые бумаги и котируемые акции -- РАЗНЫЕ ряды, друг в друга и в short_term_investments не складываются.
+# Старый ряд short_term_investments не меняется. Общие теги только «Current»; без явной строки отчёта (EXPLICIT_LINES)
+# тег, не называющий текущую часть баланса, не берётся.
+TAGS["short_term_debt_securities"] = ["AvailableForSaleSecuritiesDebtSecuritiesCurrent", "DebtSecuritiesCurrent"]
+TAGS["short_term_equity_securities"] = ["EquitySecuritiesFVNICurrent"]
+# (#1358) Явная строка отчёта по компании. Дополняет, не заменяет: значения, которые поле уже имело, не меняются;
+# valid_from_end -- самый ранний конец периода, где подпись подтверждена отчётом; раньше строка не применяется.
+# Строка заполняет только клетки, где прежний путь дал отказ. line_verified_accn -- отчёты, по которым подпись строки
+# прочитана на лицевой странице (R-страница отчёта SEC), а не угадана по имени тега.
+EXPLICIT_LINES = {
+    ("LLY", "capex"): {
+        "tags": ["PaymentsToAcquireOtherPropertyPlantAndEquipment"],
+        "line": "Purchases of property and equipment", "includes": ["основные средства"],
+        "separate_lines_not_included": ["Purchases of in-process research and development (PaymentsToAcquireInProcessResearchAndDevelopment)",
+                                        "Purchases of noncurrent investments", "Cash paid for acquisitions, net of cash acquired"],
+        "line_verified_accn": ["0000059478-26-000108", "0000059478-26-000013"], "valid_from_end": "2023-03-31"},
+    ("MELI", "capex"): {
+        "tags": ["PaymentsToAcquireProductiveAssets"],
+        "line": "Investments in property and equipment, intangible assets and intangible assets at fair value",
+        "includes": ["основные средства", "нематериальные активы", "нематериальные активы по справедливой стоимости"],
+        "separate_lines_not_included": ["Purchases of investments", "Changes in loans receivable, net"],
+        "scope_note": "охват шире, чем у тега PaymentsToAcquirePropertyPlantAndEquipment в более ранних кварталах (только основные средства): "
+                      "на 2024-03-31 тега расходятся (146000000 против 148000000), шов не проверен",
+        "line_verified_accn": ["0001099590-26-000029", "0001099590-26-000006"], "valid_from_end": "2024-12-31"},
+    ("NVDA", "short_term_equity_securities"): {
+        "tags": ["EquitySecuritiesFvNi"],
+        "line": "Marketable equity securities (оборотные активы)", "includes": ["котируемые акции"],
+        "separate_lines_not_included": ["Marketable debt securities (тег DebtSecuritiesCurrent -- ряд short_term_debt_securities)",
+                                        "Non-marketable securities"],
+        "line_verified_accn": ["0001045810-26-000101"], "valid_from_end": "2026-01-25"},
+    ("NVDA", "short_term_debt_securities"): {
+        "tags": ["DebtSecuritiesCurrent"],
+        "line": "Marketable debt securities (оборотные активы)", "includes": ["долговые бумаги"],
+        "separate_lines_not_included": ["Marketable equity securities (ряд short_term_equity_securities)"],
+        "line_verified_accn": ["0001045810-26-000101"], "valid_from_end": "2026-01-25"},
+}
+CAPEX_RECON_TOL = 0.01
 UNITS = {"eps_diluted": ["USD/shares"], "shares_diluted": ["shares"]}
 DROP_ZERO = set(ef.DROP_ZERO_FIELDS)
 COVER = ("dei", "EntityCommonStockSharesOutstanding")
@@ -125,9 +162,10 @@ QDAYS = 91.3125
 class Refuse(Exception):
     """Именованный отказ: причина обязательна, значения нет. name -- машинное имя вида отказа (необязательно)."""
 
-    def __init__(self, msg, name=None):
+    def __init__(self, msg, name=None, extra=None):
         super().__init__(msg)
         self.name = name
+        self.extra = extra      # (#1365) дополнительные ключи отказа (state, face_page); в сумму/значение не попадают
 
 
 def _d(s):
@@ -313,34 +351,451 @@ def _instant_value(ser, tag, end, first_sers=None):
     return {"value": f["val"], "method": "reported", "sources": [_src(_first_union(f, first_sers), tag)]}
 
 
-def _debt(facts, end):
-    def one(tags):
-        for tag in tags:
-            rows, _u = _unit_rows(facts, "us-gaap", tag, "debt")
-            s = _Series(rows, False).instant(end)
-            if s:
-                return tag, s
-        return None, None
-    ft, full = one(ef.DEBT_FULL_LT)
-    nt, nonc = one(ef.DEBT_NONCURRENT)
-    ct, cur = one(ef.DEBT_CUR)
+DEBT_NOT_FOUND = "debt_not_found"
+DEBT_RECONCILE_FAILED = "debt_reconcile_failed"
+DEBT_PARTS_MISMATCH = "debt_parts_from_different_filings"
+DEBT_ZERO_CONTRADICTED = "debt_zero_contradicted"
+DEBT_TOL = 0.01      # сверка частей с итогом того же отчёта: расхождение больше 1 % -- отказ
+# (#1358) Наборы «долгосрочная часть + краткосрочная часть» ОДНОГО баланса сверх прежних тегов таблицы edgar_facts.
+# Берутся только если ОБЕ части поданы на эту дату тем же отчётом; check -- итог того же отчёта (если подан на дату).
+# Аренда в сумму не входит. Облигации/займы отдельными рядами не прибавляются: SeniorNotes -- детализация, а не часть.
+DEBT_SETS = [
+    {"name": "noncurrent+short_term_borrowings", "noncurrent": ["LongTermDebtNoncurrent"], "current": ["ShortTermBorrowings"],
+     "check": ["NotesPayable", "DebtLongtermAndShorttermCombinedAmount"]},
+    {"name": "notes_and_loans_noncurrent+notes_payable_current", "noncurrent": ["LongTermNotesAndLoans"],
+     "current": ["NotesPayableCurrent"], "check": ["DebtLongtermAndShorttermCombinedAmount"]},
+]
+# Теги долга, которые на дату есть, но в сумму НЕ взяты: нужны, чтобы причина отказа называла, что именно лежит в отчёте.
+DEBT_UNTAKEN = {
+    "ConvertibleLongTermNotesPayable": "только долгосрочная часть конвертируемых нот; текущей части тега нет",
+    "ConvertibleNotesPayable": "одна часть конвертируемых нот; второй части того же баланса нет",
+    "ConvertibleDebtCurrent": "только краткосрочная часть; долгосрочной нет",
+    "ConvertibleDebtNoncurrent": "только долгосрочная часть; краткосрочной нет",
+    "LongTermNotesPayable": "одна часть долга; второй части того же баланса нет",
+    "NotesPayable": "итог без состава, самостоятельно не берётся",
+    "NotesPayableCurrent": "только краткосрочная часть",
+    "LongTermNotesAndLoans": "только долгосрочная часть",
+    "ShortTermBorrowings": "только краткосрочная часть",
+    "LineOfCredit": "одна кредитная линия, не весь долг",
+    "LongTermLineOfCredit": "одна кредитная линия, не весь долг",
+    "SeniorNotes": "детализация внутри долга, не часть",
+    "OtherLongTermDebt": "детализация внутри долга, не часть",
+    "LongTermDebtAndCapitalLeaseObligations": "включает финансовую аренду; отделить аренду по тегам нельзя",
+    "LongTermDebtAndCapitalLeaseObligationsCurrent": "включает финансовую аренду; отделить аренду по тегам нельзя",
+    "DebtAndCapitalLeaseObligations": "включает финансовую аренду; отделить аренду по тегам нельзя",
+    "LongTermDebtNoncurrent": "только долгосрочная часть; текущей части в отчёте нет",
+    "LongTermDebtCurrent": "только краткосрочная часть; долгосрочной в отчёте нет",
+}
+LEASE_TAGS = ["FinanceLeaseLiability", "FinanceLeaseLiabilityNoncurrent", "FinanceLeaseLiabilityCurrent"]
+
+
+def _debt_one(facts, end, tags):
+    for tag in tags:
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "debt")
+        s = _Series(rows, False).instant(end)
+        if s:
+            return tag, s
+    return None, None
+
+
+def _debt_leases(facts, end):
+    """Финансовая аренда на ту же дату: в долг НЕ входит, указывается отдельно (если есть)."""
+    out = []
+    for tag in LEASE_TAGS:
+        t, f = _debt_one(facts, end, [tag])
+        if f:
+            out.append({"tag": t, "value": f["val"], "accn": f.get("accn"), "form": f.get("form"), "filed": f.get("filed"),
+                        "not_in_debt_total": True})
+    return out
+
+
+def _debt_untaken(facts, end):
+    out = []
+    for tag, why in DEBT_UNTAKEN.items():
+        t, f = _debt_one(facts, end, [tag])
+        if f:
+            out.append("%s=%s (accn %s): не взят, %s" % (t, f["val"], f.get("accn"), why))
+    return out
+
+
+def _debt_state(res):
+    res["state"] = "no_debt" if res["value"] == 0 else "debt"
+    return res
+
+
+def _debt_all_tags():
+    tags = list(ef.DEBT_FULL_LT) + list(ef.DEBT_NONCURRENT) + list(ef.DEBT_CUR) + list(ef.DEBT_COMBINED)
+    for st in DEBT_SETS:
+        tags += st["noncurrent"] + st["current"] + st["check"]
+    tags += list(DEBT_UNTAKEN)
+    return list(dict.fromkeys(tags))
+
+
+def _debt_positive(facts, end):
+    """(#1358-доработка) Все теги долга, которые на эту дату БОЛЬШЕ нуля: их наличие опровергает ноль другого тега."""
+    out = []
+    for tag in _debt_all_tags():
+        t, f = _debt_one(facts, end, [tag])
+        if f and f["val"] > 0:
+            out.append({"tag": t, "value": f["val"], "accn": f.get("accn")})
+    return out
+
+
+def _debt_assemble(facts, end):
+    """Полный набор ОДНОГО баланса (обе части одним отчётом): LongTermDebtNoncurrent + текущая часть, затем DEBT_SETS.
+    Возвращает (res, None) или (None, причина). Итоговый тег другой базы (DEBT_COMBINED) набором не считается."""
+    nt, nonc = _debt_one(facts, end, ef.DEBT_NONCURRENT)
+    ct, cur = _debt_one(facts, end, ef.DEBT_CUR)
+    why = []
+    if nonc and cur:
+        if nonc.get("accn") == cur.get("accn"):
+            return {"value": nonc["val"] + cur["val"], "method": "reported",
+                    "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")],
+                    "basis": {"kind": "sum_of_parts", "tags": [nt, ct]}}, None
+        why.append("%s и %s поданы разными отчётами (%s, %s)" % (nt, ct, nonc.get("accn"), cur.get("accn")))
+    for st in DEBT_SETS:
+        a_t, a = _debt_one(facts, end, st["noncurrent"])
+        b_t, b = _debt_one(facts, end, st["current"])
+        if not (a and b):
+            continue
+        if a.get("accn") != b.get("accn"):
+            why.append("%s и %s поданы разными отчётами (%s, %s)" % (a_t, b_t, a.get("accn"), b.get("accn")))
+            continue
+        total = a["val"] + b["val"]
+        c_t, c = _debt_one(facts, end, st["check"])
+        if c and c.get("accn") == a.get("accn") and abs(total - c["val"]) / max(abs(c["val"]), 1) > DEBT_TOL:
+            why.append("набор %s не сошёлся с итогом %s %s того же отчёта" % (st["name"], c_t, c["val"]))
+            continue
+        res = {"value": total, "method": "reported", "composition": st["name"],
+               "sources": [_src(a, a_t, "noncurrent"), _src(b, b_t, "current")],
+               "basis": {"kind": "set", "name": st["name"], "tags": [a_t, b_t]}}
+        if c and c.get("accn") == a.get("accn"):
+            res["reconciled_to"] = {"tag": c_t, "value": c["val"], "accn": c.get("accn")}
+        return res, None
+    return None, "; ".join(why) if why else "полного набора частей одного баланса на эту дату нет"
+
+
+def _debt_zero_rule(facts, end, res):
+    """Правило нуля (#1358, доработка): ноль итогового тега или обеих частей -- «долга нет» только если на ту же дату
+    ни один другой тег долга не больше нуля. Есть противоречие: собирается полный набор одного баланса -- берётся его
+    сумма (ноль остаётся в superseded_zero); не собирается -- отказ debt_zero_contradicted с перечнем тегов и accn."""
+    if res["value"] != 0:
+        return res
+    contra = _debt_positive(facts, end)
+    if not contra:
+        return res
+    zero_src = [{"tag": s_["tag"], "value": s_["value"], "accn": s_["accn"]} for s_ in res["sources"]]
+    listing = "; ".join("%s=%s (accn %s)" % (c["tag"], c["value"], c["accn"]) for c in contra)
+    full, why = _debt_assemble(facts, end)
+    if full is None or full["value"] <= 0:
+        raise Refuse("ноль %s опровергнут другими тегами долга на ту же дату: %s; полный набор одного баланса не собирается (%s); "
+                     "«долга нет» не ставится, число не выдаётся"
+                     % ("; ".join("%s=%s (accn %s)" % (z["tag"], z["value"], z["accn"]) for z in zero_src), listing,
+                        why or "сумма набора не больше нуля"), DEBT_ZERO_CONTRADICTED)
+    full["superseded_zero"] = zero_src
+    full["contradicted_by"] = contra
+    return full
+
+
+def _debt(facts, end, face=None):
+    """Три состояния (#1358): долг N (state=debt) / долга нет (state=no_debt: итоговый тег или обе части РАВНЫ НУЛЮ в отчёте) /
+    не найдено (отказ debt_not_found с причиной). Отсутствие тега «долга нет» НЕ значит."""
+    ft, full = _debt_one(facts, end, ef.DEBT_FULL_LT)
+    nt, nonc = _debt_one(facts, end, ef.DEBT_NONCURRENT)
+    ct, cur = _debt_one(facts, end, ef.DEBT_CUR)
     if full and nonc and cur:
         comp = nonc["val"] + cur["val"]
         if full["val"] and abs(comp - full["val"]) / max(abs(full["val"]), 1) > RECON_TOL:
             raise Refuse("долг спорный: LongTermDebt %s расходится с суммой частей %s больше чем на 20%% (debt_uncertain)"
                          % (full["val"], comp))
+    leases = _debt_leases(facts, end)
+
+    def done(res):
+        res = _debt_zero_rule(facts, end, res)
+        if leases:
+            res["excluded_leases"] = leases
+        return _debt_state(res)
     if full:
-        return {"value": full["val"], "method": "reported", "sources": [_src(full, ft)]}
+        return done({"value": full["val"], "method": "reported", "sources": [_src(full, ft)],
+                     "basis": {"kind": "total_tag", "tag": ft}})
     if nonc and cur:
-        return {"value": nonc["val"] + cur["val"], "method": "reported",
-                "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")]}
-    if nonc or cur:
-        raise Refuse("есть только одна часть долга (%s); недостающую часть нулём не подставляем" %
-                     (nt if nonc else ct))
-    ct2, comb = one(ef.DEBT_COMBINED)
-    if comb:
-        return {"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)]}
-    raise Refuse("нет факта на конец периода (ни полного долга, ни его частей)")
+        return done({"value": nonc["val"] + cur["val"], "method": "reported",
+                     "sources": [_src(nonc, nt, "noncurrent"), _src(cur, ct, "current")],
+                     "basis": {"kind": "sum_of_parts", "tags": [nt, ct]}})
+    part_only = (nt if nonc else ct) if (nonc or cur) else None
+    ct2, comb = _debt_one(facts, end, ef.DEBT_COMBINED)
+    if comb and not part_only:      # при известной одной части итоговый тег, как раньше, не берётся (иная база: AVGO)
+        return done({"value": comb["val"], "method": "reported", "sources": [_src(comb, ct2)],
+                     "basis": {"kind": "total_tag", "tag": ct2}})
+    for st in DEBT_SETS:
+        a_t, a = _debt_one(facts, end, st["noncurrent"])
+        b_t, b = _debt_one(facts, end, st["current"])
+        if not (a and b):
+            continue
+        if a.get("accn") != b.get("accn"):
+            raise Refuse("части долга (%s, %s) поданы разными отчётами (%s, %s): сумма одного баланса не установлена"
+                         % (a_t, b_t, a.get("accn"), b.get("accn")), DEBT_PARTS_MISMATCH)
+        total = a["val"] + b["val"]
+        c_t, c = _debt_one(facts, end, st["check"])
+        if c and c.get("accn") == a.get("accn") and abs(total - c["val"]) / max(abs(c["val"]), 1) > DEBT_TOL:
+            raise Refuse("сверка не сошлась (failed): %s %s + %s %s = %s, итог того же отчёта %s = %s, расхождение больше 1%% (accn %s)"
+                         % (a_t, a["val"], b_t, b["val"], total, c_t, c["val"], a.get("accn")), DEBT_RECONCILE_FAILED)
+        res = {"value": total, "method": "reported", "composition": st["name"],
+               "sources": [_src(a, a_t, "noncurrent"), _src(b, b_t, "current")],
+               "basis": {"kind": "set", "name": st["name"], "tags": [a_t, b_t]}}
+        if c and c.get("accn") == a.get("accn"):
+            res["reconciled_to"] = {"tag": c_t, "value": c["val"], "accn": c.get("accn")}
+        return done(res)
+    other = _debt_untaken(facts, end)
+    if part_only:
+        old = "есть только одна часть долга (%s); недостающую часть нулём не подставляем" % part_only
+    else:
+        old = ("не найдено: нет факта на конец периода (ни полного долга, ни его частей); отсутствие тега не означает «долга нет»"
+               + ("; в отчёте есть: " + "; ".join(other) if other else "; других тегов долга на эту дату нет"))
+    if face is None:                # чтения лицевой страницы нет (старый путь): прежний отказ
+        raise Refuse(old, DEBT_NOT_FOUND)
+    lt_t, lt = _debt_one(facts, end, SINGLE_LT_TAGS)
+    if lt and not cur:              # (#1365) в тегах только долгосрочная часть: смотрим баланс
+        return _debt_face_single(facts, end, lt_t, lt, face, old, done)
+    accn = (cur or {}).get("accn") or face.get("hint")
+    _debt_face_refusal(facts, end, part_only, accn, face, old, other)
+
+# ---------------------------------------------------------------------------------------------
+# (#1365) Лицевая страница баланса того же отчёта (R-страница SEC по accn). Тегов «только одна часть долга» мало, чтобы отличить
+# «краткосрочной части у компании нет» от «её нет в тегах»: это видно только в самом балансе. Страница читается, строки
+# обязательств и их теги записываются рядом с числом. Недостающая часть нулём не подставляется нигде.
+FACE_NOT_READ = "debt_face_page_unreadable"
+FACE_NO_DEBT_LINE = "no_debt_line_on_balance"        # состояние: на лицевой странице нет ни одной строки долга; это НЕ no_debt
+FACE_CUR_LINE = "debt_current_line_on_balance_not_in_tags"
+FACE_LT_AMBIG = "debt_face_lt_lines_ambiguous"
+FACE_LINE_MISMATCH = "debt_face_line_not_matching_fact"
+FACE_ZERO_SINGLE = "debt_single_line_zero_not_asserted"
+FACE_NOTE_DIVERGES = "debt_note_diverges_from_face_line"
+MAY_BE_IN_OTHER = "current_part_may_be_in_other"
+FACE_TOL = DEBT_TOL
+FACE_SCALES = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
+FACE_TITLE_OK = re.compile(r"balance\s+sheets?|financial\s+(condition|position)|statements?\s+of\s+condition|assets\s+and\s+liabilities", re.I)
+FACE_TITLE_NO = re.compile(r"parenthetical|details|narrative|policies|tables?\s*\)?$", re.I)
+FACE_TOTAL_TAGS = {"LiabilitiesCurrent", "Liabilities", "LiabilitiesNoncurrent"}
+FACE_EQUITY_TAGS = {"StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+                    "LiabilitiesAndStockholdersEquity", "StockholdersEquityAbstract", "RedeemablePreferredStockCarryingAmount"}
+FACE_DEBT_TAG = re.compile(r"(Debt|NotesPayable|NotesAndLoans|Borrowings|LineOfCredit|LoansPayable|Debentures|ConvertibleNotes|"
+                           r"SeniorNotes|CreditFacilit)")
+FACE_DEBT_LABEL = re.compile(r"\b(debt|notes?|borrowings?|loans?|credit\s+facilit\w*|line\s+of\s+credit|debentures?|convertible)\b", re.I)
+FACE_NOT_DEBT_TAG = re.compile(r"OtherThan|DebtIssuanceCost|InterestPayable|DebtSecurities")
+FACE_NOT_DEBT_LABEL = re.compile(r"preferred|stock|equity|receivable|warrant|derivative|deposit", re.I)
+FACE_OTHER_LABEL = re.compile(r"\bother\b", re.I)
+_MONTHS = {m: i for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1)}
+
+
+def _face_text(h):
+    import html as _html
+    return re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<br\s*/?>", " | ", h)))).strip()
+
+
+def _face_number(txt):
+    t = re.sub(r"[\s$]", "", txt)
+    if not t:
+        return None
+    if re.fullmatch(r"[—–-]+", t):
+        return 0.0
+    m = re.fullmatch(r"(\()?(-?[\d,]*\.?\d+)\)?", t)
+    if not m:
+        return None
+    v = float(m.group(2).replace(",", ""))
+    return -v if m.group(1) else v
+
+
+def parse_face_page(html_text):
+    """R-страница -> {title, scale, dates, rows}. rows: label, tag (без префикса таксономии), prefix, values (None -- ячейка пуста)."""
+    import html as _html
+    mt = re.search(r'<th class="tl"[^>]*>(.*?)</th>', html_text, re.S)
+    title = _face_text(mt.group(1)) if mt else ""
+    ms = re.search(r"\$\s*in\s+(Thousands|Millions|Billions)", title, re.I)
+    scale = FACE_SCALES[ms.group(1).lower()] if ms else (1.0 if re.search(r"USD\s*\(\$\)", title) else None)
+    dates = []
+    for h in re.findall(r'<th class="th"[^>]*>(.*?)</th>', html_text, re.S):
+        m = re.search(r"([A-Za-z]{3,})\.?\s+(\d{1,2}),\s+(\d{4})", _face_text(h))
+        dates.append("%s-%02d-%02d" % (m.group(3), _MONTHS[m.group(1)[:3].lower()], int(m.group(2))) if m and m.group(1)[:3].lower() in _MONTHS else None)
+    rows = []
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", html_text, re.S):
+        tds = re.findall(r"<td([^>]*)>(.*?)</td>", tr, re.S)
+        if not tds or not re.search(r'class="pl\b', tds[0][0]):
+            continue
+        tds = tds[:1] + [x for x in tds[1:] if not re.search(r'class="th\b', x[0])]     # td класса th -- сноска, не значение
+        mtag = re.search(r"defref_([^_']+)_([^']+)'", tds[0][1])
+        rows.append({"label": _face_text(tds[0][1]), "prefix": mtag.group(1) if mtag else None, "tag": mtag.group(2) if mtag else None,
+                     "values": [_face_number(_html.unescape(re.sub(r"<[^>]+>", "", c))) for _a, c in tds[1:]]})
+    return {"title": title, "scale": scale, "dates": dates, "rows": rows}
+
+
+def _face_kind(row, section):
+    """Тип строки обязательств: total / debt / lease / debt_and_lease / other_current / plain."""
+    tag, label = row["tag"] or "", row["label"]
+    if tag in FACE_TOTAL_TAGS:
+        return "total"
+    text = tag + " " + label
+    is_lease = bool(re.search(r"lease", text, re.I))
+    is_debt = bool((FACE_DEBT_TAG.search(tag) or FACE_DEBT_LABEL.search(label)) and not FACE_NOT_DEBT_LABEL.search(label)
+                   and not FACE_NOT_DEBT_TAG.search(tag))
+    if is_lease and is_debt:
+        return "debt_and_lease"
+    if is_lease:
+        return "lease"
+    if is_debt:
+        return "debt"
+    if FACE_OTHER_LABEL.search(label) and section in ("current", "unclassified") and re.search(r"liabilit|accrued", label, re.I):
+        return "other_current"
+    return "plain"
+
+
+def face_view(page, end):
+    """Строки обязательств на дату end: (все строки с секцией и типом) + разбор по типам. Нет столбца/итога активов -- отказ."""
+    if page.get("scale") is None:
+        raise Refuse("единицы страницы (USD, тысячи/миллионы) не распознаны", FACE_NOT_READ)
+    if end not in page["dates"]:
+        raise Refuse("на странице нет столбца на дату %s (столбцы: %s)" % (end, ", ".join(str(d) for d in page["dates"])), FACE_NOT_READ)
+    col = page["dates"].index(end)
+    rows = page["rows"]
+    ia = next((i for i, r in enumerate(rows) if r["tag"] == "Assets"), None)
+    if ia is None:
+        raise Refuse("на странице нет строки итога активов (Assets): структура баланса не распознана", FACE_NOT_READ)
+    liab = []
+    for r in rows[ia + 1:]:
+        v = r["values"][col] if col < len(r["values"]) else None
+        if r["tag"] in FACE_EQUITY_TAGS or (v is None and re.search(r"equity|deficit", r["label"], re.I)
+                                                 and not re.search(r"liabilit", r["label"], re.I)):     # «Liabilities, ... and equity» -- заголовок обязательств
+            break
+        liab.append(dict(r, value=v))
+    icur = next((i for i, r in enumerate(liab) if r["tag"] == "LiabilitiesCurrent"), None)
+    lines = []
+    for i, r in enumerate(liab):
+        if r["value"] is None:
+            continue            # заголовок раздела или строка без значения на эту дату: на этом балансе её нет
+        section = "unclassified" if icur is None else ("current" if i < icur else ("total" if i == icur else "noncurrent"))
+        lines.append({"label": r["label"], "tag": r["tag"], "prefix": r["prefix"], "section": section,
+                      "shown": r["value"], "kind": _face_kind(r, section)})
+    if not any(x["kind"] == "total" for x in lines) and not lines:
+        raise Refuse("на странице после итога активов нет ни одной строки обязательств", FACE_NOT_READ)
+    return {"column_date": end, "scale": page["scale"], "title": page["title"], "lines": lines,
+            "lt": [x for x in lines if x["kind"] == "debt" and x["section"] in ("noncurrent", "unclassified")],
+            "cur": [x for x in lines if x["kind"] == "debt" and x["section"] == "current"],
+            "combined": [x for x in lines if x["kind"] == "debt_and_lease"],
+            "other_current": [x for x in lines if x["kind"] == "other_current"]}
+
+
+def _face_json(view, accn, url=None):
+    d = {"accn": accn, "report": view["title"], "column_date": view["column_date"], "scale": view["scale"],
+         "liability_lines": [{k: x[k] for k in ("label", "tag", "section", "shown")} for x in view["lines"] if x["kind"] != "total"]}
+    if url:
+        d["url"] = url
+    return d
+
+
+def _face_listing(view):
+    return "; ".join("«%s» (%s, %s, %s)" % (x["label"], x["tag"], x["section"], x["shown"]) for x in view["lines"] if x["kind"] != "total") or "—"
+
+
+def _face_read(face, accn, end, old):
+    """Страница не прочиталась -- отказ с именем FACE_NOT_READ (а не прежнее молчание), прежняя причина сохраняется."""
+    if not accn:
+        raise Refuse("%s; лицевая страница баланса не прочитана: у даты нет отчёта (accn), по которому её открыть" % old, FACE_NOT_READ,
+                     {"state": FACE_NOT_READ})
+    key = (accn, end)
+    if key not in face["cache"]:
+        try:
+            page, url = face["read"](accn)
+            face["cache"][key] = (face_view(page, end), url, None)
+        except Refuse as r:
+            face["cache"][key] = (None, None, str(r))
+        except Exception as e:
+            face["cache"][key] = (None, None, "%s: %s" % (type(e).__name__, str(e)[:160]))
+    view, url, err = face["cache"][key]
+    if view is None:
+        raise Refuse("%s; лицевая страница баланса отчёта %s не прочитана: %s" % (old, accn, err), FACE_NOT_READ,
+                     {"state": FACE_NOT_READ, "face_page": {"accn": accn, "error": err}})
+    return view, url
+
+
+def _fact_in_accn(facts, end, tags, accn):
+    for tag in tags:
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "debt")
+        for r in rows:
+            if r.get("end") == end and r.get("accn") == accn and not r.get("start"):
+                return tag, r
+    return None, None
+
+
+# Теги «только долгосрочная часть», для которых работает правило одной строки (первый найденный на дату).
+SINGLE_LT_TAGS = ["LongTermDebtNoncurrent", "ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent", "LongTermNotesPayable",
+                  "LongTermNotesAndLoans"]
+NOTE_TOTAL_TAGS = ["LongTermDebt", "DebtLongtermAndShorttermCombinedAmount"]
+NOTE_CURRENT_TAGS = ["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings", "NotesPayableCurrent"]
+
+
+def _debt_face_single(facts, end, nt, nonc, face, old, done):
+    """Правило одной строки: в тегах есть только долгосрочная часть (LongTermDebtNoncurrent). Число = эта часть, если на лицевой
+    странице того же отчёта ровно одна строка долгосрочного долга и НЕТ ни одной строки краткосрочного долга/займов/нот/текущей части."""
+    accn = nonc.get("accn")
+    view, url = _face_read(face, accn, end, old)
+    fj = _face_json(view, accn, url)
+    if view["cur"] or view["combined"]:
+        raise Refuse("%s; на лицевой странице баланса (accn %s) есть строка краткосрочного долга или долга с арендой, которой нет в тегах: %s; "
+                     "сумма не собирается, число не выдаётся" % (old, accn, "; ".join("«%s» (%s)" % (x["label"], x["tag"]) for x in view["cur"] + view["combined"])),
+                     FACE_CUR_LINE, {"state": FACE_CUR_LINE, "face_page": fj})
+    if len(view["lt"]) != 1:
+        raise Refuse("%s; на лицевой странице баланса (accn %s) строк долгосрочного долга %d (ожидалась одна): %s; число не выдаётся"
+                     % (old, accn, len(view["lt"]), _face_listing(view)), FACE_LT_AMBIG if view["lt"] else FACE_LINE_MISMATCH,
+                     {"state": FACE_LT_AMBIG if view["lt"] else FACE_LINE_MISMATCH, "face_page": fj})
+    line = view["lt"][0]
+    if line["tag"] != nt or abs(line["shown"] * view["scale"] - nonc["val"]) > view["scale"] / 2.0 + 1e-6:
+        raise Refuse("%s; строка лицевой страницы «%s» (%s = %s ед. страницы) не совпадает с фактом %s = %s (accn %s); число не выдаётся"
+                     % (old, line["label"], line["tag"], line["shown"], nt, nonc["val"], accn), FACE_LINE_MISMATCH,
+                     {"state": FACE_LINE_MISMATCH, "face_page": fj})
+    chosen = nonc["val"]
+    if chosen == 0:
+        raise Refuse("%s; на лицевой странице (accn %s) строка «%s» показана нулём, но единственная часть долга, равная нулю, «долга нет» не "
+                     "утверждает (текущая часть может лежать в прочих обязательствах: %s); число не выдаётся"
+                     % (old, accn, line["label"], "; ".join("«%s»" % x["label"] for x in view["other_current"]) or "таких строк нет"),
+                     FACE_ZERO_SINGLE, {"state": FACE_ZERO_SINGLE, "face_page": fj})
+    notes = []
+    for tags, kind in ((NOTE_TOTAL_TAGS, "total"), (NOTE_CURRENT_TAGS, "current")):
+        for tag in tags:
+            t, f = _fact_in_accn(facts, end, [tag], accn)
+            if not f:
+                continue
+            gap = abs(f["val"] - chosen) if kind == "total" else abs(f["val"])
+            notes.append({"tag": t, "value": f["val"], "role": kind})
+            if gap / max(abs(chosen), 1) > FACE_TOL:
+                raise Refuse("%s; примечание того же отчёта (accn %s): %s = %s расходится с долгосрочной частью %s больше чем на 1%% (%s); "
+                             "число не выдаётся" % (old, accn, t, f["val"], chosen, "итог" if kind == "total" else "текущая часть"),
+                             FACE_NOTE_DIVERGES, {"state": FACE_NOTE_DIVERGES, "face_page": fj, "note_facts": notes})
+    res = {"value": chosen, "method": "reported", "sources": [_src(nonc, nt)],
+           "basis": {"kind": "single_balance_line", "tag": nt, "line": line["label"], "accn": accn,
+                     "no_current_debt_line_on_balance": True, "note_checked": notes},
+           "face_page": fj}
+    if view["other_current"]:
+        res["current_part_may_be_in_other"] = [{"line": x["label"], "tag": x["tag"], "shown": x["shown"]} for x in view["other_current"]]
+    return done(res)
+
+
+def _debt_face_refusal(facts, end, part_only, accn, face, old, untaken):
+    """Нет второй части / нет тегов: читаем лицевую страницу и отказываем ИМЕНОВАННО. Строки долга нет вообще (и в тегах тоже) --
+    состояние no_debt_line_on_balance (НЕ no_debt): число не выдаётся. Долг с арендой одним тегом (EAT) не вычитается, состав называется."""
+    view, url = _face_read(face, accn, end, old)
+    fj = _face_json(view, accn, url)
+    debt_lines = view["lt"] + view["cur"] + view["combined"]
+    if view["combined"]:
+        parts = "; ".join("«%s» (%s) = %s: долг и финансовая аренда одним тегом, не вычитается" % (x["label"], x["tag"], x["shown"]) for x in view["combined"])
+        raise Refuse("%s; лицевая страница баланса (accn %s): %s; число долга без аренды не выдаётся" % (old, accn, parts), DEBT_NOT_FOUND,
+                     {"face_page": fj})
+    if not debt_lines and not part_only and not untaken:
+        raise Refuse("на лицевой странице баланса (accn %s, столбец %s) нет ни одной строки долга, займов, нот или текущей части долга; "
+                     "это НЕ «долга нет»: число не выдаётся. Строки обязательств: %s; %s"
+                     % (accn, end, _face_listing(view), old), FACE_NO_DEBT_LINE, {"state": FACE_NO_DEBT_LINE, "face_page": fj})
+    raise Refuse("%s; лицевая страница баланса (accn %s): строки долга %s; строки обязательств: %s"
+                 % (old, accn, "; ".join("«%s» (%s, %s, %s)" % (x["label"], x["tag"], x["section"], x["shown"]) for x in debt_lines) or "нет",
+                    _face_listing(view)), DEBT_NOT_FOUND, {"face_page": fj})
 
 # ---------------------------------------------------------------------------------------------
 # Шов тегов. Поле компании берётся из «основного» тега (больше кварталов в сетке); кварталы, где основной
@@ -841,10 +1296,170 @@ def _number(res, compact=False):
         out["sources"] = res["sources"]
     if res.get("approx"):
         out["approx"] = True
-    for k in ("raw_value", "split_adjusted", "period_days"):
+    for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis",
+              "face_page", MAY_BE_IN_OTHER, "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change"):
         if k in res:
             out[k] = res[k]
     return out
+
+
+def _explicit_series(ticker, facts):
+    out = {}
+    for (t, field), spec in EXPLICIT_LINES.items():
+        if t != ticker:
+            continue
+        sers = []
+        for tag in spec["tags"]:
+            rows, _u = _unit_rows(facts, "us-gaap", tag, field)
+            ser = _Series(rows, False)
+            if ser.by:
+                sers.append((tag, ser))
+        out[field] = sers
+    return out
+
+
+def _explicit_cell(ticker, field, facts, end, explicit_sers):
+    """Клетка по явной строке отчёта компании; None -- явной строки нет или и она отказывает (прежний отказ остаётся)."""
+    spec = EXPLICIT_LINES.get((ticker, field))
+    if not spec or end < spec["valid_from_end"]:     # до даты, на которой подпись строки прочитана, строка не применяется
+        return None
+    for tag, ser in explicit_sers.get(field, []):
+        try:
+            res, qs = _cell(field, ser, tag, end)
+        except Refuse:
+            continue
+        res["period_start"], res["period_end"] = qs, end
+        res["line"] = {"label": spec["line"], "includes": spec["includes"],
+                       "separate_lines_not_included": spec["separate_lines_not_included"],
+                       "line_verified_accn": spec["line_verified_accn"]}
+        if spec.get("scope_note"):
+            res["line"]["scope_note"] = spec["scope_note"]
+        return res
+    return None
+
+
+def _capex_year_ends(ticker, facts, ends):
+    """Концы финансовых лет сетки: конец годового (4 квартала) факта по любому тегу capex компании. {конец: [теги]}."""
+    tags = list(TAGS["capex"])
+    for (t, field), spec in EXPLICIT_LINES.items():
+        if t == ticker and field == "capex":
+            tags += [x for x in spec["tags"] if x not in tags]
+    out = {}
+    for tag in tags:
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "capex")
+        for (s_, e_), f in _Series(rows, False).by.items():
+            if e_ in ends and s_ is not None and _idx(ef._days(s_, e_)) == 4:
+                out.setdefault(e_, [])
+                if tag not in out[e_]:
+                    out[e_].append(tag)
+    return out
+
+
+def _capex_reconcile(ticker, facts, grid, cells):
+    """Сумма четырёх кварталов финансового года = годовое значение из 10-K (то же тег и период). Расхождение больше 1 % --
+    failed с причиной (Q4 клетка становится именованным отказом: число, не прошедшее сверку, не выдаём).
+    Каждый финансовый год сетки получает запись: ok / failed / not_checked (с причиной): молча пропущенных лет нет."""
+    out = []
+    real = set(e for e in grid if e)
+    ye = _capex_year_ends(ticker, facts, real)
+    for i, e in enumerate(grid):
+        if e is None or e not in ye:
+            continue
+        rec = {"fiscal_year_end": e}
+
+        def nc(reason, **kw):
+            rec.update(status="not_checked", reason=reason, **kw)
+            out.append(rec)
+        if i < 3:
+            nc("в сетке нет трёх предыдущих кварталов года (начало ряда)")
+            continue
+        qs = grid[i - 3:i + 1]
+        if any(x is None for x in qs):
+            nc("в четырёх кварталах года есть пропуск сетки (нет квартала отчётности)")
+            continue
+        cs = [cells.get(("capex", x)) for x in qs]
+        missing = [x for x, c in zip(qs, cs) if not (c and "value" in c)]
+        if missing:
+            nc("у кварталов %s нет значения capex (отказ): сумму четырёх кварталов не из чего составить" % ", ".join(missing))
+            continue
+        q4 = cs[3]
+        if q4.get("method") != "fy_minus_9m":
+            nc("Q4 получен способом %s, а не годом минус девять месяцев: сверка суммы с годом этим кодом не делается" % q4.get("method"))
+            continue
+        tag = q4["sources"][0]["tag"]
+        rows, _u = _unit_rows(facts, "us-gaap", tag, "capex")
+        yr = [f for (s_, e_), f in _Series(rows, False).by.items() if e_ == e and s_ is not None and _idx(ef._days(s_, e_)) == 4]
+        if not yr:
+            nc("по тегу Q4 (%s) годового значения на эту дату нет (годовые значения есть по: %s)" % (tag, ", ".join(ye[e])), tag=tag)
+            continue
+        annual = yr[0]["val"]
+        tot = sum(c["value"] for c in cs)
+        diff = abs(tot - annual) / max(abs(annual), 1)
+        rec.update({"quarters_sum": tot, "annual": annual, "annual_accn": yr[0].get("accn"),
+                    "tag": tag, "diff_pct": round(diff * 100, 4), "status": "ok" if diff <= CAPEX_RECON_TOL else "failed"})
+        if rec["status"] == "failed":
+            rec["reason"] = "сумма четырёх кварталов %s расходится с годовым значением %s больше чем на 1%%" % (tot, annual)
+            cells[("capex", e)] = {"refusal": "сверка не сошлась (failed): " + rec["reason"] + " (accn %s)" % yr[0].get("accn"),
+                                   "name": "capex_reconcile_failed"}
+        out.append(rec)
+    return out
+
+
+def _debt_zero_context(grid, cells):
+    """Ноль долга (state=no_debt) среди ненулевых: число НЕ меняется, рядом пометка с ближайшими кварталами, где долг больше нуля
+    (отказы и подряд идущие нули пропускаются). С двух сторон -- zero_between_nonzero; с одной -- zero_next_to_nonzero."""
+    idx = [i for i, e in enumerate(grid) if e]
+
+    def nearest(pos, step):
+        j = pos + step
+        while 0 <= j < len(grid):
+            e = grid[j]
+            c = cells.get(("debt_total", e)) if e else None
+            if c and "value" in c and c["value"] > 0:
+                return {"period_end": e, "value": c["value"], "accn": c["sources"][0]["accn"], "grid_steps": abs(j - pos)}
+            j += step
+        return None
+    for i in idx:
+        c = cells.get(("debt_total", grid[i]))
+        if not (c and "value" in c and c.get("state") == "no_debt"):
+            continue
+        p, n = nearest(i, -1), nearest(i, 1)
+        if p and n:
+            c["zero_between_nonzero"] = {"prev": p, "next": n}
+        elif p or n:
+            c["zero_next_to_nonzero"] = {"prev": p, "next": n}
+
+
+def _scope_change(ticker, grid, cells):
+    """Первая клетка поля, взятая по явной строке с более широким охватом (scope_note): смена охвата видна в самой клетке
+    (с последним значением прежнего тега до неё). Остальные клетки несут scope_note в line."""
+    for (t, field), spec in EXPLICIT_LINES.items():
+        if t != ticker or not spec.get("scope_note"):
+            continue
+        prev = None
+        for e in grid:
+            if e is None:
+                continue
+            c = cells.get((field, e))
+            if c and "value" in c and "line" in c:
+                ch = {"note": spec["scope_note"], "new_line": spec["line"]}
+                if prev:
+                    ch.update(previous_period_end=prev[0], previous_tag=prev[1], previous_value=prev[2])
+                c["scope_change"] = ch
+                break
+            if c and "value" in c:
+                prev = (e, c["sources"][0]["tag"], c["value"])
+
+
+def _face_for(deps, cells, e, cik):
+    """Читатель лицевых страниц для _debt и accn-подсказка даты (отчёт, в котором лежат балансовые факты этой даты)."""
+    rd = deps.get("face_page")
+    if not rd:
+        return None
+    # отчёт даты: первая подача балансового факта (оригинальный отчёт, где дата -- основной столбец), а не последняя перепубликация
+    hint = next((c["sources"][0].get("first_accn") or c["sources"][0]["accn"] for f in ("cash", "receivables", "inventory", "short_term_investments")
+                 for c in [cells.get((f, e))] if c and "value" in c and c.get("sources")), None)
+    return {"read": lambda accn: rd(cik, accn), "cache": deps.setdefault("_face_cache", {}), "hint": hint}
 
 
 def build_company(ticker, as_of, n, deps, compact=False):
@@ -931,6 +1546,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
                 plans[field] = _plan_field(field, pick[2], {c[2]: c[3] for c in order})
     # ограничим accn_end датой <= обложки (обложка всегда позже конца периода) -- делается при поиске
 
+    explicit_sers = _explicit_series(ticker, facts)
     cells = {}   # (field, end) -> число или отказ
     qmeta = {}
     for e in grid:
@@ -939,7 +1555,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
         for field in ALL_FIELDS:
             try:
                 if field == "debt_total":
-                    res, qs = _debt(facts, e), None
+                    res, qs = _debt(facts, e, _face_for(deps, cells, e, cik)), None
                 elif field == "shares_outstanding":
                     res, qs = _cover_shares(facts, e, accn_end, deps.get("concept"), cik, as_of), None
                 elif field not in chosen:
@@ -957,11 +1573,20 @@ def build_company(ticker, as_of, n, deps, compact=False):
                 res["period_start"], res["period_end"] = qs, e
                 cells[(field, e)] = res
             except Refuse as r:
-                cells[(field, e)] = {"refusal": str(r), "name": r.name} if r.name else {"refusal": str(r)}
+                ex = _explicit_cell(ticker, field, facts, e, explicit_sers)
+                if ex is not None:
+                    ex["superseded_refusal"] = dict({"reason": str(r)}, **({"name": r.name} if r.name else {}))
+                    cells[(field, e)] = ex
+                else:
+                    cells[(field, e)] = dict({"refusal": str(r)}, **({"name": r.name} if r.name else {}),
+                                             **({"extra": r.extra} if getattr(r, "extra", None) else {}))
         starts = [c["period_start"] for (f, ee), c in cells.items() if ee == e and "value" in c and c.get("period_start")]
         qmeta[e] = min(starts) if starts else None
 
     _post_cells(facts, grid, cells)
+    _debt_zero_context(grid, cells)
+    _scope_change(ticker, grid, cells)
+    capex_rec = _capex_reconcile(ticker, facts, grid, cells)
     _apply_splits(grid, cells, facts, cik, as_of, deps)
 
     quarters, prev = [], None
@@ -980,12 +1605,17 @@ def build_company(ticker, as_of, n, deps, compact=False):
             c = cells[(field, e)]
             if "refusal" in c:
                 fields[field] = {"refusal": dict({"field": field, "quarter": e, "reason": c["refusal"]},
-                                                 **({"name": c["name"]} if c.get("name") else {}))}
+                                                 **({"name": c["name"]} if c.get("name") else {}), **(c.get("extra") or {}))}
             else:
                 fields[field] = _number(c, compact)
         quarters.append({"period_start": qs, "period_end": e, "fy": fy, "fp": fp, "fields": fields})
         prev = e
     base["quarters"] = quarters
+    if capex_rec:
+        base["reconcile_capex"] = capex_rec
+    used_lines = {f: dict(EXPLICIT_LINES[(ticker, f)]) for (t, f) in EXPLICIT_LINES if t == ticker}
+    if used_lines:
+        base["explicit_lines"] = used_lines
     base["tags_chosen"] = {f: chosen[f][0] for f in chosen}
     seams, refused = {}, {}
     for field, plan in plans.items():
@@ -1415,6 +2045,7 @@ def coverage_md(as_of, n, results):
          "| Компания | Кварталов в сетке | Самый ранний квартал | " + " | ".join(h for _k, h in names) +
          " | restated | Без даты первой подачи | Отказов | Первая причина отказа |",
          "|---|---|---|" + "---|" * (len(names) + 4)]
+    D, V, C = [], [], []      # строки сводок: долг, вложения, сверка capex
     for t, r in results:
         if r.get("company_refusal"):
             L.append("| %s | — | — | " % t + " | ".join("—" for _ in names) +
@@ -1430,6 +2061,37 @@ def coverage_md(as_of, n, results):
         first = ("%s, %s: %s" % (refs[0][1], refs[0][0]["period_end"] or "пропущенный квартал", refs[0][2]["reason"])) if refs else "—"
         L.append("| %s | %d | %s | %s | %d | %d | %d | %s |" % (
             t, len(real), real[0]["period_end"] if real else "—", " | ".join(cnt), restated, nofirst, len(refs), first))
+        dv = [q["fields"]["debt_total"] for q in real]
+        d_debt = sum(1 for v in dv if v.get("state") == "debt")
+        d_zero = sum(1 for v in dv if v.get("state") == "no_debt")
+        d_nf = sum(1 for v in dv if v.get("refusal", {}).get("name") == DEBT_NOT_FOUND)
+        d_contra = sum(1 for v in dv if v.get("refusal", {}).get("name") == DEBT_ZERO_CONTRADICTED)
+        d_single = sum(1 for v in dv if v.get("basis", {}).get("kind") == "single_balance_line")
+        d_nol = sum(1 for v in dv if v.get("refusal", {}).get("name") == FACE_NO_DEBT_LINE)
+        d_unread = sum(1 for v in dv if v.get("refusal", {}).get("name") == FACE_NOT_READ)
+        d_other = sum(1 for v in dv if "refusal" in v) - d_nf - d_contra - d_nol - d_unread
+        d_flag = sum(1 for v in dv if "zero_between_nonzero" in v or "zero_next_to_nonzero" in v)
+        D.append("| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d |" % (t, d_debt, d_zero, d_nf, d_contra, d_other, d_flag, d_single, d_nol, d_unread))
+        V.append("| %s | %d/%d | %d/%d |" % (t, sum(1 for q in real if "value" in q["fields"]["short_term_debt_securities"]), len(real),
+                                            sum(1 for q in real if "value" in q["fields"]["short_term_equity_securities"]), len(real)))
+        rc = r.get("reconcile_capex") or []
+        C.append("| %s | %d | %d | %d |" % (t, sum(1 for x in rc if x["status"] == "ok"), sum(1 for x in rc if x["status"] == "failed"),
+                                            sum(1 for x in rc if x["status"] == "not_checked")))
+    if D:
+        L += ["", "## Долг (debt_total): кварталов по состояниям", "",
+              "«долг» -- число; «долга нет» -- ноль в отчёте, на ту же дату других положительных тегов долга нет; «не найдено» -- "
+              "отказ debt_not_found; «ноль опровергнут» -- отказ debt_zero_contradicted; «иной отказ» -- прочие причины; "
+              "«пометка нуля» -- у нуля есть zero_between_nonzero / zero_next_to_nonzero; «одна строка» -- число по правилу single_balance_line "
+              "(лицевая страница баланса, #1365; входит в «долг»); «нет строки долга» -- no_debt_line_on_balance (НЕ «долга нет»); "
+              "«страница не прочиталась» -- debt_face_page_unreadable.", "",
+              "| Компания | долг | долга нет | не найдено | ноль опровергнут | иной отказ | пометка нуля | из них одна строка | нет строки долга | страница не прочиталась |",
+              "|---|---|---|---|---|---|---|---|---|---|"] + D
+        L += ["", "## Краткосрочные вложения: кварталов со значением", "",
+              "| Компания | долговые бумаги | акции |", "|---|---|---|"] + V
+        L += ["", "## Сверка capex (сумма четырёх кварталов против года): финансовых лет", "",
+              "| Компания | сошлось | не сошлось | не проверялось |", "|---|---|---|---|"] + C
+        tot = [sum(int(r.split("|")[i]) for r in C) for i in (2, 3, 4)]
+        L += ["", "Итого по файлу: сошлось %d, не сошлось %d, не проверялось %d." % tuple(tot)]
     return "\n".join(L) + "\n"
 
 
@@ -1519,8 +2181,106 @@ def fix_main(argv):
     return 3 if bad else 0
 
 
+def _get_text(url):
+    import gzip
+    import urllib.request
+    ef._throttle()
+    req = urllib.request.Request(url, headers={"User-Agent": ef.SEC_USER_AGENT, "Accept-Encoding": "gzip, deflate"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        raw = r.read()
+        if r.headers.get("Content-Encoding") == "gzip":
+            raw = gzip.decompress(raw)
+        return raw.decode("utf-8", "replace")
+
+
+def _face_page_live(cik, accn):
+    """(страница, url): лицевая страница баланса отчёта accn. Какая R-страница баланс -- по FilingSummary.xml (ShortName), не по номеру."""
+    base = "https://www.sec.gov/Archives/edgar/data/%d/%s/" % (int(cik), accn.replace("-", ""))
+    summ = _get_text(base + "FilingSummary.xml")
+    for m in re.finditer(r"<Report\b[^>]*>(.*?)</Report>", summ, re.S):
+        nm = re.search(r"<ShortName>(.*?)</ShortName>", m.group(1), re.S)
+        fn = re.search(r"<HtmlFileName>(.*?)</HtmlFileName>", m.group(1), re.S)
+        if nm and fn and FACE_TITLE_OK.search(nm.group(1)) and not FACE_TITLE_NO.search(nm.group(1)):
+            return parse_face_page(_get_text(base + fn.group(1))), base + fn.group(1)
+    raise Refuse("в FilingSummary отчёта %s нет страницы баланса" % accn, FACE_NOT_READ)
+
+
+def compare_runs(old_dir, new_dir, old_sfx, new_sfx, run_date):
+    """(#1365) Сравнение двух прогонов одного as-of: каждая клетка (тикер, квартал, поле). Клетки с ЧИСЛОМ в прежнем файле обязаны
+    остаться теми же; исключения называются. Возвращает (markdown, число_исключений)."""
+    rows, exceptions, added, renamed, same = [], [], [], [], 0
+    for fn in sorted(glob.glob(os.path.join(old_dir, "*_%s%s.json" % (run_date, old_sfx)))):
+        t = os.path.basename(fn).split("_")[0]
+        nf = os.path.join(new_dir, "%s_%s%s.json" % (t, run_date, new_sfx))
+        if not os.path.exists(nf):
+            exceptions.append((t, "-", "-", "нет нового файла"))
+            continue
+        old, new = json.load(open(fn, encoding="utf-8")), json.load(open(nf, encoding="utf-8"))
+        if old.get("company_refusal") or new.get("company_refusal"):
+            if old.get("company_refusal") != new.get("company_refusal"):
+                exceptions.append((t, "-", "-", "отказ компании изменился"))
+            continue
+        oq = {q["period_end"]: q for q in old["quarters"] if q["period_end"]}
+        nq = {q["period_end"]: q for q in new["quarters"] if q["period_end"]}
+        for e in sorted(set(oq) | set(nq)):
+            if e not in oq or e not in nq:
+                exceptions.append((t, e, "-", "квартал есть только в одном прогоне"))
+                continue
+            for f in sorted(set(oq[e]["fields"]) | set(nq[e]["fields"])):
+                a, b = oq[e]["fields"].get(f), nq[e]["fields"].get(f)
+                if a == b:
+                    same += 1
+                    continue
+                a_num, b_num = a is not None and "value" in a, b is not None and "value" in b
+                if f == "debt_total" and not a_num and b_num:
+                    added.append((t, e, b))
+                elif f == "debt_total" and not a_num and not b_num:
+                    renamed.append((t, e, (a or {}).get("refusal", {}), b.get("refusal", {})))
+                else:
+                    exceptions.append((t, e, f, "было %s, стало %s" % (json.dumps(a, ensure_ascii=False)[:90], json.dumps(b, ensure_ascii=False)[:90])))
+    L = ["# Сравнение прогонов %s: прежний (суффикс «%s») и новый («%s»)" % (run_date, old_sfx, new_sfx), "",
+         "Клеток без изменений: %d. Добавлено чисел долга: %d. Отказ по долгу остался отказом (причина/имя уточнены): %d. "
+         "**Исключений (изменилась клетка с числом или не-долговая клетка): %d.**" % (same, len(added), len(renamed), len(exceptions)), "",
+         "## Исключения", ""]
+    L += ["- %s %s %s: %s" % x for x in exceptions] or ["нет"]
+    L += ["", "## Добавленные числа долга (были отказом)", "",
+          "| Компания | Дата | Строка лицевой страницы | Тег | accn | Что взято | Пометка current_part_may_be_in_other |", "|---|---|---|---|---|---|---|"]
+    L += ["| %s | %s | %s | %s | %s | %s (%s) | %s |" % (
+        t, e, b.get("basis", {}).get("line"), b["tag"], b["accn"], b["value"], b.get("basis", {}).get("kind"),
+        "; ".join(x["line"] for x in b.get(MAY_BE_IN_OTHER, [])) or "—") for t, e, b in added]
+    L += ["", "## Отказы по долгу: имя до -> после", ""]
+    cnt = {}
+    states = {}
+    for t, e, _a, b in renamed:
+        if b.get("state"):
+            states.setdefault((t, b["state"]), []).append(e)
+    for _t, _e, a, b in renamed:
+        k = "%s -> %s" % (a.get("name"), b.get("name"))
+        cnt[k] = cnt.get(k, 0) + 1
+    L += ["- %s: %d" % (k, v) for k, v in sorted(cnt.items())] or ["нет"]
+    L += ["", "## Состояния по лицевой странице (отказ с состоянием): компания -- состояние -- кварталов -- даты", ""]
+    L += ["- %s -- %s -- %d -- %s" % (t, st, len(ds), ", ".join(ds)) for (t, st), ds in sorted(states.items())] or ["нет"]
+    return "\n".join(L) + "\n", len(exceptions)
+
+
+def compare_main(argv):
+    ap = argparse.ArgumentParser(prog="quarterly_facts.py compare")
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--run-date", required=True)
+    ap.add_argument("--old-suffix", default="")
+    ap.add_argument("--new-suffix", required=True)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    md, n = compare_runs(a.dir, a.dir, a.old_suffix, a.new_suffix, a.run_date)
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write(md)
+    print("исключений: %d" % n)
+    return 0
+
+
 def _live_deps():
     return {"resolve_cik": ef._resolve_cik, "companyfacts": ef._companyfacts, "concept": ef._companyconcept,
+            "face_page": _face_page_live,
             "price_splits": lambda t: read_price_splits(os.path.join(ROOT, "Reports", "prices_long", "%s.csv" % t)),
             "splits": lambda facts, tags, cik, as_of: ef._detect_confirmed_splits(facts, tags, cik=cik, as_of=as_of)}
 
@@ -1549,6 +2309,7 @@ def main(argv, deps=None):
     ap.add_argument("--compact", action="store_true",
                     help="у чисел method=reported (один факт) не писать sources")
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--suffix", default="", help="суффикс имени файлов (например _r2): файлы прежней ревизии не заменяются")
     a = ap.parse_args(argv)
     try:
         _d(a.as_of)
@@ -1572,16 +2333,17 @@ def main(argv, deps=None):
         except Exception as e:      # сбой одной компании не останавливает остальные
             r = {"ticker": t, "as_of": a.as_of, "quarters": [],
                  "company_refusal": {"reason": "внутренняя ошибка: %s" % str(e)[:120]}}
-        with open(os.path.join(a.out_dir, "%s_%s.json" % (t, a.as_of)), "w", encoding="utf-8") as f:
+        with open(os.path.join(a.out_dir, "%s_%s%s.json" % (t, a.as_of, a.suffix)), "w", encoding="utf-8") as f:
             json.dump(r, f, ensure_ascii=False, indent=1)
         if not r.get("company_refusal"):
             got += 1
         results.append((t, r))
-    with open(os.path.join(a.out_dir, "COVERAGE_%s.md" % a.as_of), "w", encoding="utf-8") as f:
+    with open(os.path.join(a.out_dir, "COVERAGE_%s%s.md" % (a.as_of, a.suffix)), "w", encoding="utf-8") as f:
         f.write(coverage_md(a.as_of, a.quarters, results))
     print("компаний получено: %d из %d" % (got, len(tickers)))
     return 0 if got else 4
 
 
 if __name__ == "__main__":
-    sys.exit(fix_main(sys.argv[2:]) if sys.argv[1:2] == ["fix-shares"] else main(sys.argv[1:]))
+    sys.exit(fix_main(sys.argv[2:]) if sys.argv[1:2] == ["fix-shares"] else
+             compare_main(sys.argv[2:]) if sys.argv[1:2] == ["compare"] else main(sys.argv[1:]))
