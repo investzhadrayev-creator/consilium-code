@@ -558,7 +558,7 @@ def _debt(facts, end, face=None):
     if lt and not cur:              # (#1365) в тегах только долгосрочная часть: смотрим баланс
         return _debt_face_single(facts, end, lt_t, lt, face, old, done)
     accn = (cur or {}).get("accn") or face.get("hint")
-    _debt_face_refusal(facts, end, part_only, accn, face, old, other)
+    return _debt_face_refusal(facts, end, part_only, accn, face, old, other)
 
 # ---------------------------------------------------------------------------------------------
 # (#1365) Лицевая страница баланса того же отчёта (R-страница SEC по accn). Тегов «только одна часть долга» мало, чтобы отличить
@@ -572,7 +572,17 @@ FACE_LINE_MISMATCH = "debt_face_line_not_matching_fact"
 FACE_ZERO_SINGLE = "debt_single_line_zero_not_asserted"
 FACE_NOTE_DIVERGES = "debt_note_diverges_from_face_line"
 MAY_BE_IN_OTHER = "current_part_may_be_in_other"
+FACE_SUM_KIND = "face_lines_sum"                     # (#1372) basis.kind: сумма строк долга одной страницы
+FACE_SUM_TOTAL = "debt_face_sum_not_matching_total"  # (#1372) сумма строк не сошлась с итогом долга того же отчёта
+REASON_LABEL_CURRENT = "label_says_current_portion_exists"          # (#1372) подпись строки сама говорит, что текущая часть вынесена
+REASON_OTHER_LINE = "other_current_liabilities_line_on_balance"      # строка прочих/смешанных краткосрочных обязательств
+LABEL_CURRENT_PORTION = re.compile(r"\b(net\s+of|less|excluding|excl\.?|exclusive\s+of|without)\s+(the\s+)?(current|short[\s-]*term)\b", re.I)
+FACE_MIXED_LABEL = re.compile(r"accounts\s+payable\s+and\s+accrued", re.I)     # «Accounts payable and accrued liabilities» (SNPS): в смешанной строке может лежать текущая часть
+# теги, под которыми подают ИТОГ, а не часть: две строки с такими тегами вместе не складываются
+FACE_TOTAL_LIKE_TAGS = {"LongTermDebt", "DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations", "DebtInstrumentCarryingAmount",
+                        "LongTermDebtFairValue", "LongTermDebtGross", "DebtCurrentAndNoncurrent"}
 FACE_TOL = DEBT_TOL
+DISCOUNT_TAG = "DebtInstrumentUnamortizedDiscountPremiumAndDebtIssuanceCostsNet"   # (#1384) неамортизированный дисконт и расходы по выпуску
 FACE_SCALES = {"thousands": 1e3, "millions": 1e6, "billions": 1e9}
 FACE_TITLE_OK = re.compile(r"balance\s+sheets?|financial\s+(condition|position)|statements?\s+of\s+condition|assets\s+and\s+liabilities", re.I)
 FACE_TITLE_NO = re.compile(r"parenthetical|details|narrative|policies|tables?\s*\)?$", re.I)
@@ -639,12 +649,15 @@ def _face_kind(row, section):
     is_debt = bool((FACE_DEBT_TAG.search(tag) or FACE_DEBT_LABEL.search(label)) and not FACE_NOT_DEBT_LABEL.search(label)
                    and not FACE_NOT_DEBT_TAG.search(tag))
     if is_lease and is_debt:
-        return "debt_and_lease"
+        # (#1372) слово «lease» только в ТЕГЕ, а подпись чистая («Long-term debt», AVGO): компания показывает строку как долг, число берётся как
+        # на странице, тег с арендой записывается рядом (lease_in_tag). Слово в подписи (EAT: «debt and finance leases») -- прежний отказ.
+        return "debt_and_lease" if re.search(r"lease", label, re.I) else "debt"
     if is_lease:
         return "lease"
     if is_debt:
         return "debt"
-    if FACE_OTHER_LABEL.search(label) and section in ("current", "unclassified") and re.search(r"liabilit|accrued", label, re.I):
+    if section in ("current", "unclassified") and ((FACE_OTHER_LABEL.search(label) and re.search(r"liabilit|accrued", label, re.I))
+                                                     or FACE_MIXED_LABEL.search(label)):
         return "other_current"
     return "plain"
 
@@ -674,7 +687,7 @@ def face_view(page, end):
             continue            # заголовок раздела или строка без значения на эту дату: на этом балансе её нет
         section = "unclassified" if icur is None else ("current" if i < icur else ("total" if i == icur else "noncurrent"))
         lines.append({"label": r["label"], "tag": r["tag"], "prefix": r["prefix"], "section": section,
-                      "shown": r["value"], "kind": _face_kind(r, section)})
+                      "shown": r["value"], "kind": _face_kind(r, section), "lease_in_tag": bool(re.search(r"lease", r["tag"] or "", re.I))})
     if not any(x["kind"] == "total" for x in lines) and not lines:
         raise Refuse("на странице после итога активов нет ни одной строки обязательств", FACE_NOT_READ)
     return {"column_date": end, "scale": page["scale"], "title": page["title"], "lines": lines,
@@ -733,12 +746,107 @@ NOTE_TOTAL_TAGS = ["LongTermDebt", "DebtLongtermAndShorttermCombinedAmount"]
 NOTE_CURRENT_TAGS = ["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings", "NotesPayableCurrent"]
 
 
+def _same_section_total_doubt(group, half):
+    """Строка группы (одна секция) равна сумме остальных строк группы -- одна может быть итогом другой."""
+    for i, x in enumerate(group):
+        if not x["shown"]:
+            continue
+        others = [y["shown"] for j, y in enumerate(group) if j != i]
+        for mask in range(1, 1 << len(others)):
+            if abs(sum(v for k, v in enumerate(others) if mask >> k & 1) - x["shown"]) <= half:
+                return x
+    return None
+
+
+def _debt_face_sum(facts, end, view, fj, accn, old, lease_view=None):
+    """(#1372) Сумма строк долга ОДНОЙ лицевой страницы: долгосрочные (обычно одна) + одна или несколько краткосрочных, все из одного столбца
+    одной страницы, единицы со страницы. Любое сомнение -- именованный отказ. Возвращает res (state=debt) или поднимает Refuse."""
+    lt, cur = view["lt"], view["cur"]
+    lines = lt + cur
+    half = 0.5      # половина единицы страницы (в единицах страницы)
+
+    def refuse(msg, name):
+        raise Refuse("%s; сумма строк лицевой страницы (accn %s) не собрана: %s; число не выдаётся" % (old, accn, msg), name,
+                     {"state": name, "face_page": fj})
+    tags = [x["tag"] for x in lines]
+    if len(set(tags)) != len(tags):
+        refuse("у двух строк долга один и тот же тег (%s)" % ", ".join(t for t in tags if tags.count(t) > 1), FACE_LT_AMBIG)
+    for x in lines:
+        if x["tag"] in FACE_TOTAL_LIKE_TAGS or re.search(r"\btotal\b", x["label"], re.I):
+            refuse("строка «%s» (%s) похожа на итог долга, а не на его часть" % (x["label"], x["tag"]), FACE_LT_AMBIG)
+        if x["shown"] < 0:
+            refuse("строка «%s» (%s) отрицательна (%s)" % (x["label"], x["tag"], x["shown"]), FACE_LT_AMBIG)
+    if len(lines) > 8:
+        refuse("строк долга больше восьми (%d)" % len(lines), FACE_LT_AMBIG)
+    for group in (lt, cur):
+        if len(group) > 1:
+            d = _same_section_total_doubt(group, half)
+            if d:
+                refuse("строка «%s» (%s = %s) равна сумме остальных строк той же секции: возможно, это итог"
+                       % (d["label"], d["tag"], d["shown"]), FACE_LT_AMBIG)
+    scale = view["scale"]
+    out, srcs = [], []
+    for x in lines:
+        v = x["shown"] * scale
+        t, row = _fact_in_accn(facts, end, [x["tag"]], accn)
+        if row is not None and abs(row["val"] - v) > scale * half + 1e-6:
+            refuse("строка «%s» (%s = %s ед. страницы) не совпадает с фактом того же отчёта %s = %s"
+                   % (x["label"], x["tag"], x["shown"], t, row["val"]), FACE_LINE_MISMATCH)
+        role = "noncurrent" if x in lt else "current"
+        ser_t, ser = _debt_one(facts, end, [x["tag"]])
+        if row is not None and ser and ser.get("accn") == accn and ser.get("val") == row["val"]:
+            srcs.append(_src(ser, x["tag"], role))
+        elif row is not None:
+            srcs.append(dict(_src(dict(row, _unit="USD"), x["tag"], role), page_value=v))
+        else:       # факта по тегу строки нет: число -- со страницы, единицы со страницы
+            srcs.append({"tag": x["tag"], "unit": "USD", "form": None, "accn": accn, "filed": None, "start": None, "end": end,
+                         "value": v, "role": role, "from_page_only": True})
+        out.append({"line": x["label"], "tag": x["tag"], "section": x["section"], "shown": x["shown"], "value": v, "accn": accn,
+                    "fact_checked": row is not None, "lease_in_tag": bool(x.get("lease_in_tag"))})
+    total = sum(x["shown"] for x in lines) * scale
+    if total == 0:
+        refuse("все строки долга показаны нулём; «долга нет» по нулям строк не утверждается", FACE_ZERO_SINGLE)
+    checked = []
+    for tag in NOTE_TOTAL_TAGS:
+        t, f = _fact_in_accn(facts, end, [tag], accn)
+        if not f:
+            continue
+        rec = {"tag": t, "value": f["val"], "accn": accn}
+        checked.append(rec)
+        if abs(total - f["val"]) / max(abs(f["val"]), 1) <= FACE_TOL:
+            continue
+        # (#1384) итог отчёта может быть по НОМИНАЛУ, а строки баланса -- по балансовой стоимости. Сверяем «итог минус дисконт» только если
+        # дисконт есть в том же отчёте (тот же accn и дата); нет тега -- отказ, как раньше.
+        dt, disc = _fact_in_accn(facts, end, [DISCOUNT_TAG], accn)
+        if disc is None:
+            refuse("итог долга того же отчёта %s = %s расходится с суммой строк %s больше чем на 1%%" % (t, f["val"], total), FACE_SUM_TOTAL)
+        # знак тега у эмитентов разный (AVGO даёт -2192 млн): дисконт всегда уменьшает номинал, поэтому берём модуль; исходное значение пишем в basis
+        net = f["val"] - abs(disc["val"])
+        rec.update({"discount_tag": dt, "discount_value": disc["val"], "total_less_discount": net})
+        if abs(total - net) / max(abs(net), 1) > FACE_TOL:
+            refuse("итог долга того же отчёта %s = %s (за вычетом дисконта %s = %s: %s) расходится с суммой строк %s больше чем на 1%%"
+                   % (t, f["val"], dt, disc["val"], net, total), FACE_SUM_TOTAL)
+    res = {"value": total, "method": "reported", "sources": srcs,
+           "basis": {"kind": FACE_SUM_KIND, "accn": accn, "scale": scale, "lines": out, "total_checked": checked,
+                     "total_in_report": bool(checked)},
+           "face_page": fj}
+    leases = _debt_leases(facts, end)
+    if leases:
+        if any(x["lease_in_tag"] for x in out):
+            res["finance_lease_inside_lines"] = [dict({k: v for k, v in l.items() if k != "not_in_debt_total"}, included_in_lines=True) for l in leases]
+        else:
+            res["excluded_leases"] = leases
+    return _debt_state(res)
+
+
 def _debt_face_single(facts, end, nt, nonc, face, old, done):
     """Правило одной строки: в тегах есть только долгосрочная часть (LongTermDebtNoncurrent). Число = эта часть, если на лицевой
     странице того же отчёта ровно одна строка долгосрочного долга и НЕТ ни одной строки краткосрочного долга/займов/нот/текущей части."""
     accn = nonc.get("accn")
     view, url = _face_read(face, accn, end, old)
     fj = _face_json(view, accn, url)
+    if view["cur"] and view["lt"] and not view["combined"]:         # (#1372) обе стороны на странице: пробуем сумму строк
+        return _debt_face_sum(facts, end, view, fj, accn, old)
     if view["cur"] or view["combined"]:
         raise Refuse("%s; на лицевой странице баланса (accn %s) есть строка краткосрочного долга или долга с арендой, которой нет в тегах: %s; "
                      "сумма не собирается, число не выдаётся" % (old, accn, "; ".join("«%s» (%s)" % (x["label"], x["tag"]) for x in view["cur"] + view["combined"])),
@@ -774,8 +882,12 @@ def _debt_face_single(facts, end, nt, nonc, face, old, done):
            "basis": {"kind": "single_balance_line", "tag": nt, "line": line["label"], "accn": accn,
                      "no_current_debt_line_on_balance": True, "note_checked": notes},
            "face_page": fj}
-    if view["other_current"]:
-        res["current_part_may_be_in_other"] = [{"line": x["label"], "tag": x["tag"], "shown": x["shown"]} for x in view["other_current"]]
+    flags = []
+    if LABEL_CURRENT_PORTION.search(line["label"]):       # (#1372) подпись сама говорит, что текущая часть вынесена из строки
+        flags.append({"line": line["label"], "tag": line["tag"], "shown": line["shown"], "reason": REASON_LABEL_CURRENT})
+    flags += [{"line": x["label"], "tag": x["tag"], "shown": x["shown"], "reason": REASON_OTHER_LINE} for x in view["other_current"]]
+    if flags:
+        res[MAY_BE_IN_OTHER] = flags
     return done(res)
 
 
@@ -785,6 +897,8 @@ def _debt_face_refusal(facts, end, part_only, accn, face, old, untaken):
     view, url = _face_read(face, accn, end, old)
     fj = _face_json(view, accn, url)
     debt_lines = view["lt"] + view["cur"] + view["combined"]
+    if view["lt"] and view["cur"] and not view["combined"]:         # (#1372) обе стороны на странице: пробуем сумму строк
+        return _debt_face_sum(facts, end, view, fj, accn, old)
     if view["combined"]:
         parts = "; ".join("«%s» (%s) = %s: долг и финансовая аренда одним тегом, не вычитается" % (x["label"], x["tag"], x["shown"]) for x in view["combined"])
         raise Refuse("%s; лицевая страница баланса (accn %s): %s; число долга без аренды не выдаётся" % (old, accn, parts), DEBT_NOT_FOUND,
@@ -1297,7 +1411,7 @@ def _number(res, compact=False):
     if res.get("approx"):
         out["approx"] = True
     for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis",
-              "face_page", MAY_BE_IN_OTHER, "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change"):
+              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change"):
         if k in res:
             out[k] = res[k]
     return out
@@ -2208,7 +2322,7 @@ def _face_page_live(cik, accn):
 def compare_runs(old_dir, new_dir, old_sfx, new_sfx, run_date):
     """(#1365) Сравнение двух прогонов одного as-of: каждая клетка (тикер, квартал, поле). Клетки с ЧИСЛОМ в прежнем файле обязаны
     остаться теми же; исключения называются. Возвращает (markdown, число_исключений)."""
-    rows, exceptions, added, renamed, same = [], [], [], [], 0
+    rows, exceptions, added, renamed, same, flags = [], [], [], [], 0, []
     for fn in sorted(glob.glob(os.path.join(old_dir, "*_%s%s.json" % (run_date, old_sfx)))):
         t = os.path.basename(fn).split("_")[0]
         nf = os.path.join(new_dir, "%s_%s%s.json" % (t, run_date, new_sfx))
@@ -2232,7 +2346,10 @@ def compare_runs(old_dir, new_dir, old_sfx, new_sfx, run_date):
                     same += 1
                     continue
                 a_num, b_num = a is not None and "value" in a, b is not None and "value" in b
-                if f == "debt_total" and not a_num and b_num:
+                if f == "debt_total" and a_num and b_num and {k: v for k, v in a.items() if k != MAY_BE_IN_OTHER} == \
+                        {k: v for k, v in b.items() if k != MAY_BE_IN_OTHER}:
+                    flags.append((t, e, a.get("value"), a.get(MAY_BE_IN_OTHER), b.get(MAY_BE_IN_OTHER)))       # (#1372) число и всё остальное то же; изменилась только пометка
+                elif f == "debt_total" and not a_num and b_num:
                     added.append((t, e, b))
                 elif f == "debt_total" and not a_num and not b_num:
                     renamed.append((t, e, (a or {}).get("refusal", {}), b.get("refusal", {})))
@@ -2240,13 +2357,20 @@ def compare_runs(old_dir, new_dir, old_sfx, new_sfx, run_date):
                     exceptions.append((t, e, f, "было %s, стало %s" % (json.dumps(a, ensure_ascii=False)[:90], json.dumps(b, ensure_ascii=False)[:90])))
     L = ["# Сравнение прогонов %s: прежний (суффикс «%s») и новый («%s»)" % (run_date, old_sfx, new_sfx), "",
          "Клеток без изменений: %d. Добавлено чисел долга: %d. Отказ по долгу остался отказом (причина/имя уточнены): %d. "
-         "**Исключений (изменилась клетка с числом или не-долговая клетка): %d.**" % (same, len(added), len(renamed), len(exceptions)), "",
+         "Число прежнее, изменилась только пометка current_part_may_be_in_other: %d. "
+         "**Исключений (изменилась клетка с числом или не-долговая клетка): %d.**" % (same, len(added), len(renamed), len(flags), len(exceptions)), "",
          "## Исключения", ""]
     L += ["- %s %s %s: %s" % x for x in exceptions] or ["нет"]
+    L += ["", "## Число прежнее, пометка изменилась (current_part_may_be_in_other)", "",
+          "| Компания | Дата | Число | Пометка была | Пометка стала |", "|---|---|---|---|---|"]
+    L += ["| %s | %s | %s | %s | %s |" % (t, e, v, "; ".join(x["line"] for x in (a or [])) or "—",
+                                           "; ".join("%s [%s]" % (x["line"], x.get("reason")) for x in (b or [])) or "—") for t, e, v, a, b in flags]
     L += ["", "## Добавленные числа долга (были отказом)", "",
           "| Компания | Дата | Строка лицевой страницы | Тег | accn | Что взято | Пометка current_part_may_be_in_other |", "|---|---|---|---|---|---|---|"]
     L += ["| %s | %s | %s | %s | %s | %s (%s) | %s |" % (
-        t, e, b.get("basis", {}).get("line"), b["tag"], b["accn"], b["value"], b.get("basis", {}).get("kind"),
+        t, e, b.get("basis", {}).get("line") or " + ".join("«%s» %s" % (x["line"], x["value"]) for x in b.get("basis", {}).get("lines", [])),
+        b["tag"] if b.get("basis", {}).get("kind") != FACE_SUM_KIND else " + ".join(x["tag"] for x in b["basis"]["lines"]),
+        b["accn"], b["value"], b.get("basis", {}).get("kind"),
         "; ".join(x["line"] for x in b.get(MAY_BE_IN_OTHER, [])) or "—") for t, e, b in added]
     L += ["", "## Отказы по долгу: имя до -> после", ""]
     cnt = {}

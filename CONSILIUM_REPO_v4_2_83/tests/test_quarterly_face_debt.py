@@ -127,11 +127,10 @@ class TestRealPages(unittest.TestCase):
 
 
 class TestRuleSingleLine(unittest.TestCase):
-    def test_property_a_current_debt_line_on_the_page_blocks_the_number(self):
-        for cur in (("Short-term borrowings", "ShortTermBorrowings", [10, 10]),
-                    ("Current portion of long-term debt", "LongTermDebtCurrent", [10, 10]),
-                    ("Notes payable", "NotesPayableCurrent", [10, 10]),
-                    ("Revolving line of credit", "LineOfCredit", [10, 10])):
+    def test_property_a_current_debt_line_with_lease_in_its_label_blocks_the_number(self):
+        # (#1372) обычная строка краткосрочного долга теперь даёт сумму строк (см. test_quarterly_face_debt_sum); долг с арендой в ПОДПИСИ -- по-прежнему отказ
+        for cur in (("Current portion of long-term debt and finance leases", "LongTermDebtCurrent", [10, 10]),
+                    ("Short-term borrowings and finance lease obligations", "ShortTermBorrowings", [10, 10])):
             r = debt({"LongTermDebtNoncurrent": 300_000_000}, {ACN: page(AP, cur, TOTAL_CUR, LTD)})
             self.assertIsInstance(r, Q.Refuse, cur[0])
             self.assertEqual(r.name, Q.FACE_CUR_LINE, cur[0])
