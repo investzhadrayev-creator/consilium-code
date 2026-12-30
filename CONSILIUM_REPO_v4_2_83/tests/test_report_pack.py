@@ -126,11 +126,11 @@ class World:
         with open(self.override, "w", encoding="utf-8") as fh:
             fh.write("ticker,add,remove,set,missing\n" + "\n".join(rows) + "\n")
 
-    def run(self, ticker="X", prices=None, source="тест: цены заданы вручную", extra=(), as_of=AS_OF):
+    def run(self, ticker="X", prices=None, source="тест: цены заданы вручную", extra=(), as_of=AS_OF, price_date=None):
         args = ["--ticker", ticker, "--as-of", as_of, "--out-dir", self.out, "--quarterly-dir", self.v2, "--quarterly-dir-v1", self.v1,
                 "--prices-dir", self.px, "--peers-dir", self.peers, "--override", self.override, "--price-source", source]
         for t, v in (prices if prices is not None else {ticker: 100.0}).items():
-            args += ["--price", "%s=%s" % (t, v)]
+            args += ["--price", "%s=%s" % (t, v if "@" in str(v) else "%s@%s" % (v, price_date or as_of))]
         args += list(extra)
         err = io.StringIO()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
@@ -360,17 +360,17 @@ class TestFiscalYearsAndFourVsFour(Base):
         self.assertEqual(r["last4"]["quarter"], "2026-06-30")
         self.assertAlmostEqual(r["prev4"]["value"], 2000 - 25)
 
-    def test_return_on_capital_is_a_named_refusal_when_the_store_has_no_capital_and_no_cash_is_subtracted_when_it_has(self):
-        rc, pack, md, err = self.basic()
-        r = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Отдача на капитал"][0]
-        self.assertFalse(ok_(r["last4"]))
-        self.assertIn("нет полей", r["last4"]["refusal"])
-        self.assertIn("деньги из капитала НЕ вычитаются", r["formula"])
-        self.setUp()
-        spec = {"total_assets": lambda i, pe: 5000, "current_liabilities": lambda i, pe: 1000}
-        rc, pack, md, err = self.basic(spec=spec)
-        r = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Отдача на капитал"][0]
-        self.assertAlmostEqual(r["last4"]["value"], 4 * 300 / (5000 - 1000), places=12, msg="деньги (500+100) из капитала не вычитаются")
+    def test_return_on_capital_is_always_a_refusal_and_the_text_names_the_future_formula_even_if_old_capital_fields_exist(self):
+        want = "операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются"
+        for spec in (None, {"total_assets": lambda i, pe: 5000, "current_liabilities": lambda i, pe: 1000}):
+            self.setUp()
+            rc, pack, md, err = self.basic(spec=spec)
+            r = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Отдача на капитал"][0]
+            self.assertFalse(ok_(r["last4"]), "число не выдаётся: поле капитала в данные добавят отдельной задачей")
+            self.assertNotIn("value", r["last4"])
+            self.assertIn(want, r["last4"]["refusal"], "в отказе названа формула, которая будет")
+            self.assertEqual(r["formula"], want)
+            self.assertIn(want, md)
 
     def test_every_number_in_tables_one_to_three_carries_accession_of_its_source_cells(self):
         rc, pack, md, err = self.basic()
@@ -490,7 +490,7 @@ class TestPeersTable(Base):
             self.assertNotIn("value", p1[k], k)
         line = [x for x in md.splitlines() if x.startswith("| P1 ")][0]
         self.assertGreaterEqual(line.count("убыток"), 2)
-        self.assertNotIn("-", line.split("|")[7].replace("убыток", ""), "в ячейке множителя нет отрицательного числа")
+        self.assertNotIn("-", line.split("|")[8].replace("убыток", ""), "в ячейке множителя (капитализация + долг − деньги) нет отрицательного числа")
 
     def test_multiples_arithmetic_for_a_peer(self):
         self.world()
@@ -549,6 +549,39 @@ class TestPeersTable(Base):
         own = pack["table4_peers"]["rows"][0]
         self.assertFalse(ok_(own["ev_oi"]))
         self.assertIn("нет цены X в --price", own["ev_oi"]["refusal"])
+
+    def test_cli_peers_beat_the_pinned_list_and_the_layer_and_the_source_text_travels(self):
+        self.world(override=["X,,,P3;P1,"])
+        rc, pack, md, err = self.w.run(prices={"X": 100, "P1": 50, "P2": 50, "P3": 50}, extra=["--peers", "p2,P3", "--peers-source", "список архитектора из отчёта"])
+        self.assertEqual(rc, 0)
+        self.assertEqual([r["ticker"] for r in pack["table4_peers"]["rows"]], ["X", "P2", "P3"], "ни закреплённый (P3;P1), ни слой (P1;P2) не примешиваются")
+        src = pack["table4_peers"]["peers_source"]
+        self.assertIn("--peers", src)
+        self.assertIn("список архитектора из отчёта", src)
+        self.assertNotIn("закреплено оператором", src)
+        self.assertIn("список архитектора из отчёта", md)
+
+    def test_cli_peers_without_a_source_or_a_source_without_peers_or_a_bad_list_is_exit_two(self):
+        cases = [(["--peers", "P1,P2"], "--peers-source"), (["--peers", "P1", "--peers-source", "  "], "--peers-source"), (["--peers-source", "текст"], "--peers"),
+                 (["--peers", "P1,P1", "--peers-source", "т"], "дважды"), (["--peers", "X", "--peers-source", "т"], "сама компания"),
+                 (["--peers", "P1,,P2", "--peers-source", "т"], "пустое имя"), (["--peers", "", "--peers-source", "т"], "пустым")]
+        for extra, word in cases:
+            with self.subTest(extra=extra):
+                self.setUp()
+                self.world()
+                rc, pack, md, err = self.w.run(prices={"X": 100, "P1": 50, "P2": 50}, extra=extra)
+                self.assertEqual(rc, 2)
+                self.assertIsNone(pack)
+                self.assertIn(word, err)
+
+    def test_the_generic_no_price_in_the_prices_file_text_is_replaced_by_the_one_with_the_company_name_everywhere(self):
+        self.world()
+        rc, pack, md, err = self.w.run(prices={"X": 100, "P2": 50})
+        text = json.dumps(pack, ensure_ascii=False) + md
+        self.assertNotIn("нет цены в файле цен", text, "старая общая причина не доезжает ни в JSON, ни в md")
+        p1 = [r for r in pack["table4_peers"]["rows"] if r["ticker"] == "P1"][0]
+        self.assertIn("нет цены P1 в --price: последняя цена из файла не подставляется", p1["ev_oi"]["refusal"])
+        self.assertIn("нет цены P1 в --price: последняя цена из файла не подставляется", p1["pe"]["refusal"])
 
 
 # ====================================================================================== таблица 5: собственный множитель
@@ -740,9 +773,11 @@ class TestOwnMultiple(Base):
 
 # ====================================================================================== --oneoff и вход
 class TestOneoffAndInput(Base):
-    def write_oneoff(self, items):
+    COVERED = ["2025-03-31", "2025-06-30", "2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"]
+
+    def write_oneoff(self, items, covered=None):
         with open(self.w.oneoff, "w", encoding="utf-8") as fh:
-            json.dump({"items": items}, fh)
+            json.dump({"covered_quarters": self.COVERED if covered is None else covered, "items": items}, fh)
 
     def prep(self):
         self.w.company("X")
@@ -775,10 +810,15 @@ class TestOneoffAndInput(Base):
                 self.assertEqual(rc, 2)
                 self.assertIsNone(pack)
 
-    def test_an_empty_oneoff_file_is_not_the_same_as_no_oneoff(self):
+    def test_an_empty_covered_list_is_not_accepted_and_an_empty_items_list_means_checked_none(self):
         self.prep()
+        self.write_oneoff([], covered=[])
+        self.assertEqual(self.w.run(extra=["--oneoff", self.w.oneoff])[0], 2, "пустой covered_quarters -- это не «всё проверено»")
         self.write_oneoff([])
-        self.assertEqual(self.w.run(extra=["--oneoff", self.w.oneoff])[0], 2)
+        rc, pack, md, err = self.w.run(extra=["--oneoff", self.w.oneoff])
+        self.assertEqual(rc, 0, "items пуст, но кварталы названы проверенными: «разовых нет»")
+        r = pack["table2_quarters"]["rows"][-1]
+        self.assertTrue(ok_(r["oi_ex_oneoff"]) and r["oi_ex_oneoff"]["oneoff_checked_none"])
 
     def test_oneoff_column_is_reported_minus_the_amount_and_the_plain_columns_are_untouched(self):
         self.prep()
@@ -856,6 +896,334 @@ class TestOneoffAndInput(Base):
         self.assertTrue(any("нет факта" in r for r in reasons))
         self.assertTrue(all(r["where"] for r in pack["refusals"]))
         self.assertIn("## Отказы (%d)" % len(pack["refusals"]), md)
+
+    def test_a_file_without_covered_quarters_is_not_accepted_in_every_shape(self):
+        for body in ({"items": [self.good()]}, [self.good()], {"items": []}, {"ticker": "X", "items": [self.good()]}):
+            with self.subTest(body=str(body)[:50]):
+                self.setUp()
+                self.prep()
+                with open(self.w.oneoff, "w", encoding="utf-8") as fh:
+                    json.dump(body, fh)
+                rc, pack, md, err = self.w.run(extra=["--oneoff", self.w.oneoff])
+                self.assertEqual(rc, 2)
+                self.assertIsNone(pack, "файл без covered_quarters не принимается: ничего не пишется")
+                self.assertIn("covered_quarters", err)
+
+    def test_a_malformed_covered_list_is_not_accepted(self):
+        for cov in ([], ["Q3 2026"], ["2026-09-30", "2026-09-30"], "2026-09-30", ["2026-02-30"], [20260930]):
+            with self.subTest(cov=cov):
+                self.setUp()
+                self.prep()
+                self.write_oneoff([], covered=cov)
+                rc, pack, md, err = self.w.run(extra=["--oneoff", self.w.oneoff])
+                self.assertEqual(rc, 2)
+                self.assertIsNone(pack)
+
+    def test_an_item_for_a_quarter_the_author_did_not_mark_as_checked_is_refused(self):
+        self.prep()
+        self.write_oneoff([self.good(quarter="2026-09-30")], covered=["2026-06-30"])
+        rc, pack, md, err = self.w.run(extra=["--oneoff", self.w.oneoff])
+        self.assertEqual(rc, 2)
+        self.assertIn("covered_quarters", err)
+
+    def test_covered_quarter_without_items_is_checked_none_and_uncovered_quarter_is_a_refusal_never_a_zero(self):
+        self.prep()
+        self.write_oneoff([self.good()], covered=["2026-06-30", "2026-09-30"])
+        rc, pack, md, err = self.w.run(extra=["--oneoff", self.w.oneoff])
+        self.assertEqual(rc, 0)
+        rows = {r["period_end"]: r for r in pack["table2_quarters"]["rows"]}
+        self.assertAlmostEqual(rows["2026-09-30"]["oi_ex_oneoff"]["value"], 300 - 150)
+        q2 = rows["2026-06-30"]["oi_ex_oneoff"]
+        self.assertTrue(ok_(q2))
+        self.assertAlmostEqual(q2["value"], 300)
+        self.assertTrue(q2["oneoff_checked_none"] and q2["oneoff_count"] == 0, "квартал в списке без записей = «проверено, разовых нет»")
+        for pe in ("2026-03-31", "2025-12-31"):
+            for k in ("oi_ex_oneoff", "margin_ex_oneoff"):
+                c = rows[pe][k]
+                self.assertNotIn("value", c, "квартал вне списка: не 300 − 0, а отказ (%s %s)" % (pe, k))
+                self.assertEqual(c["refusal"], "разовые суммы за квартал не проверены")
+        self.assertIn("проверено, разовых нет", md)
+        self.assertIn("разовые суммы за квартал не проверены", md)
+
+
+# ====================================================================================== #1405: доработка report_pack
+
+
+class TestIssue1405PriceDate(Base):
+    def prices_run(self, prices, **kw):
+        self.w.company("X")
+        self.w.company("P1", spec={"eps_diluted": lambda i, pe: 0.5})
+        self.w.prices("X")
+        self.w.peers_layer({"X": ["P1"]})
+        return self.w.run(prices=prices, **kw)
+
+    def raw(self, *price_args):
+        self.w.company("X")
+        self.w.peers_layer({"X": []})
+        args = ["--ticker", "X", "--as-of", AS_OF, "--out-dir", self.w.out, "--quarterly-dir", self.w.v2, "--quarterly-dir-v1", self.w.v1, "--prices-dir", self.w.px,
+                "--peers-dir", self.w.peers, "--override", self.w.override, "--price-source", "т"]
+        for p in price_args:
+            args += ["--price", p]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = RP.main(args)
+        return rc, err.getvalue()
+
+    def test_a_price_without_a_date_or_with_a_bad_or_later_date_is_not_accepted_and_nothing_is_written(self):
+        for bad in ("X=100", "X=100@", "X=100@2026-13-01", "X=100@вчера", "X=100@2026-12-29", "X=100@2027-01-02"):
+            with self.subTest(bad=bad):
+                rc, err = self.raw(bad)
+                self.assertEqual(rc, 2)
+                self.assertIn("дат", err)
+                self.assertFalse(os.path.exists(os.path.join(self.w.out, "X_%s_pack.json" % AS_OF)))
+
+    def test_a_price_dated_exactly_on_as_of_is_accepted(self):
+        rc, err = self.raw("X=100@%s" % AS_OF)
+        self.assertEqual(rc, 0, err)
+
+    def test_the_price_date_is_printed_in_the_company_row_and_stored(self):
+        rc, pack, md, err = self.prices_run({"X": "100@2026-12-26", "P1": "50@2026-12-27"})
+        self.assertEqual(rc, 0)
+        rows = {r["ticker"]: r for r in pack["table4_peers"]["rows"]}
+        self.assertEqual((rows["X"]["price_date"], rows["P1"]["price_date"]), ("2026-12-26", "2026-12-27"))
+        self.assertEqual(pack["meta"]["price_dates"], {"X": "2026-12-26", "P1": "2026-12-27"})
+        lines = {l.split("|")[1].strip(): l for l in md.splitlines() if l.startswith("| X ") or l.startswith("| P1 ")}
+        self.assertIn("100.0 на 2026-12-26", lines["X (эта компания)"])
+        self.assertIn("50.0 на 2026-12-27", lines["P1"])
+
+    def test_a_price_older_than_five_days_is_flagged_in_its_row_and_five_days_is_not(self):
+        rc, pack, md, err = self.prices_run({"X": "100@2026-12-23", "P1": "50@2026-12-22"})       # 5 и 6 дней до 2026-12-28
+        rows = {r["ticker"]: r for r in pack["table4_peers"]["rows"]}
+        self.assertIsNone(rows["X"]["price_flag"], "ровно 5 дней -- флага нет")
+        self.assertIn("6 дн.", rows["P1"]["price_flag"])
+        line = [l for l in md.splitlines() if l.startswith("| P1 ")][0]
+        self.assertIn("⚑", line)
+        self.assertIn("2026-12-22", line)
+        self.assertNotIn("⚑", [l for l in md.splitlines() if l.startswith("| X (эта")][0].split("|")[3], "у свежей цены в ячейке цены флага нет")
+
+    def test_the_own_stale_price_is_flagged_in_table_five_and_in_meta(self):
+        rc, pack, md, err = self.prices_run({"X": "100@2026-12-18", "P1": "50@2026-12-28"})
+        self.assertIn("10 дн.", pack["meta"]["price_flag"])
+        self.assertIn("10 дн.", pack["table5_own_multiple"]["today"]["price_flag"])
+        self.assertEqual(pack["table5_own_multiple"]["today"]["price_date"], "2026-12-18")
+
+
+class TestIssue1405CombinedInvestments(Base):
+    PARTS = {"short_term_debt_securities": lambda i, pe: 30 if pe == "2026-09-30" else None,
+             "short_term_equity_securities": lambda i, pe: 70 if pe == "2026-09-30" else None}
+    NO_STI = lambda self: (lambda i, pe: Refuse("нет факта на конец периода") if pe == "2026-09-30" else 100)
+
+    def spec(self, **kw):
+        sp = dict(self.PARTS)
+        sp["short_term_investments"] = self.NO_STI()
+        sp.update(kw)
+        return sp
+
+    @staticmethod
+    def own_accn(fields, i, pe):
+        for f in ("short_term_debt_securities", "short_term_equity_securities"):
+            if f in fields:
+                fields[f]["accn"] = "0000000009-26-00000%d" % (1 if f.endswith("securities") and "debt" in f else 2)
+                fields[f]["accns"] = [fields[f]["accn"]]
+
+    def cash_row(self, pack):
+        return [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Деньги с краткосрочными вложениями"][0]
+
+    def test_two_lines_are_summed_into_cash_with_a_flag_and_both_accessions(self):
+        rc, pack, md, err = self.basic(spec=self.spec(), extra_cell=self.own_accn)
+        r = self.cash_row(pack)
+        self.assertAlmostEqual(r["last4"]["value"], 500 + (30 + 70))
+        self.assertEqual(r["flag_last4"], "вложения сложены из двух строк")
+        self.assertIsNone(r["flag_prev4"], "год назад вложения были одной строкой: флага нет")
+        self.assertIn("0000000009-26-000001", r["last4"]["accns"])
+        self.assertIn("0000000009-26-000002", r["last4"]["accns"])
+        line = [l for l in md.splitlines() if l.startswith("| Деньги с краткосрочными")][0]
+        self.assertIn("⚑ вложения сложены из двух строк", line)
+
+    def test_one_of_the_two_lines_is_a_refusal_naming_the_missing_line_and_is_never_summed_alone(self):
+        for have, lack in (("short_term_debt_securities", "short_term_equity_securities"), ("short_term_equity_securities", "short_term_debt_securities")):
+            with self.subTest(lack=lack):
+                self.setUp()
+                sp = self.spec()
+                sp[lack] = lambda i, pe: None
+                rc, pack, md, err = self.basic(spec=sp)
+                c = self.cash_row(pack)["last4"]
+                self.assertNotIn("value", c)
+                self.assertIn(lack, c["refusal"])
+                self.assertIn("не сложены", c["refusal"])
+                self.assertNotIn(" 530", md)
+
+    def test_a_non_dollar_line_counts_as_unreadable_and_the_sum_is_refused(self):
+        def eur(fields, i, pe):
+            if "short_term_equity_securities" in fields:
+                fields["short_term_equity_securities"]["unit"] = "EUR"
+        rc, pack, md, err = self.basic(spec=self.spec(), extra_cell=eur)
+        c = self.cash_row(pack)["last4"]
+        self.assertNotIn("value", c)
+        self.assertIn("short_term_equity_securities", c["refusal"])
+
+    def test_the_real_investments_line_wins_and_the_two_lines_are_not_added_on_top(self):
+        sp = {"short_term_investments": lambda i, pe: 100, "short_term_debt_securities": lambda i, pe: 1000, "short_term_equity_securities": lambda i, pe: 2000}
+        rc, pack, md, err = self.basic(spec=sp)
+        r = self.cash_row(pack)
+        self.assertAlmostEqual(r["last4"]["value"], 600)
+        self.assertIsNone(r["flag_last4"])
+
+    def test_the_peer_row_uses_the_summed_investments_in_ev_and_carries_the_flag(self):
+        self.w.company("X")
+        self.w.prices("X")
+        self.w.company("P1", spec=self.spec())
+        self.w.peers_layer({"X": ["P1"]})
+        rc, pack, md, err = self.w.run(prices={"X": 100, "P1": 50})
+        p1 = [r for r in pack["table4_peers"]["rows"] if r["ticker"] == "P1"][0]
+        self.assertAlmostEqual(p1["ev_oi"]["value"], (50 * 1000 + 300 - (500 + 100)) / (4 * 300), places=12)
+        self.assertEqual(p1["cash_flag"], "вложения сложены из двух строк")
+        self.assertIn("⚑ вложения сложены из двух строк", [l for l in md.splitlines() if l.startswith("| P1 ")][0])
+
+
+def no_debt_line(fields, i, pe):
+    fields["debt_total"] = {"refusal": {"field": "debt_total", "quarter": pe, "name": "no_debt_line_on_balance", "state": "no_debt_line_on_balance",
+                                        "reason": "на лицевой странице баланса нет ни одной строки долга"}}
+
+
+class TestIssue1405NoDebtLine(Base):
+    def setUp(self):
+        super().setUp()
+        self.w.company("X")
+        self.w.prices("X")
+
+    def peer(self, spec=None, cell=no_debt_line, price=50):
+        self.w.company("P1", spec=spec if spec is not None else {"debt_total": lambda i, pe: None}, extra_cell=cell)
+        self.w.peers_layer({"X": ["P1"]})
+        rc, pack, md, err = self.w.run(prices={"X": 100, "P1": price})
+        return [r for r in pack["table4_peers"]["rows"] if r["ticker"] == "P1"][0], pack, md
+
+    def test_no_debt_line_gives_the_separate_number_with_the_flag_and_the_debt_cell_stays_a_refusal(self):
+        p1, pack, md = self.peer()
+        self.assertNotIn("value", p1["ev_oi"], "число с долгом не выдаётся")
+        self.assertNotIn("считаю без долга", p1["ev_oi"]["refusal"], "текст «считаю без долга» без числа больше не печатается")
+        v = p1["ev_oi_no_debt"]
+        self.assertAlmostEqual(v["value"], (50 * 1000 - (500 + 100)) / (4 * 300), places=12)
+        self.assertEqual(v["flag"], "на балансе нет строк долга, долг в расчёт не вошёл")
+        self.assertTrue(v["accns"], "у числа есть accession")
+        line = [l for l in md.splitlines() if l.startswith("| P1 ")][0]
+        self.assertIn("41.2×", line)
+        self.assertIn("⚑ на балансе нет строк долга, долг в расчёт не вошёл", line)
+
+    def test_own_company_without_debt_lines_keeps_the_debt_field_a_refusal_in_table_three(self):
+        self.setUp()
+        self.w.company("X", spec={"debt_total": lambda i, pe: None}, extra_cell=no_debt_line)
+        self.w.peers_layer({"X": []})
+        rc, pack, md, err = self.w.run()
+        debt = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"].startswith("Долг")][0]
+        self.assertNotIn("value", debt["last4"], "в самом поле долга остаётся отказ, ноль не подставляется")
+        own = pack["table4_peers"]["rows"][0]
+        self.assertAlmostEqual(own["ev_oi_no_debt"]["value"], (100 * 1000 - 600) / 1200, places=12)
+
+    def test_an_unknown_debt_is_not_called_a_missing_debt_line(self):
+        def unknown(fields, i, pe):
+            fields["debt_total"] = {"refusal": {"field": "debt_total", "quarter": pe, "reason": "нет факта на конец периода (ни полного долга, ни его частей)"}}
+        p1, pack, md = self.peer(cell=unknown)
+        self.assertIsNone(p1["ev_oi_no_debt"], "«на балансе нет строк долга» -- утверждение об отчёте; без пометки в данных его не делаем")
+        self.assertNotIn("на балансе нет строк долга", json.dumps(p1, ensure_ascii=False))
+
+    def test_a_company_with_a_debt_number_has_no_no_debt_number(self):
+        p1, pack, md = self.peer(spec={}, cell=None)
+        self.assertIsNone(p1["ev_oi_no_debt"])
+        self.assertTrue(ok_(p1["ev_oi"]))
+
+    def test_cap_not_above_cash_and_a_loss_are_named_refusals_not_numbers(self):
+        p1, pack, md = self.peer(price=0.1)
+        self.assertNotIn("value", p1["ev_oi_no_debt"])
+        self.assertIn("не больше денег", p1["ev_oi_no_debt"]["refusal"])
+        self.setUp()
+        p1, pack, md = self.peer(spec={"debt_total": lambda i, pe: None, "operating_income": lambda i, pe: -10})
+        self.assertTrue(p1["ev_oi_no_debt"].get("loss"))
+        self.assertNotIn("value", p1["ev_oi_no_debt"])
+
+
+class TestIssue1405PeTwoWays(Base):
+    def run_with_eps(self, e):
+        spec = {"eps_diluted": lambda i, pe: e} if e is not None else {}
+        self.w.company("X", spec=spec)
+        self.w.prices("X")
+        self.w.peers_layer({"X": []})
+        return self.w.run()
+
+    def test_both_numbers_are_shown_with_formulas_and_the_difference_is_the_ratio_minus_one(self):
+        rc, pack, md, err = self.run_with_eps(0.2)
+        tw = pack["table5_own_multiple"]["pe_two_ways"]
+        self.assertAlmostEqual(tw["by_shares"]["value"], 100 * 1000 / 800, places=12)
+        self.assertAlmostEqual(tw["by_eps"]["value"], 100 / (4 * 0.2), places=12)
+        self.assertAlmostEqual(tw["diff"]["value"], 0.0, places=12)
+        self.assertIsNone(tw["flag"])
+        self.assertIn("прибыли на акцию", tw["by_eps_formula"])
+        self.assertIn("число", tw["by_shares_formula"].lower() + " число")
+        for f in (tw["by_eps_formula"], tw["by_shares_formula"]):
+            self.assertIn(f, md)
+        self.assertIn("по прибыли на акцию: 125.0×", md)
+        self.assertIn("по числу акций: 125.0×", md)
+
+    def test_difference_above_two_percent_is_flagged_in_either_direction_and_two_percent_or_less_is_not(self):
+        for e, flagged in ((0.2039, False), (0.2042, True), (0.195, True), (0.2, False)):
+            with self.subTest(eps=e):
+                self.setUp()
+                rc, pack, md, err = self.run_with_eps(e)
+                tw = pack["table5_own_multiple"]["pe_two_ways"]
+                self.assertAlmostEqual(tw["diff"]["value"], 5 * e - 1, places=9)
+                self.assertEqual(tw["flag"] is not None, flagged)
+                self.assertEqual("⚑ два способа расходятся" in md, flagged)
+
+    def test_when_one_number_is_missing_the_difference_is_a_refusal_and_not_a_flag(self):
+        rc, pack, md, err = self.run_with_eps(None)
+        tw = pack["table5_own_multiple"]["pe_two_ways"]
+        self.assertFalse(ok_(tw["by_eps"]))
+        self.assertNotIn("value", tw["diff"])
+        self.assertIn("сравнить нельзя", tw["diff"]["refusal"])
+        self.assertIsNone(tw["flag"])
+
+
+class TestIssue1405SmallPercentAndRevenueRule(Base):
+    def test_a_number_below_a_tenth_of_a_percent_is_printed_with_two_decimals_and_never_as_minus_zero_point_zero(self):
+        self.assertEqual(RP.f_pct(-0.0004), "-0.04 %")
+        self.assertEqual(RP.f_pct(0.00099), "0.10 %")
+        self.assertEqual(RP.f_pct(0.001), "0.1 %", "ровно 0,1 -- один знак, как у всех")
+        self.assertEqual(RP.f_pct(0.123), "12.3 %")
+        self.assertEqual(RP.f_pct(-0.0000001), "0.00 %", "округляется в ноль -- «-0.00» не печатается")
+        self.assertEqual(RP.f_pp(-0.0004), "-0.04 п.п.")
+        self.assertEqual(RP.f_pp(-0.0123), "-1.2 п.п.")
+
+    def test_the_company_with_a_margin_near_zero_prints_it_with_two_decimals_in_the_tables(self):
+        rc, pack, md, err = self.basic(spec={"operating_income": lambda i, pe: -0.5})
+        r = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Операционная маржа за 4 квартала"][0]
+        self.assertTrue(-0.001 < r["last4"]["value"] < 0)
+        line = [l for l in md.splitlines() if l.startswith("| Операционная маржа за 4 квартала")][0]
+        self.assertIn("-0.04 %", line)
+        self.assertNotIn("-0.0 %", md)
+
+    def test_revenue_not_above_zero_is_the_same_plain_refusal_for_the_last_and_the_previous_four_quarters(self):
+        for name, fn in (("last4", lambda i, pe: 0 if i >= 27 else 1000 + 10 * i), ("prev4", lambda i, pe: 0 if 23 <= i <= 26 else 1000 + 10 * i)):
+            with self.subTest(window=name):
+                self.setUp()
+                rc, pack, md, err = self.basic(spec={"revenue": fn})
+                rows = {x["metric"]: x for x in pack["table3_last4_vs_prev4"]["rows"]}
+                m, g = rows["Операционная маржа за 4 квартала"], rows["Выручка за 4 квартала и её рост"]
+                bad = m["last4" if name == "last4" else "prev4"]
+                self.assertNotIn("value", bad)
+                self.assertFalse(bad.get("loss"), "убытком называется отрицательная ПРИБЫЛЬ, а не нулевая выручка")
+                self.assertIn("выручка", bad["refusal"])
+                self.assertNotIn("убыток", bad["refusal"])
+                self.assertEqual(sorted(k for k in bad if k != "accns"), ["refusal"], "в окнах одинаковая форма ячейки")
+                if name == "prev4":
+                    self.assertFalse(g["change"].get("loss"))
+                    self.assertNotIn("value", g["change"])
+                line = [l for l in md.splitlines() if l.startswith("| Операционная маржа за 4 квартала")][0]
+                self.assertNotIn("убыток", line)
+
+    def test_a_negative_profit_is_still_the_word_loss(self):
+        rc, pack, md, err = self.basic(spec={"net_income": lambda i, pe: -50})
+        r = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Свободные деньги ÷ чистая прибыль"][0]
+        self.assertTrue(r["last4"].get("loss") and r["prev4"].get("loss"))
 
 
 if __name__ == "__main__":

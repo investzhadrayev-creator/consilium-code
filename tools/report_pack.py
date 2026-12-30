@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """Таблицы для глубокого отчёта по одной компании из данных, которые уже лежат в хранилище (issue #1401).
 
-    python3 tools/report_pack.py --ticker META --as-of 2026-12-28 --price META=729.11 --price GOOGL=290.16 ...
-        --price-source "текст" [--oneoff файл.json] [--out-dir Reports/pack]
+    python3 tools/report_pack.py --ticker META --as-of 2026-12-28 --price META=729.11@2026-12-28 --price GOOGL=282.49@2026-12-18 ...
+        --price-source "текст" [--peers A,B,C --peers-source "текст"] [--oneoff файл.json] [--out-dir Reports/pack]
         [--quarterly-dir Reports/quarterly_long_v2] [--quarterly-dir-v1 Reports/quarterly_long]
         [--prices-dir Reports/prices_long] [--peers-dir Reports/peers] [--override config/peers_override.csv]
 
@@ -43,12 +43,13 @@ FILE_RE = re.compile(r"^(?P<t>.+?)_(?P<d>\d{4}-\d{2}-\d{2})(?:_r(?P<r>\d+))?\.js
 PEERS_RE = re.compile(r"^PEERS_(?P<d>\d{4}-\d{2}-\d{2})(?:_v(?P<v>\d+))?\.json$")
 
 QGAP_MIN, QGAP_MAX = 70, 110        # дней между концами соседних кварталов (13 недель = 91; 52/53-недельные годы -- 84..98)
+PRICE_STALE_DAYS = 5                # цена старше даты отчёта больше чем на столько календарных дней -- флаг в строке компании
+PE_DIFF_FLAG = 0.02                 # два способа «цена ÷ прибыль» расходятся больше чем на 2 % -- флаг
 STALE_MAX_DAYS = 170                # самые свежие известные 4 квартала не старше стольких дней до даты цены
 FY_SHOWN = 6                        # полных финансовых лет в таблице 1
 YEARS_BACK = 5
 TOOL = "tools/report_pack.py"
-FORMULA_ROIC = ("операционная прибыль за 4 квартала ÷ (все активы − краткосрочные обязательства) на конец последнего квартала; "
-                "деньги из капитала НЕ вычитаются (так в отчётах NVDA и META)")
+FORMULA_ROIC = "операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются"
 FORMULA_MULT_HIST = ("(цена закрытия на дату × число разводнённых акций в базе сплита этой даты) ÷ чистая прибыль за 4 квартала, "
                      "известных на эту дату (first_filed не позже даты цены)")
 
@@ -121,12 +122,55 @@ def pick_quarterly(ticker, as_of, v2_dir, v1_dir):
     return None, None, "; ".join(notes)
 
 
+INV_PARTS = ("short_term_debt_securities", "short_term_equity_securities")
+INV_FLAG = "вложения сложены из двух строк"
+
+
+def _usd_part(q, f):
+    """-> (значение | None, причина | None). Строки бумаг нет в core2_cards.MONEY, поэтому валюту проверяем здесь сами: не USD -- не число."""
+    v = C.val(q, f)
+    c = (q.get("fields") or {}).get(f)
+    if v is not None and isinstance(c, dict) and c.get("unit") != "USD":
+        return None, "единица %s, не USD" % c.get("unit")
+    return v, (None if v is not None else C.why(q, f))
+
+
+def fold_investments(q):
+    """short_term_investments в отказе, но есть строки долговых и (или) акционерных бумаг того же квартала (NVDA). Обе строки есть -- ячейка
+    вложений = их сумма с пометкой combined_from (accession обеих строк). Есть одна -- отказ с причиной, какой строки нет. Нет ни одной --
+    ячейка остаётся как в файле. Исходный квартал не меняется: возвращается копия."""
+    if C.val(q, "short_term_investments") is not None:
+        return q
+    (a, wa), (b, wb) = (_usd_part(q, f) for f in INV_PARTS)
+    if a is None and b is None:
+        return q
+    pe = q["period_end"]
+    if a is not None and b is not None:
+        cell = {"value": a + b, "unit": "USD", "combined_from": list(INV_PARTS), "period_end": pe,
+                "accns": sorted(set(C.accns(q, INV_PARTS[0]) + C.accns(q, INV_PARTS[1])))}
+    else:
+        have, lack = (INV_PARTS[0], INV_PARTS[1]) if a is not None else (INV_PARTS[1], INV_PARTS[0])
+        lack_why = wb if a is not None else wa
+        cell = {"refusal": {"field": "short_term_investments", "quarter": pe,
+                            "reason": "краткосрочные вложения за %s: %s; есть только строка %s, строки %s нет (%s): вложения не сложены, одна строка вместо суммы не берётся"
+                                      % (pe, C.why(q, "short_term_investments"), have, lack, lack_why)}}
+    out = dict(q)
+    out["fields"] = dict(q.get("fields") or {})
+    out["fields"]["short_term_investments"] = cell
+    return out
+
+
+def investments_combined(q):
+    c = (q.get("fields") or {}).get("short_term_investments")
+    return isinstance(c, dict) and bool(c.get("combined_from"))
+
+
 def quarters_of(j, as_of):
     by = {}
     for q in j.get("quarters") or []:
         pe = q.get("period_end") if isinstance(q, dict) else None
         if isinstance(pe, str) and DATE_RE.match(pe) and pe <= as_of:
-            by[pe] = q
+            by[pe] = fold_investments(q)
     return [by[k] for k in sorted(by)]
 
 
@@ -177,11 +221,14 @@ def acc_of(*cells):
     return [a for c in cells if is_ok(c) for a in c.get("accns", [])]
 
 
-def ratio(a, b, num_name, den_name, positive_den=True):
-    """a / b; отказ любой части -- отказ. Знаменатель не положителен -- «убыток» (для прибыли) или отказ."""
+def ratio(a, b, num_name, den_name, revenue_den=False):
+    """a / b; отказ любой части -- отказ. Знаменатель не положителен: прибыль -- «убыток»; выручка (revenue_den) -- обычный отказ,
+    потому что убытком называется отрицательная ПРИБЫЛЬ, а не выручка. Правило одно для последних и предыдущих 4 кварталов."""
     if not (is_ok(a) and is_ok(b)):
         return no(refuse_from(a, b))
-    if b["value"] <= 0 if positive_den else b["value"] == 0:
+    if b["value"] <= 0:
+        if revenue_den:
+            return no("%s за 4 квартала не положительна: отношение не считается" % den_name, accns=acc_of(a, b))
         return loss("%s за 4 квартала не положительна: отношение не считается" % den_name, accns=acc_of(a, b))
     return ok(a["value"] / b["value"], acc_of(a, b))
 
@@ -271,7 +318,7 @@ def table_fy(qs):
 
 
 # ---------------------------------------------------------------------------------------------- таблица 2
-def table_q8(qs, oneoff):
+def table_q8(qs, oneoff, covered=None):
     by_end = {q["period_end"]: q for q in qs}
     rows = []
     adj = {}
@@ -303,20 +350,23 @@ def table_q8(qs, oneoff):
                "operating_income": oic, "margin": margin}
         if oneoff is not None:
             items = adj.get(pe, [])
-            if not is_ok(oic):
+            if pe not in (covered or []):
+                row["oi_ex_oneoff"] = no("разовые суммы за квартал не проверены")
+                row["margin_ex_oneoff"] = no("разовые суммы за квартал не проверены")
+            elif not is_ok(oic):
                 row["oi_ex_oneoff"] = no(oic["refusal"])
                 row["margin_ex_oneoff"] = no(oic["refusal"])
             else:
                 s = sum(i["amount_pretax"] for i in items)
                 srcs = [i["source"] for i in items]
                 row["oi_ex_oneoff"] = ok(oic["value"] - s, oic["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
-                                         oneoff_total=s, oneoff_sources=srcs, oneoff_count=len(items))
+                                         oneoff_total=s, oneoff_sources=srcs, oneoff_count=len(items), oneoff_checked_none=not items)
                 row["margin_ex_oneoff"] = (ok(row["oi_ex_oneoff"]["value"] / rev, row["oi_ex_oneoff"]["accns"])
                                            if rev is not None and rev > 0 else no("выручка не положительна или не прочитана: маржа не определена"))
         rows.append(row)
-    return {"rows": rows, "has_oneoff": oneoff is not None,
+    return {"rows": rows, "has_oneoff": oneoff is not None, "oneoff_covered_quarters": covered,
             "formula": "рост = выручка квартала ÷ выручка того же квартала год назад − 1; маржа = операционная прибыль ÷ выручка; "
-                       "без разовых = операционная прибыль − сумма разовых до налога (из --oneoff)"}
+                       "без разовых = операционная прибыль − сумма разовых до налога (из --oneoff); квартал вне covered_quarters файла — отказ «не проверены»"}
 
 
 # ---------------------------------------------------------------------------------------------- таблица 3
@@ -345,14 +395,13 @@ def table_4v4(qs, own_price_note=None):
     cx0, cx1 = S("capex")
     fcf0, fcf1 = fcf_cell(ocf0, cx0), fcf_cell(ocf1, cx1)
     rows = t["rows"]
-    growth = (ratio(rev0, rev1, "выручка", "выручка предыдущих 4 кварталов") if is_ok(rev0) and is_ok(rev1) else no(refuse_from(rev0, rev1)))
+    growth = ratio(rev0, rev1, "выручка", "выручка предыдущих 4 кварталов", revenue_den=True)
     if is_ok(growth):
         growth = ok(rev0["value"] / rev1["value"] - 1, growth["accns"])
     rows.append({"metric": "Выручка за 4 квартала и её рост", "formula": "выручка 4 кварталов ÷ выручка предыдущих 4 кварталов − 1",
                  "last4": rev0, "prev4": rev1, "change": growth, "change_kind": "pct"})
-    m0, m1 = ratio(oi0, rev0, "операционная прибыль", "выручка"), ratio(oi1, rev1, "операционная прибыль", "выручка")
-    if not is_ok(m0) and m0.get("loss"):
-        m0 = no(m0["refusal"].replace("убыток: ", ""))      # убыточная выручка -- не «убыток»: убытком называется отрицательная ПРИБЫЛЬ
+    m0 = ratio(oi0, rev0, "операционная прибыль", "выручка", revenue_den=True)
+    m1 = ratio(oi1, rev1, "операционная прибыль", "выручка", revenue_den=True)
     mchg = ok(m0["value"] - m1["value"], acc_of(m0, m1)) if is_ok(m0) and is_ok(m1) else no(refuse_from(m0, m1))
     rows.append({"metric": "Операционная маржа за 4 квартала", "formula": "операционная прибыль ÷ выручка (суммы за 4 квартала); изменение в процентных пунктах",
                  "last4": m0, "prev4": m1, "change": mchg, "change_kind": "pp"})
@@ -384,11 +433,12 @@ def table_4v4(qs, own_price_note=None):
         a, b = level_cell(q, "cash"), level_cell(q, "short_term_investments")
         if not (is_ok(a) and is_ok(b)):
             return no(refuse_from(a, b))
-        return ok(a["value"] + b["value"], acc_of(a, b), quarter=q["period_end"])
+        return ok(a["value"] + b["value"], acc_of(a, b), quarter=q["period_end"], **({"flag": INV_FLAG} if investments_combined(q) else {}))
     c0 = cash_sti(qs[-1])
     c1 = cash_sti(qy) if (qy and not qy_gap) else no(qy_gap or "нет квартала годом раньше")
     rows.append({"metric": "Деньги с краткосрочными вложениями", "formula": "деньги + краткосрочные вложения на конец квартала (нет любого слагаемого — отказ, не ноль)",
                  "last4": c0, "prev4": c1,
+                 "flag_last4": c0.get("flag") if is_ok(c0) else None, "flag_prev4": c1.get("flag") if is_ok(c1) else None,
                  "change": ok(c0["value"] - c1["value"], acc_of(c0, c1)) if is_ok(c0) and is_ok(c1) else no(refuse_from(c0, c1)), "change_kind": "money"})
     # число акций: последний квартал окна с данными и квартал ровно год назад от него
     sh = None
@@ -412,19 +462,9 @@ def table_4v4(qs, own_price_note=None):
     rows.append({"metric": "Число разводнённых акций (среднее за квартал) и изменение за год",
                  "formula": "последний из 4 кварталов, где число акций есть; сравнение с кварталом ровно год назад; база сплита — на дату файла",
                  "last4": s0, "prev4": s1, "change": schg, "change_kind": "pct_shares"})
-    # отдача на капитал
-    a_, l_ = None, None
-    roic = None
-    if all(isinstance((qs[-1].get("fields") or {}).get(k), dict) for k in ("total_assets", "current_liabilities")):
-        a_, l_ = level_cell(qs[-1], "total_assets"), level_cell(qs[-1], "current_liabilities")
-        if is_ok(a_) and is_ok(l_) and is_ok(oi0):
-            cap = a_["value"] - l_["value"]
-            roic = ok(oi0["value"] / cap, acc_of(oi0, a_, l_), capital=cap) if cap > 0 else no("капитал (активы − краткосрочные обязательства) не положителен")
-        else:
-            roic = no(refuse_from(oi0, a_, l_))
-    else:
-        roic = no("в квартальном хранилище нет полей «все активы» и «краткосрочные обязательства» (читаются только: %s): капитал не из чего собрать, число не выдаётся"
-                  % ", ".join(sorted((qs[-1].get("fields") or {}).keys())))
+    # отдача на капитал: поля капитала в хранилище нет, число не выдаётся; формула, которая будет, названа в тексте отказа
+    roic = no("в квартальном хранилище нет поля капитала (читаются только: %s): число не выдаётся; будет считаться так: %s"
+              % (", ".join(sorted((qs[-1].get("fields") or {}).keys())), FORMULA_ROIC))
     rows.append({"metric": "Отдача на капитал", "formula": FORMULA_ROIC, "last4": roic, "prev4": None, "change": None, "change_kind": "pct"})
     return t
 
@@ -444,9 +484,12 @@ def read_peers_layer(peers_dir, as_of):
         return json.load(fh), os.path.basename(best[1])
 
 
-def resolve_peers(ticker, as_of, override, peers_dir):
+def resolve_peers(ticker, as_of, override, peers_dir, cli=None, cli_source=None):
     """-> {"names": [...], "missing": {тикер: причина}, "source": str | None, "refusal": str | None}.
-    Закреплённый список из config/peers_override.csv; компании там нет -- свежий слой peers (core2_cards.peer_lists)."""
+    Порядок: --peers (с обязательным --peers-source) главнее всего; затем закреплённый список из config/peers_override.csv;
+    компании там нет -- свежий слой peers (core2_cards.peer_lists)."""
+    if cli:
+        return {"names": list(cli), "missing": {}, "source": "--peers (главнее закреплённого и слоя peers): %s" % cli_source.strip(), "refusal": None}
     o = (override or {}).get(ticker)
     if o and o.get("set"):
         return {"names": list(o["set"]), "missing": dict(o.get("missing") or {}), "source": "config/peers_override.csv: закреплено оператором (set)", "refusal": None}
@@ -495,9 +538,32 @@ def _mcell(m, key, accn_key=None, accns=None):
     return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")])
 
 
+NO_DEBT_FLAG = "на балансе нет строк долга, долг в расчёт не вошёл"
+
+
+def no_debt_multiple(m, qs):
+    """(капитализация − деньги с краткосрочными вложениями) ÷ операционная прибыль за 4 квартала, когда на балансе нет строк долга.
+    Нет цены, акций, денег, вложений или положительной прибыли -- отказ. Долг в формуле НЕ участвует, и флаг это говорит."""
+    if m.get("cap") is None:
+        return no("нет капитализации: " + (m["why"].get("cap") or "причина не записана"))
+    cash, sti = C.val(qs[-1], "cash"), C.val(qs[-1], "short_term_investments")
+    if cash is None or sti is None:
+        return no("нет %s в последнем квартале" % " и ".join(n for n, v in (("денег", cash), ("краткосрочных вложений", sti)) if v is None))
+    if m.get("oi_ttm") is None:
+        return no(m["why"].get("oi_ttm") or "нет операционной прибыли за 4 квартала")
+    if m["oi_ttm"] <= 0:
+        return loss("операционная прибыль за 4 квартала не положительна")
+    ev = m["cap"] - (cash + sti)
+    if ev <= 0:
+        return no("капитализация не больше денег с краткосрочными вложениями: отношение не определено")
+    accs = [x for x in (m["sources"].get("cap") or []) if not str(x).startswith("цена:")]
+    accs += C.accns(qs[-1], "cash") + C.accns(qs[-1], "short_term_investments") + (m["sources"].get("oi_ttm") or [])
+    return ok(ev / m["oi_ttm"], accs, flag=NO_DEBT_FLAG)
+
+
 def peer_row(t, a, cache, own=False):
     m, src, why = metrics_for(t, a, cache)
-    row = {"ticker": t, "own": own, "file": src}
+    row = {"ticker": t, "own": own, "file": src, "price_date": a.price_dates.get(t), "price_flag": price_flag(a, t)}
     if m is None:
         row.update(refusal=why, last_quarter=None)
         for k in ("growth_q", "growth_4q", "margin_q", "margin_4q", "ev_oi", "pe"):
@@ -530,6 +596,13 @@ def peer_row(t, a, cache, own=False):
         row["pe"] = loss("прибыль на акцию (или чистая прибыль) за 4 квартала не положительна")
     else:
         row["pe"] = _mcell(m, "pe_ttm")
+    row["ev_oi_no_debt"] = None
+    if dr.get("case") == C.DEBT_NO_LINE:
+        # (#1405 п.5) в поле долга остаётся отказ; отдельным числом -- (капитализация − деньги) ÷ операционная прибыль, с флагом
+        row["ev_oi_no_debt"] = no_debt_multiple(m, qs)
+        if not is_ok(row["ev_oi"]) and not row["ev_oi"].get("loss"):
+            row["ev_oi"]["refusal"] = row["ev_oi"]["refusal"].replace(", считаю без долга", ": стоимость предприятия с долгом не считается (число без долга — в отдельном столбце)")
+    row["cash_flag"] = INV_FLAG if investments_combined(qs[-1]) else None
     row["debt_flag"] = flag
     row["debt_case"] = dr.get("case")
     row["notes"] = list(m.get("notes") or [])
@@ -537,12 +610,13 @@ def peer_row(t, a, cache, own=False):
 
 
 def table_peers(a, own_ticker, cache):
-    pr = resolve_peers(own_ticker, a.as_of, a.override_data, a.peers_dir)
+    pr = resolve_peers(own_ticker, a.as_of, a.override_data, a.peers_dir, a.peers_cli, a.peers_source)
     t = {"peers_source": pr["source"], "rows": [peer_row(own_ticker, a, cache, own=True)], "peers_refusal": pr["refusal"], "missing_named": pr["missing"],
          "formulas": {"growth_q": "выручка квартала ÷ выручка того же квартала год назад − 1",
                       "growth_4q": "выручка 4 кварталов ÷ выручка предыдущих 4 кварталов − 1",
                       "margin": "операционная прибыль ÷ выручка (квартал; 4 квартала)",
                       "ev_oi": "(капитализация + долг − деньги с краткосрочными вложениями) ÷ операционная прибыль за 4 квартала; капитализация = цена из --price × разводнённые акции последнего квартала",
+         "ev_oi_no_debt": "только если на балансе нет строк долга: (капитализация − деньги с краткосрочными вложениями) ÷ операционная прибыль за 4 квартала; долг в расчёт не входит",
                       "pe": "цена из --price ÷ прибыль на акцию за 4 квартала (сумма 4 кварталов)"},
          "fiscal_year_note": "финансовые годы компаний не выравниваются: у каждой строки указана дата последнего квартала"}
     for p in pr["names"]:
@@ -654,7 +728,26 @@ def multiple_at(d, price, windows, splits, file_as_of):
               shares_in_file_base=sh, split_ratio=ratio_, shares_in_price_base=sh_d, price=price, cap=cap, net_income_4q=w["ni"])
 
 
-def table_own_multiple(j, qs, a, own_ticker):
+FORMULA_PE_EPS = "цена ÷ сумма разводнённой прибыли на акцию за 4 квартала (способ таблицы 4)"
+FORMULA_PE_SHARES = "цена × разводнённые акции (в базе сплита даты цены) ÷ чистая прибыль за 4 квартала (способ таблицы 5)"
+
+
+def pe_two_ways(a, own_ticker, cache, today):
+    """(#1405 п.6) Один и тот же показатель двумя способами рядом; расхождение (по акциям ÷ по прибыли на акцию − 1) больше PE_DIFF_FLAG -- флаг.
+    Нет любого из двух чисел -- расхождение не считается (отказ с причиной), флага расхождения нет."""
+    by_eps = peer_row(own_ticker, a, cache, own=True)["pe"]
+    out = {"by_eps": by_eps, "by_eps_formula": FORMULA_PE_EPS, "by_shares": today, "by_shares_formula": FORMULA_PE_SHARES, "flag": None}
+    if is_ok(by_eps) and is_ok(today):
+        d = today["value"] / by_eps["value"] - 1
+        out["diff"] = ok(d, acc_of(by_eps, today))
+        if abs(d) > PE_DIFF_FLAG:
+            out["flag"] = "два способа расходятся на %.1f %% (порог %.0f %%)" % (abs(d) * 100, PE_DIFF_FLAG * 100)
+    else:
+        out["diff"] = no("сравнить нельзя: " + (refuse_from(by_eps, today) or "нет числа"))
+    return out
+
+
+def table_own_multiple(j, qs, a, own_ticker, cache):
     t = {"formula": FORMULA_MULT_HIST,
          "basis": "цена — close (как торговалась в тот день) из prices_long; число акций из квартального файла приведено к базе сплита даты цены "
                   "(файл на %s держит числа в базе своей даты; коэффициенты — splitFactor из prices_long)" % (j.get("as_of") if j else "?"),
@@ -671,6 +764,9 @@ def table_own_multiple(j, qs, a, own_ticker):
         t["today"] = multiple_at(a.as_of, px, windows, splits or [], file_as_of)
         t["today"]["price"] = px
         t["today"]["price_source"] = a.price_source
+        t["today"]["price_date"] = a.price_dates.get(own_ticker)
+        t["today"]["price_flag"] = price_flag(a, own_ticker)
+    t["pe_two_ways"] = pe_two_ways(a, own_ticker, cache, t["today"])
     if rows is None:
         t["series"] = {k: no(why) for k in ("5y", "all")}
         return t
@@ -714,20 +810,32 @@ def stats(pts, label):
 
 # ---------------------------------------------------------------------------------------------- вход
 def load_oneoff(path, ticker):
-    """-> список проверенных позиций. Без источника, суммы, поля или квартала -- InputError."""
+    """-> (проверенные кварталы, позиции). Нет covered_quarters, источника, суммы, поля или квартала -- InputError.
+    Квартал из covered_quarters без позиций -- «проверено, разовых нет»; квартал вне списка -- в таблице 2 отказ «не проверены»."""
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError) as e:
         raise InputError("--oneoff %s не читается: %s" % (path, str(e)[:100]))
-    if isinstance(data, dict):
-        if data.get("ticker") not in (None, ticker):
-            raise InputError("--oneoff: файл про %s, а пакет про %s" % (data.get("ticker"), ticker))
-        items = data.get("items")
-    else:
-        items = data
-    if not isinstance(items, list) or not items:
-        raise InputError("--oneoff: нужен непустой список позиций (items); пустой файл — это не «разовых сумм нет»")
+    if not isinstance(data, dict) or "covered_quarters" not in data:
+        raise InputError("--oneoff: нет поля covered_quarters (список кварталов, которые автор проверил): файл не принимается")
+    if data.get("ticker") not in (None, ticker):
+        raise InputError("--oneoff: файл про %s, а пакет про %s" % (data.get("ticker"), ticker))
+    cov = data["covered_quarters"]
+    if not isinstance(cov, list) or not cov:
+        raise InputError("--oneoff: covered_quarters — непустой список концов кварталов YYYY-MM-DD; пустой список — это не «всё проверено»")
+    for c in cov:
+        try:
+            ok_date = isinstance(c, str) and DATE_RE.match(c) and pd(c)
+        except ValueError:
+            ok_date = False
+        if not ok_date:
+            raise InputError("--oneoff, covered_quarters: %r — не конец квартала YYYY-MM-DD" % (c,))
+    if len(set(cov)) != len(cov):
+        raise InputError("--oneoff, covered_quarters: квартал назван дважды")
+    items = data.get("items")
+    if not isinstance(items, list):
+        raise InputError("--oneoff: нужен список items (пустой — если во всех covered_quarters разовых нет)")
     out = []
     for n, it in enumerate(items, 1):
         if not isinstance(it, dict):
@@ -739,28 +847,73 @@ def load_oneoff(path, ticker):
             raise InputError("--oneoff, позиция %d: поле %r не из списка %s" % (n, field, ", ".join(C.MONEY)))
         if not (isinstance(quarter, str) and DATE_RE.match(quarter)):
             raise InputError("--oneoff, позиция %d: квартал — конец периода YYYY-MM-DD, получено %r" % (n, quarter))
+        if quarter not in cov:
+            raise InputError("--oneoff, позиция %d: квартал %s не назван в covered_quarters: автор не отметил его проверенным" % (n, quarter))
         s = src.strip() if isinstance(src, str) else ""
         if not (ACCN_RE.fullmatch(s) or re.match(r"^https?://\S+$", s)):
             raise InputError("--oneoff, позиция %d (%s, %s): нет источника — нужен accession (0000000000-00-000000) или ссылка; разовая сумма без источника не принимается" % (n, field, quarter))
         out.append({"quarter": quarter, "field": field, "amount_pretax": amt, "source": s, "note": it.get("note")})
-    return out
+    return list(cov), out
 
 
-def parse_prices(items):
-    res = {}
+def parse_prices(items, as_of):
+    """--price ТИКЕР=число@ГГГГ-ММ-ДД. Дата обязательна. Дата позже --as-of -- вход не принимается. -> ({тикер: цена}, {тикер: дата})."""
+    res, dates = {}, {}
     for s in items or []:
-        t, sep, v = s.partition("=")
+        t, sep, rest = s.partition("=")
         t = t.strip().upper()
+        v, at, d = rest.partition("@")
         try:
             x = float(v)
         except ValueError:
             x = None
         if not sep or not t or x is None or not (x > 0 and math.isfinite(x)):
-            raise InputError("--price %r: нужен вид ТИКЕР=положительное число" % s)
+            raise InputError("--price %r: нужен вид ТИКЕР=положительное число@ГГГГ-ММ-ДД" % s)
+        d = d.strip()
+        if not at or not DATE_RE.match(d):
+            raise InputError("--price %r: нет даты цены (вид ТИКЕР=число@ГГГГ-ММ-ДД): цена без даты не принимается" % s)
+        try:
+            pd(d)
+        except ValueError:
+            raise InputError("--price %r: %r — не дата" % (s, d))
+        if d > as_of:
+            raise InputError("--price %r: дата цены %s позже --as-of %s: цена из будущего не принимается" % (s, d, as_of))
         if t in res:
             raise InputError("--price %s задан дважды" % t)
-        res[t] = x
-    return res
+        res[t], dates[t] = x, d
+    return res, dates
+
+
+def price_flag(a, t):
+    """Флаг строки: цена старше --as-of больше чем на PRICE_STALE_DAYS календарных дней. Нет цены или не старше -- None."""
+    d = a.price_dates.get(t)
+    if d is None:
+        return None
+    age = (pd(a.as_of) - pd(d)).days
+    if age > PRICE_STALE_DAYS:
+        return "цена на %d дн. старше даты отчёта %s (предел %d)" % (age, a.as_of, PRICE_STALE_DAYS)
+    return None
+
+
+def parse_peers(raw, source, ticker):
+    """--peers A,B,C и обязательный к нему --peers-source. -> список | None. Без источника, пустой список, свой тикер, повтор -- InputError."""
+    src = (source or "").strip()
+    if raw is None:
+        if src:
+            raise InputError("--peers-source без --peers: источник есть, списка нет")
+        return None
+    if not raw.strip():
+        raise InputError("--peers задан пустым: нужен вид A,B,C")
+    if not src:
+        raise InputError("--peers без --peers-source: список конкурентов без источника не принимается")
+    names = [x.strip().upper() for x in raw.split(",")]
+    if not all(names):
+        raise InputError("--peers %r: пустое имя в списке (нужен вид A,B,C)" % raw)
+    if ticker in names:
+        raise InputError("--peers: в списке сама компания %s" % ticker)
+    if len(set(names)) != len(names):
+        raise InputError("--peers %r: тикер назван дважды" % raw)
+    return names
 
 
 # ---------------------------------------------------------------------------------------------- сборка
@@ -780,8 +933,9 @@ def build(a, argv):
     t = a.ticker
     j, src, why = pick_quarterly(t, a.as_of, a.quarterly_dir, a.quarterly_dir_v1)
     pack = {"meta": {"ticker": t, "as_of": a.as_of, "tool": TOOL, "command": "python3 %s %s" % (TOOL, " ".join(argv)),
-                     "quarterly_file": src, "price": a.prices.get(t), "price_source": a.price_source or None,
-                     "prices_given": a.prices, "oneoff_file": a.oneoff, "currency_rule": "суммы только в USD; другая валюта — отказ с её названием",
+                     "quarterly_file": src, "price": a.prices.get(t), "price_date": a.price_dates.get(t), "price_flag": price_flag(a, t),
+                     "price_source": a.price_source or None, "prices_given": a.prices, "price_dates": a.price_dates,
+                     "peers_cli": a.peers_cli, "peers_source_cli": a.peers_source or None, "oneoff_file": a.oneoff, "currency_rule": "суммы только в USD; другая валюта — отказ с её названием",
                      "no_conclusions": "в пакете нет выводов, оценок и слов «дёшево/дорого»"}}
     if j is None:
         pack["meta"]["refusal"] = why
@@ -794,14 +948,15 @@ def build(a, argv):
     pack["meta"]["last_quarter"] = qs[-1]["period_end"]
     pack["meta"]["quarters_in_file"] = len(qs)
     if a.oneoff_items is not None:
+        pack["meta"]["oneoff_covered_quarters"] = a.oneoff_covered
         pack["meta"]["oneoff_items"] = a.oneoff_items
         pack["meta"]["oneoff_not_in_table2"] = [i for i in a.oneoff_items if i["field"] != "operating_income" or i["quarter"] not in {q["period_end"] for q in qs[-8:]}]
     cache = {}
     pack["table1_fiscal_years"] = table_fy(qs)
-    pack["table2_quarters"] = table_q8(qs, a.oneoff_items)
+    pack["table2_quarters"] = table_q8(qs, a.oneoff_items, a.oneoff_covered)
     pack["table3_last4_vs_prev4"] = table_4v4(qs)
     pack["table4_peers"] = table_peers(a, t, cache)
-    pack["table5_own_multiple"] = table_own_multiple(j, qs, a, t)
+    pack["table5_own_multiple"] = table_own_multiple(j, qs, a, t, cache)
     refs = []
     collect_refusals({k: v for k, v in pack.items() if k.startswith("table")}, "", refs)
     pack["refusals"] = refs
@@ -813,12 +968,25 @@ def f_money(v):
     return "{:,.0f}".format(v / 1e6).replace(",", " ")
 
 
+def _small(p):
+    """Число в процентах (или п.п.) меньше 0,1 по модулю: один знак после запятой даёт «-0.0» -- печатаем два."""
+    return abs(p) < 0.1
+
+
 def f_pct(v):
-    return "%.1f %%" % (v * 100)
+    p = v * 100
+    if _small(p):
+        t = "%.2f" % p
+        return "%s %%" % ("0.00" if t == "-0.00" else t)
+    return "%.1f %%" % p
 
 
 def f_pp(v):
-    return "%+.1f п.п." % (v * 100)
+    p = v * 100
+    if _small(p):
+        t = "%+.2f" % p
+        return "%s п.п." % ("0.00" if t in ("-0.00", "+0.00") else t)
+    return "%+.1f п.п." % p
 
 
 def f_x(v):
@@ -854,7 +1022,8 @@ def render_md(p):
     L = ["# Таблицы для глубокого отчёта: %s на %s" % (m["ticker"], m["as_of"]), "",
          "- Команда: `%s`" % m["command"],
          "- Квартальный файл: %s; последний квартал: %s" % (m["quarterly_file"], m["last_quarter"]),
-         "- Цена %s: %s; источник цены: %s" % (m["ticker"], m["price"] if m["price"] is not None else "нет в --price", m["price_source"] or "не указан"),
+         "- Цена %s: %s%s; источник цены: %s" % (m["ticker"], m["price"] if m["price"] is not None else "нет в --price",
+                                              (" на %s" % m["price_date"]) if m.get("price_date") else "", m["price_source"] or "не указан"),
          "- Суммы — млн USD; у каждого числа в `.json` есть accession исходных ячеек. Выводов и оценок в пакете нет.", ""]
     t1 = p["table1_fiscal_years"]
     L += ["## 1. По финансовым годам (млн USD)", "", "_%s; %s._" % (t1.get("formula", ""), t1.get("fiscal_year_note", "")), ""]
@@ -876,7 +1045,8 @@ def render_md(p):
     for r in t2["rows"]:
         row = [r["label"], show(r["revenue"], f_money), show(r["yoy"], f_pct), show(r["operating_income"], f_money), show(r["margin"], f_pct)]
         if t2["has_oneoff"]:
-            row += [show(r["oi_ex_oneoff"], f_money, (" (разовых %s)" % f_money(r["oi_ex_oneoff"]["oneoff_total"])) if is_ok(r["oi_ex_oneoff"]) and r["oi_ex_oneoff"]["oneoff_count"] else ""),
+            ox = r["oi_ex_oneoff"]
+            row += [show(ox, f_money, ((" (разовых %s)" % f_money(ox["oneoff_total"])) if ox["oneoff_count"] else " (проверено, разовых нет)") if is_ok(ox) else ""),
                     show(r["margin_ex_oneoff"], f_pct)]
         rows.append(row)
     L += md_table(head, rows) + [""]
@@ -917,10 +1087,15 @@ def render_md(p):
     rows = []
     for r in t4["rows"]:
         fl = (" ⚑ " + r["debt_flag"]) if r.get("debt_flag") else ""
-        rows.append([r["ticker"] + (" (эта компания)" if r.get("own") else ""), r.get("last_quarter") or "—", show(r["growth_q"], f_pct), show(r["growth_4q"], f_pct),
-                     show(r["margin_q"], f_pct), show(r["margin_4q"], f_pct), show(r["ev_oi"], f_x, fl), show(r["pe"], f_x)])
-    L += md_table(["Компания", "Последний квартал", "Рост за квартал (г/г)", "Рост за 4 кв.", "Маржа квартала", "Маржа 4 кв.",
-                   "(капитализация + долг − деньги) ÷ операц. прибыль 4 кв.", "Цена ÷ прибыль 4 кв."], rows) + [""]
+        if r.get("cash_flag"):
+            fl += " ⚑ " + r["cash_flag"]
+        nd = r.get("ev_oi_no_debt")
+        nd_txt = show(nd, f_x, (" ⚑ " + nd["flag"]) if is_ok(nd) else "") if nd is not None else "—"
+        pr_txt = ("%s на %s" % (r["price"], r["price_date"]) if r.get("price") is not None and r.get("price_date") else "—") + ((" ⚑ " + r["price_flag"]) if r.get("price_flag") else "")
+        rows.append([r["ticker"] + (" (эта компания)" if r.get("own") else ""), r.get("last_quarter") or "—", pr_txt, show(r["growth_q"], f_pct), show(r["growth_4q"], f_pct),
+                     show(r["margin_q"], f_pct), show(r["margin_4q"], f_pct), show(r["ev_oi"], f_x, fl), nd_txt, show(r["pe"], f_x)])
+    L += md_table(["Компания", "Последний квартал", "Цена на дату", "Рост за квартал (г/г)", "Рост за 4 кв.", "Маржа квартала", "Маржа 4 кв.",
+                   "(капитализация + долг − деньги) ÷ операц. прибыль 4 кв.", "Без долга: (капитализация − деньги) ÷ операц. прибыль 4 кв.", "Цена ÷ прибыль 4 кв."], rows) + [""]
     L += ["Формулы:"] + ["- %s: %s" % (k, v) for k, v in t4["formulas"].items()] + [""]
     t5 = p["table5_own_multiple"]
     L += ["## 5. Собственный множитель: цена ÷ прибыль за 4 квартала", "", "- Формула: %s" % t5["formula"], "- База: %s" % t5["basis"], "- %s" % t5["loss_rule"], ""]
@@ -934,7 +1109,13 @@ def render_md(p):
                      "%d из %d" % (s["days_with_multiple"], s["days_total"]), "%d дн. / %d окон" % (s["days_loss"], s["loss_windows_count"]), str(s["days_refused"])])
     td = t5["today"]
     L += md_table(["Период", "Минимум (дата)", "Медиана", "Максимум (дата)", "Дней с множителем", "Убыток за 4 кв.: дней / окон (в статистику не входят)", "Дней с отказом"], rows) + [""]
-    L += ["- Сегодня (цена %s из --price на %s): %s" % (td.get("price"), m["as_of"], show(td, f_x))]
+    L += ["- Сегодня (цена %s из --price на %s, дата цены %s%s): %s" % (td.get("price"), m["as_of"], td.get("price_date") or "—",
+                                                                       (" ⚑ " + td["price_flag"]) if td.get("price_flag") else "", show(td, f_x))]
+    tw = t5["pe_two_ways"]
+    L += ["- Цена ÷ прибыль двумя способами (одна и та же цена, одна и та же дата):",
+          "  - по прибыли на акцию: %s; формула: %s" % (show(tw["by_eps"], f_x), tw["by_eps_formula"]),
+          "  - по числу акций: %s; формула: %s" % (show(tw["by_shares"], f_x), tw["by_shares_formula"]),
+          "  - расхождение (по акциям ÷ по прибыли на акцию − 1): %s%s" % (show(tw["diff"], f_pct), (" ⚑ " + tw["flag"]) if tw.get("flag") else "")]
     for key in ("5y", "all"):
         s = t5["series"][key]
         for k, v in (s.get("refused_by_reason") or {}).items():
@@ -956,6 +1137,8 @@ def main(argv=None):
     ap.add_argument("--as-of", required=True)
     ap.add_argument("--price", action="append", default=[], help="ТИКЕР=цена; можно несколько")
     ap.add_argument("--price-source", default="")
+    ap.add_argument("--peers", default=None, help="A,B,C: список конкурентов; главнее закреплённого и слоя peers; нужен --peers-source")
+    ap.add_argument("--peers-source", default="", help="текст: откуда список --peers")
     ap.add_argument("--oneoff", default="")
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "Reports", "pack"))
     ap.add_argument("--quarterly-dir", default=os.path.join(ROOT, "Reports", "quarterly_long_v2"))
@@ -975,8 +1158,9 @@ def main(argv=None):
             pd(a.as_of)
         except ValueError:
             raise InputError("--as-of %r — не дата" % a.as_of)
-        a.prices = parse_prices(a.price)
-        a.oneoff_items = load_oneoff(a.oneoff, a.ticker) if a.oneoff else None
+        a.prices, a.price_dates = parse_prices(a.price, a.as_of)
+        a.peers_cli = parse_peers(a.peers, a.peers_source, a.ticker)
+        a.oneoff_covered, a.oneoff_items = load_oneoff(a.oneoff, a.ticker) if a.oneoff else (None, None)
         try:
             a.override_data = PA.read_override(a.override)
         except PA.OverrideError as e:

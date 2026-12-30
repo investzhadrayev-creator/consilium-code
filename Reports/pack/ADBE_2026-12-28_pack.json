@@ -3,10 +3,12 @@
   "ticker": "ADBE",
   "as_of": "2026-12-28",
   "tool": "tools/report_pack.py",
-  "command": "python3 tools/report_pack.py --ticker ADBE --as-of 2026-12-28 --price ADBE=205.09 --price BSQKZ=76.03 --price INTU=277.76 --price CRM=157.66 --price NOW=79.49 --price SHOP=165.71 --price-source META=729.11 и NVDA=141.85: заданы архитектором в issue #1401 на 2026-12-28; все остальные тикеры: close последнего дня из Reports/prices_long, дата 2026-12-18 (на 10 дней раньше даты отчёта) --out-dir Reports/pack",
+  "command": "python3 tools/report_pack.py --ticker ADBE --as-of 2026-12-28 --price ADBE=205.09@2026-12-18 --price BSQKZ=76.03@2026-12-18 --price INTU=277.76@2026-12-18 --price CRM=157.66@2026-12-18 --price NOW=79.49@2026-12-18 --price SHOP=165.71@2026-12-18 --price-source META=729.11 и NVDA=141.85 (2026-12-28): заданы архитектором в issues #1401 и #1405; остальные тикеры: close последнего дня из Reports/prices_long, дата у каждой цены своя (2026-12-18) --out-dir Reports/pack",
   "quarterly_file": "quarterly_long_v2/ADBE_2026-12-19.json",
   "price": 205.09,
-  "price_source": "META=729.11 и NVDA=141.85: заданы архитектором в issue #1401 на 2026-12-28; все остальные тикеры: close последнего дня из Reports/prices_long, дата 2026-12-18 (на 10 дней раньше даты отчёта)",
+  "price_date": "2026-12-18",
+  "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
+  "price_source": "META=729.11 и NVDA=141.85 (2026-12-28): заданы архитектором в issues #1401 и #1405; остальные тикеры: close последнего дня из Reports/prices_long, дата у каждой цены своя (2026-12-18)",
   "prices_given": {
    "ADBE": 205.09,
    "BSQKZ": 76.03,
@@ -15,6 +17,16 @@
    "NOW": 79.49,
    "SHOP": 165.71
   },
+  "price_dates": {
+   "ADBE": "2026-12-18",
+   "BSQKZ": "2026-12-18",
+   "INTU": "2026-12-18",
+   "CRM": "2026-12-18",
+   "NOW": "2026-12-18",
+   "SHOP": "2026-12-18"
+  },
+  "peers_cli": null,
+  "peers_source_cli": null,
   "oneoff_file": "",
   "currency_rule": "суммы только в USD; другая валюта — отказ с её названием",
   "no_conclusions": "в пакете нет выводов, оценок и слов «дёшево/дорого»",
@@ -923,7 +935,8 @@
    }
   ],
   "has_oneoff": false,
-  "formula": "рост = выручка квартала ÷ выручка того же квартала год назад − 1; маржа = операционная прибыль ÷ выручка; без разовых = операционная прибыль − сумма разовых до налога (из --oneoff)"
+  "oneoff_covered_quarters": null,
+  "formula": "рост = выручка квартала ÷ выручка того же квартала год назад − 1; маржа = операционная прибыль ÷ выручка; без разовых = операционная прибыль − сумма разовых до налога (из --oneoff); квартал вне covered_quarters файла — отказ «не проверены»"
  },
  "table3_last4_vs_prev4": {
   "formulas": {},
@@ -1107,6 +1120,8 @@
      ],
      "quarter": "2025-08-29"
     },
+    "flag_last4": null,
+    "flag_prev4": null,
     "change": {
      "value": -301000000,
      "accns": [
@@ -1143,9 +1158,9 @@
    },
    {
     "metric": "Отдача на капитал",
-    "formula": "операционная прибыль за 4 квартала ÷ (все активы − краткосрочные обязательства) на конец последнего квартала; деньги из капитала НЕ вычитаются (так в отчётах NVDA и META)",
+    "formula": "операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются",
     "last4": {
-     "refusal": "в квартальном хранилище нет полей «все активы» и «краткосрочные обязательства» (читаются только: capex, cash, debt_total, eps_diluted, gross_profit, inventory, net_income, ocf, operating_income, pretax_income, receivables, revenue, shares_diluted, shares_outstanding, short_term_investments): капитал не из чего собрать, число не выдаётся"
+     "refusal": "в квартальном хранилище нет поля капитала (читаются только: capex, cash, debt_total, eps_diluted, gross_profit, inventory, net_income, ocf, operating_income, pretax_income, receivables, revenue, shares_diluted, shares_outstanding, short_term_investments): число не выдаётся; будет считаться так: операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются"
     },
     "prev4": null,
     "change": null,
@@ -1174,6 +1189,8 @@
     "ticker": "ADBE",
     "own": true,
     "file": "quarterly_long_v2/ADBE_2026-12-19.json",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
     "last_quarter": "2026-08-28",
     "price": 205.09,
     "growth_q": {
@@ -1225,6 +1242,8 @@
       "0000796343-26-000156"
      ]
     },
+    "ev_oi_no_debt": null,
+    "cash_flag": null,
     "debt_flag": null,
     "debt_case": "full",
     "notes": []
@@ -1233,6 +1252,8 @@
     "ticker": "BSQKZ",
     "own": false,
     "file": "quarterly_long_v2/BSQKZ_2026-12-19.json",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
     "last_quarter": "2026-09-30",
     "price": 76.03,
     "growth_q": {
@@ -1278,6 +1299,8 @@
       "0001628280-26-069524"
      ]
     },
+    "ev_oi_no_debt": null,
+    "cash_flag": null,
     "debt_flag": null,
     "debt_case": "full",
     "notes": [
@@ -1288,6 +1311,8 @@
     "ticker": "INTU",
     "own": false,
     "file": "quarterly_long_v2/INTU_2026-12-19.json",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
     "last_quarter": "2026-10-31",
     "price": 277.76,
     "growth_q": {
@@ -1332,6 +1357,8 @@
       "0000896878-26-000045"
      ]
     },
+    "ev_oi_no_debt": null,
+    "cash_flag": null,
     "debt_flag": null,
     "debt_case": "full",
     "notes": []
@@ -1340,6 +1367,8 @@
     "ticker": "CRM",
     "own": false,
     "file": "quarterly_long_v2/CRM_2026-12-19.json",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
     "last_quarter": "2026-10-31",
     "price": 157.66,
     "growth_q": {
@@ -1391,6 +1420,8 @@
       "0001108524-26-000260"
      ]
     },
+    "ev_oi_no_debt": null,
+    "cash_flag": null,
     "debt_flag": null,
     "debt_case": "full",
     "notes": [
@@ -1401,6 +1432,8 @@
     "ticker": "NOW",
     "own": false,
     "file": "quarterly_long_v2/NOW_2026-12-19.json",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
     "last_quarter": "2026-09-30",
     "price": 79.49,
     "growth_q": {
@@ -1452,6 +1485,8 @@
       "0001373715-26-000096"
      ]
     },
+    "ev_oi_no_debt": null,
+    "cash_flag": null,
     "debt_flag": null,
     "debt_case": "full",
     "notes": []
@@ -1460,6 +1495,8 @@
     "ticker": "SHOP",
     "own": false,
     "file": "quarterly_long_v2/SHOP_2026-12-28_r3.json",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)",
     "last_quarter": "2026-09-30",
     "price": 165.71,
     "growth_q": {
@@ -1494,7 +1531,7 @@
      ]
     },
     "ev_oi": {
-     "refusal": "нет чистого долга: на балансе нет строк долга, считаю без долга"
+     "refusal": "нет чистого долга: на балансе нет строк долга: стоимость предприятия с долгом не считается (число без долга — в отдельном столбце)"
     },
     "pe": {
      "value": 101.04268292682927,
@@ -1505,6 +1542,17 @@
       "0001594805-26-000068"
      ]
     },
+    "ev_oi_no_debt": {
+     "value": 101.09199053495409,
+     "accns": [
+      "0001594805-26-000007",
+      "0001594805-26-000019",
+      "0001594805-26-000047",
+      "0001594805-26-000068"
+     ],
+     "flag": "на балансе нет строк долга, долг в расчёт не вошёл"
+    },
+    "cash_flag": null,
     "debt_flag": "на балансе нет строк долга: это не «долга нет», число не выдаётся",
     "debt_case": "no_debt_line_on_balance",
     "notes": [
@@ -1520,6 +1568,7 @@
    "growth_4q": "выручка 4 кварталов ÷ выручка предыдущих 4 кварталов − 1",
    "margin": "операционная прибыль ÷ выручка (квартал; 4 квартала)",
    "ev_oi": "(капитализация + долг − деньги с краткосрочными вложениями) ÷ операционная прибыль за 4 квартала; капитализация = цена из --price × разводнённые акции последнего квартала",
+   "ev_oi_no_debt": "только если на балансе нет строк долга: (капитализация − деньги с краткосрочными вложениями) ÷ операционная прибыль за 4 квартала; долг в расчёт не входит",
    "pe": "цена из --price ÷ прибыль на акцию за 4 квартала (сумма 4 кварталов)"
   },
   "fiscal_year_note": "финансовые годы компаний не выравниваются: у каждой строки указана дата последнего квартала"
@@ -1545,7 +1594,53 @@
    "price": 205.09,
    "cap": 81113095000.0,
    "net_income_4q": 7284000000,
-   "price_source": "META=729.11 и NVDA=141.85: заданы архитектором в issue #1401 на 2026-12-28; все остальные тикеры: close последнего дня из Reports/prices_long, дата 2026-12-18 (на 10 дней раньше даты отчёта)"
+   "price_source": "META=729.11 и NVDA=141.85 (2026-12-28): заданы архитектором в issues #1401 и #1405; остальные тикеры: close последнего дня из Reports/prices_long, дата у каждой цены своя (2026-12-18)",
+   "price_date": "2026-12-18",
+   "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)"
+  },
+  "pe_two_ways": {
+   "by_eps": {
+    "value": 11.451144611948632,
+    "accns": [
+     "0000796343-26-000003",
+     "0000796343-26-000056",
+     "0000796343-26-000112",
+     "0000796343-26-000156"
+    ]
+   },
+   "by_eps_formula": "цена ÷ сумма разводнённой прибыли на акцию за 4 квартала (способ таблицы 4)",
+   "by_shares": {
+    "value": 11.13579008786381,
+    "accns": [
+     "0000796343-26-000003",
+     "0000796343-26-000056",
+     "0000796343-26-000112",
+     "0000796343-26-000156"
+    ],
+    "window_end": "2026-08-28",
+    "window_known": "2026-09-22",
+    "shares_quarter": "2026-08-28",
+    "shares_in_file_base": 395500000,
+    "split_ratio": 1,
+    "shares_in_price_base": 395500000,
+    "price": 205.09,
+    "cap": 81113095000.0,
+    "net_income_4q": 7284000000,
+    "price_source": "META=729.11 и NVDA=141.85 (2026-12-28): заданы архитектором в issues #1401 и #1405; остальные тикеры: close последнего дня из Reports/prices_long, дата у каждой цены своя (2026-12-18)",
+    "price_date": "2026-12-18",
+    "price_flag": "цена на 10 дн. старше даты отчёта 2026-12-28 (предел 5)"
+   },
+   "by_shares_formula": "цена × разводнённые акции (в базе сплита даты цены) ÷ чистая прибыль за 4 квартала (способ таблицы 5)",
+   "flag": "два способа расходятся на 2.8 % (порог 2 %)",
+   "diff": {
+    "value": -0.027539126853377227,
+    "accns": [
+     "0000796343-26-000003",
+     "0000796343-26-000056",
+     "0000796343-26-000112",
+     "0000796343-26-000156"
+    ]
+   }
   },
   "series": {
    "5y": {
@@ -1691,7 +1786,7 @@
  "refusals": [
   {
    "where": "table3_last4_vs_prev4.rows[7].last4",
-   "reason": "в квартальном хранилище нет полей «все активы» и «краткосрочные обязательства» (читаются только: capex, cash, debt_total, eps_diluted, gross_profit, inventory, net_income, ocf, operating_income, pretax_income, receivables, revenue, shares_diluted, shares_outstanding, short_term_investments): капитал не из чего собрать, число не выдаётся",
+   "reason": "в квартальном хранилище нет поля капитала (читаются только: capex, cash, debt_total, eps_diluted, gross_profit, inventory, net_income, ocf, operating_income, pretax_income, receivables, revenue, shares_diluted, shares_outstanding, short_term_investments): число не выдаётся; будет считаться так: операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются",
    "loss": false
   },
   {
@@ -1706,7 +1801,7 @@
   },
   {
    "where": "table4_peers.rows[5].ev_oi",
-   "reason": "нет чистого долга: на балансе нет строк долга, считаю без долга",
+   "reason": "нет чистого долга: на балансе нет строк долга: стоимость предприятия с долгом не считается (число без долга — в отдельном столбце)",
    "loss": false
   }
  ]
