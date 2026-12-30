@@ -114,6 +114,80 @@ class NoLine(TP.Base):
                 self.assertEqual(m["net_debt_flag"], C.STI_NO_LINE_FLAG)
 
 
+class CashChangeComposition(TP.Base):
+    """(#1413) Разность «деньги с вложениями» только у величин одного состава."""
+    NAME = "Деньги с краткосрочными вложениями"
+    NOLINE = {"refusal": {"field": "short_term_investments", "reason": "нет факта; строки нет", "state": "no_line", "accn": "0000000001-26-000001"}}
+
+    def go(self, no_line_on):
+        def extra(fields, i, pe):
+            if pe in no_line_on:
+                fields["short_term_investments"] = dict(self.NOLINE, refusal=dict(self.NOLINE["refusal"], quarter=pe))
+        self.w.company("X", extra_cell=extra)
+        self.w.prices("X")
+        self.w.peers_layer({"X": []})
+        return row(self.w.run()[1], self.NAME)
+
+    def test_property_mixed_composition_refuses_the_change_and_keeps_both_cells_with_their_flags(self):
+        for no_line_on in (["2026-09-30"], ["2025-09-30"]):
+            self.setUp()
+            r = self.go(no_line_on)
+            self.assertFalse(ok_(r["change"]))
+            self.assertIn("состав величин разный", r["change"]["refusal"])
+            self.assertTrue(ok_(r["last4"]) and ok_(r["prev4"]))            # обе ячейки остаются числами
+            flags = [r["last4"].get("flag"), r["prev4"].get("flag")]
+            self.assertEqual(sum(1 for f in flags if f == "строки краткосрочных вложений на балансе нет"), 1)
+
+    def test_same_composition_is_subtracted_on_both_sides(self):
+        r = self.go([])                                                       # на обе даты деньги + вложения: 600 - 600
+        self.assertEqual(r["change"]["value"], 0)
+        self.setUp()
+        r = self.go(["2026-09-30", "2025-09-30"])                             # на обе даты только деньги: 500 - 500
+        self.assertTrue(ok_(r["change"]))
+        self.assertEqual(r["change"]["value"], 0)
+        self.assertEqual(r["last4"]["value"], 500)
+
+
+class UnguardedBranches(TP.Base):
+    """(#1413) Ветки без охраны: налог к убытку, валюта капитала не USD, выручка <= 0 в марже без разовых."""
+
+    def go(self, spec=None, extra_cell=None, extra=()):
+        self.w.company("X", spec=spec, extra_cell=extra_cell)
+        self.w.prices("X")
+        self.w.peers_layer({"X": []})
+        return self.w.run(extra=list(extra))
+
+    def test_tax_is_not_applied_to_a_loss_and_the_after_tax_row_refuses(self):
+        spec = {"equity": lambda i, pe: 1000, "operating_income": lambda i, pe: -300}
+        rc, pack, md, err = self.go(spec=spec, extra=["--tax", "X=0.2", "--tax-source", "т"])
+        pre, post = row(pack, "Отдача на капитал до налога")["last4"], row(pack, "Отдача на капитал после налога")["last4"]
+        self.assertAlmostEqual(pre["value"], -1200 / 1300)                  # до налога убыток остаётся числом
+        self.assertFalse(ok_(post))
+        self.assertIn("налог к убытку не применяется", post["refusal"])
+        self.assertNotIn("value", post)                                       # ни «минус 1200 × 0,8», ни ноль
+
+    def test_equity_not_in_usd_refuses_with_the_currency_named(self):
+        def extra(fields, i, pe):
+            fields["equity"] = dict(fields["equity"], unit="EUR")
+        rc, pack, md, err = self.go(spec={"equity": lambda i, pe: 1000}, extra_cell=extra, extra=["--tax", "X=0.2", "--tax-source", "т"])
+        for k in ("Отдача на капитал до налога", "Отдача на капитал после налога"):
+            c = row(pack, k)["last4"]
+            self.assertFalse(ok_(c))
+            self.assertIn("EUR", c["refusal"])
+            self.assertIn("не USD", c["refusal"])
+
+    def test_margin_ex_oneoff_with_nonpositive_revenue_is_a_refusal_not_a_number(self):
+        w = [{"period_end": e} for e in ("2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30")]
+        covered = [q["period_end"] for q in w]
+        oi = RP.ok(100, ["0000000001-26-000001"])
+        for rev_v in (0, -50):
+            c = RP.margin_ex_oneoff_cell(w, [], covered, oi, RP.ok(rev_v, ["0000000001-26-000002"]))
+            self.assertFalse(ok_(c))
+            self.assertIn("выручка за 4 квартала не положительна", c["refusal"])
+        c = RP.margin_ex_oneoff_cell(w, [], covered, oi, RP.ok(400, ["0000000001-26-000002"]))   # контроль: положительная выручка -- число
+        self.assertAlmostEqual(c["value"], 0.25)
+
+
 class OneOffMargin(TP.Base):
     NAME = "Операционная маржа за 4 квартала без разовых сумм"
 

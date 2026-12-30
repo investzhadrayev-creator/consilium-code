@@ -53,6 +53,20 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(r["per_field"]["revenue"]["same"], 0)
         self.assertEqual(len(r["vanished"]), 1)
 
+    def test_property_a_company_that_vanished_as_a_whole_is_counted_as_a_company_apart_from_cells(self):
+        d = tempfile.mkdtemp()
+        write(d, "X_2026-12-19.json", {"2026-03-31": {"revenue": num(10), "cash": num(5)}}, "2026-12-19")
+        with open(os.path.join(d, "X_2026-12-30.json"), "w", encoding="utf-8") as fh:
+            json.dump({"ticker": "X", "as_of": "2026-12-30", "company_refusal": {"reason": "неизвестный тикер"}, "quarters": []}, fh)
+        write(d, "Y_2026-12-19.json", {"2026-03-31": {"revenue": num(10)}}, "2026-12-19")
+        write(d, "Y_2026-12-30.json", {"2026-03-31": {"revenue": ref("пропал тег")}}, "2026-12-30")
+        r = Q.compare_fields(d, d, "2026-12-30", ["X", "Y"])
+        self.assertEqual(r["vanished_companies"], ["X"])                    # компания Y осталась, пропала только клетка
+        out = os.path.join(d, "C.md")
+        Q.compare_all_main(["--dir", d, "--new-date", "2026-12-30", "--tickers", "X,Y", "--out", out])
+        txt = open(out, encoding="utf-8").read()
+        self.assertIn("Итого пропало: 1 клеток и 1 компаний целиком (X)", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

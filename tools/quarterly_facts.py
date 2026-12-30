@@ -2539,7 +2539,7 @@ def compare_fields(old_dir, new_dir, new_date, tickers):
     same -- число то же; changed -- числа разные (старое, новое, accn); appeared -- было отказом/не было поля, стало число;
     vanished -- было число, стало отказом/нет квартала (с причиной); both_refusal / new_only_quarter -- справочно.
     -> dict(per_field, changed, appeared, vanished, missing_files)."""
-    per, changed, appeared, vanished, missing = {}, [], [], [], []
+    per, changed, appeared, vanished, missing, gone_companies = {}, [], [], [], [], []
     for t in tickers:
         of, nf = _newest_file(old_dir, t, before=new_date), _newest_file(new_dir, t, only=new_date)
         if not of or not nf:
@@ -2551,6 +2551,7 @@ def compare_fields(old_dir, new_dir, new_date, tickers):
                 pass        # прежде была отказом, теперь файл есть: клеток для сравнения «было число» нет
             elif new.get("company_refusal") and not old.get("company_refusal"):
                 vanished.append((t, "-", "-", "новый файл -- отказ компании: %s" % (new["company_refusal"] or {}).get("reason")))
+                gone_companies.append(t)        # (#1413) компания целиком: считается отдельным числом «компаний», не растворяется в числе клеток
             continue
         oq = {q["period_end"]: q for q in old["quarters"] if q.get("period_end")}
         nq = {q["period_end"]: q for q in new["quarters"] if q.get("period_end")}
@@ -2580,7 +2581,7 @@ def compare_fields(old_dir, new_dir, new_date, tickers):
                     appeared.append((t, e, f, "новый квартал" if e not in oq else ("поля не было в прежнем файле" if a is None else "был отказ")))
                 elif _cell_state(b) != "num" and _cell_state(a) != "num":
                     row["both_refusal"] += 1
-    return {"per_field": per, "changed": changed, "appeared": appeared, "vanished": vanished, "missing_files": missing}
+    return {"per_field": per, "changed": changed, "appeared": appeared, "vanished": vanished, "missing_files": missing, "vanished_companies": gone_companies}
 
 
 def compare_all_main(argv):
@@ -2600,6 +2601,7 @@ def compare_all_main(argv):
         for k in tot:
             tot[k] += v[k]
     L.append("| **всего** | %d | %d | %d | %d | %d |" % tuple(tot[k] for k in ("same", "changed", "appeared", "vanished", "both_refusal")))
+    L += ["", "Итого пропало: %d клеток и %d компаний целиком (%s)." % (tot["vanished"], len(r["vanished_companies"]), ", ".join(r["vanished_companies"]) or "нет")]
     L += ["", "## Пропавшие (было число, стало отказом) -- должно быть пусто; причина названа", ""]
     L += ["- %s %s %s: %s" % x for x in r["vanished"]] or ["нет"]
     L += ["", "## Изменённые числа: старое -> новое, accn (старый -> новый)", ""]
@@ -2610,7 +2612,7 @@ def compare_all_main(argv):
         f.write("\n".join(L) + "\n")
     with open(os.path.splitext(a.out)[0] + ".json", "w", encoding="utf-8") as f:
         json.dump(r, f, ensure_ascii=False, indent=1)
-    print("совпало %d, изменилось %d, появилось %d, пропало %d" % (tot["same"], tot["changed"], tot["appeared"], tot["vanished"]))
+    print("совпало %d, изменилось %d, появилось %d, пропало %d клеток и %d компаний" % (tot["same"], tot["changed"], tot["appeared"], tot["vanished"], len(r["vanished_companies"])))
     return 0
 
 

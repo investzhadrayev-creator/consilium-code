@@ -441,6 +441,9 @@ def margin_ex_oneoff_cell(w, oneoff, covered, oi, rev):
               oneoff_total=tot, oneoff_count=len(items), oneoff_sources=srcs, oneoff_checked_none=not items)
 
 
+CASH_COMPOSITION = {"value": "деньги + краткосрочные вложения", "no_line": "только деньги (строки краткосрочных вложений на балансе нет)"}
+
+
 def level_cell(q, f):
     v, why = qread(q, f)
     return ok(v, C.accns(q, f), quarter=q["period_end"]) if v is not None else no(why)
@@ -507,13 +510,22 @@ def table_4v4(qs, own_price_note=None, oneoff=None, covered=None, tax=None, tax_
             return ok(a["value"], a["accns"] + sr["accn"], quarter=q["period_end"], flag=C.STI_NO_LINE_FLAG, sti_state="no_line")
         if not (is_ok(a) and is_ok(b)):
             return no(refuse_from(a, b))
-        return ok(a["value"] + b["value"], acc_of(a, b), quarter=q["period_end"], **({"flag": INV_FLAG} if investments_combined(q) else {}))
+        return ok(a["value"] + b["value"], acc_of(a, b), quarter=q["period_end"], sti_state="value", **({"flag": INV_FLAG} if investments_combined(q) else {}))
+
+    def cash_change(c0, c1):
+        """(#1413) Разность только у величин одного состава: «деньги + вложения» на обе даты или «только деньги» (no_line) на обе. Состав разный -- отказ с причиной."""
+        if not (is_ok(c0) and is_ok(c1)):
+            return no(refuse_from(c0, c1))
+        if c0.get("sti_state") != c1.get("sti_state"):
+            return no("состав величин разный: на %s %s, на %s %s; разность не считается" % (
+                c0["quarter"], CASH_COMPOSITION[c0.get("sti_state")], c1["quarter"], CASH_COMPOSITION[c1.get("sti_state")]), accns=acc_of(c0, c1))
+        return ok(c0["value"] - c1["value"], acc_of(c0, c1))
     c0 = cash_sti(qs[-1])
     c1 = cash_sti(qy) if (qy and not qy_gap) else no(qy_gap or "нет квартала годом раньше")
     rows.append({"metric": "Деньги с краткосрочными вложениями", "formula": "деньги + краткосрочные вложения на конец квартала (нет любого слагаемого — отказ, не ноль); если на балансе строки вложений нет (no_line) — только деньги, с флагом",
                  "last4": c0, "prev4": c1,
                  "flag_last4": c0.get("flag") if is_ok(c0) else None, "flag_prev4": c1.get("flag") if is_ok(c1) else None,
-                 "change": ok(c0["value"] - c1["value"], acc_of(c0, c1)) if is_ok(c0) and is_ok(c1) else no(refuse_from(c0, c1)), "change_kind": "money"})
+                 "change": cash_change(c0, c1), "change_kind": "money"})
     # число акций: последний квартал окна с данными и квартал ровно год назад от него
     sh = None
     for q in reversed(w0):
