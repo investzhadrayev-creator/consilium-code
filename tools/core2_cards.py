@@ -114,6 +114,26 @@ def debt_reading(q):
     return {"case": DEBT_FULL, "lines": [], "text": "полный долг" + ((": " + DEBT_BASIS_WORDS[kind]) if kind in DEBT_BASIS_WORDS else "")}
 
 
+STI_NO_LINE_STATE = "no_line"
+STI_NO_LINE_FLAG = "строки краткосрочных вложений на балансе нет"
+
+
+def sti_reading(q):
+    """(#1410) Что стоит в поле short_term_investments квартала q. -> {"case": "value" | "no_line" | "refused", "value", "why", "accn"}.
+    no_line -- лицевая страница баланса отчёта прочитана и строки краткосрочных вложений на ней нет (state=no_line в отказе): это НЕ ноль и НЕ число,
+    но и не «не нашли»; чистый долг считается по деньгам с флагом STI_NO_LINE_FLAG. Любой другой отказ (в том числе «строка есть, тег не прочитан»)
+    остаётся отказом. Старые файлы без state читаются как отказ."""
+    c = (q.get("fields") or {}).get("short_term_investments")
+    v = val(q, "short_term_investments")
+    if v is not None:
+        return {"case": "value", "value": v, "why": None, "accn": accns(q, "short_term_investments")}
+    r = c.get("refusal") if isinstance(c, dict) else None
+    if isinstance(r, dict) and r.get("state") == STI_NO_LINE_STATE:
+        acc = r.get("accn") or (r.get("face_page") or {}).get("accn")
+        return {"case": "no_line", "value": None, "why": r.get("reason") or "", "accn": [acc] if acc else []}
+    return {"case": "refused", "value": None, "why": why(q, "short_term_investments"), "accn": []}
+
+
 def pick_file(qdir, ticker, as_of):
     """Самый свежий файл тикера с датой в имени не позже as_of. -> (путь | None, причина | None)."""
     best, newer = None, 0
@@ -284,19 +304,26 @@ def metrics(j, price, price_src, sp_10y=None):
     # ОТЛИЧИЕ ОТ ПРОТОТИПА: прототип считал отсутствующие краткосрочные вложения нулём (cash + (sti or 0)).
     # Здесь net_debt определён только когда есть и деньги, и вложения, и долг.
     cash, sti, debt = val(qs[-1], "cash"), val(qs[-1], "short_term_investments"), val(qs[-1], "debt_total")
-    nd_ok = cash is not None and sti is not None and debt is not None
+    sr = sti_reading(qs[-1])
+    # (#1410) строки вложений на балансе нет (state=no_line): вложения в формуле отсутствуют, а не равны нулю "молча" -- чистый долг по деньгам, флаг рядом
+    m["sti_no_line"] = sr["case"] == "no_line"
+    m["net_debt_flag"] = STI_NO_LINE_FLAG if m["sti_no_line"] else None
+    nd_ok = cash is not None and (sti is not None or m["sti_no_line"]) and debt is not None
     dr = debt_reading(qs[-1])
     m["debt_reading"] = dr
-    nd_why = "нет " + ", ".join(n for n, v in (("денег", cash), ("краткосрочных вложений", sti), ("долга", debt)) if v is None) + " в последнем квартале"
+    nd_why = "нет " + ", ".join(n for n, v in (("денег", cash), ("краткосрочных вложений", None if m["sti_no_line"] else sti), ("долга", debt)) if v is None) + " в последнем квартале"
     if dr["case"] == DEBT_NO_LINE:
         # (#1372) нет строк долга на балансе: ноль в расчёт молча НЕ подставляется; множитель с долгом не считается, сравнение идёт «без долга», и это написано
-        others = [n for n, v in (("денег", cash), ("краткосрочных вложений", sti)) if v is None]
+        others = [n for n, v in (("денег", cash), ("краткосрочных вложений", None if m["sti_no_line"] else sti)) if v is None]
         nd_why = "на балансе нет строк долга, считаю без долга" + ("; также нет " + ", ".join(others) + " в последнем квартале" if others else "")
         m["notes"].append("на балансе нет строк долга, считаю без долга: число долга не выдано и нулём не заменено (%s)" % m["last_q"])
     elif dr["case"] == DEBT_OTHER:
         m["notes"].append("долг: текущая часть могла остаться в прочих обязательствах (%s)" % "; ".join("«%s»" % x for x in dr["lines"]))
-    put("net_debt", (debt - (cash + sti)) if nd_ok else None, nd_why,
-        sorted(set(accns(qs[-1], "cash") + accns(qs[-1], "short_term_investments") + accns(qs[-1], "debt_total"))))
+    liquid = None if not nd_ok else (cash if m["sti_no_line"] else cash + sti)     # no_line: на балансе строки нет, слагаемого нет (не «ноль вложений»)
+    put("net_debt", (debt - liquid) if nd_ok else None, nd_why,
+        sorted(set(accns(qs[-1], "cash") + (sr["accn"] if m["sti_no_line"] else accns(qs[-1], "short_term_investments")) + accns(qs[-1], "debt_total"))))
+    if m["sti_no_line"] and nd_ok:
+        m["notes"].append("%s: чистый долг = долг − деньги (%s)" % (STI_NO_LINE_FLAG, m["last_q"]))
     # множители
     pe_src = ["цена: %s" % price_src] + m["sources"].get("eps_ttm", [])
     put("pe_ttm", (price / m["eps_ttm"]) if (price and m["eps_ttm"] and m["eps_ttm"] > 0) else None,

@@ -96,8 +96,9 @@ import edgar_facts as ef   # noqa: E402
 FLOW_FIELDS = ["revenue", "gross_profit", "operating_income", "pretax_income", "net_income", "eps_diluted",
                "shares_diluted", "ocf", "capex"]
 STOCK_FIELDS = ["receivables", "inventory", "cash", "short_term_investments", "debt_total",
-                "shares_outstanding", "short_term_debt_securities", "short_term_equity_securities"]
+                "shares_outstanding", "short_term_debt_securities", "short_term_equity_securities", "equity"]
 ALL_FIELDS = FLOW_FIELDS + STOCK_FIELDS
+SPECIAL_FIELDS = ("debt_total", "shares_outstanding", "equity")     # свой путь чтения, общей таблицы тегов нет
 CASHFLOW_FIELDS = {"ocf", "capex"}          # в 10-Q идут нарастающим итогом
 NOT_SUBTRACTABLE = {"shares_diluted"}       # среднее за год - среднее за 9 мес. не равно среднему за квартал
 
@@ -662,6 +663,20 @@ def _face_kind(row, section):
     return "plain"
 
 
+def _asset_lines(rows, col):
+    """(#1410) Строки АКТИВОВ лицевой страницы с числом в столбце даты: label, tag, prefix, section (current / noncurrent / unclassified), shown.
+    Итоги (AssetsCurrent) в список не входят. Нет строки AssetsCurrent -- баланс без деления, все строки unclassified."""
+    vis = [(r, r["values"][col] if col < len(r["values"]) else None) for r in rows]
+    icur = next((i for i, (r, _v) in enumerate(vis) if r["tag"] == "AssetsCurrent"), None)
+    out = []
+    for i, (r, v) in enumerate(vis):
+        if v is None or r["tag"] == "AssetsCurrent":
+            continue
+        out.append({"label": r["label"], "tag": r["tag"], "prefix": r["prefix"], "shown": v,
+                    "section": "unclassified" if icur is None else ("current" if i < icur else "noncurrent")})
+    return out
+
+
 def face_view(page, end):
     """Строки обязательств на дату end: (все строки с секцией и типом) + разбор по типам. Нет столбца/итога активов -- отказ."""
     if page.get("scale") is None:
@@ -690,7 +705,7 @@ def face_view(page, end):
                       "shown": r["value"], "kind": _face_kind(r, section), "lease_in_tag": bool(re.search(r"lease", r["tag"] or "", re.I))})
     if not any(x["kind"] == "total" for x in lines) and not lines:
         raise Refuse("на странице после итога активов нет ни одной строки обязательств", FACE_NOT_READ)
-    return {"column_date": end, "scale": page["scale"], "title": page["title"], "lines": lines,
+    return {"column_date": end, "scale": page["scale"], "title": page["title"], "lines": lines, "asset_lines": _asset_lines(rows[:ia], col),
             "lt": [x for x in lines if x["kind"] == "debt" and x["section"] in ("noncurrent", "unclassified")],
             "cur": [x for x in lines if x["kind"] == "debt" and x["section"] == "current"],
             "combined": [x for x in lines if x["kind"] == "debt_and_lease"],
@@ -910,6 +925,100 @@ def _debt_face_refusal(facts, end, part_only, accn, face, old, untaken):
     raise Refuse("%s; лицевая страница баланса (accn %s): строки долга %s; строки обязательств: %s"
                  % (old, accn, "; ".join("«%s» (%s, %s, %s)" % (x["label"], x["tag"], x["section"], x["shown"]) for x in debt_lines) or "нет",
                     _face_listing(view)), DEBT_NOT_FOUND, {"face_page": fj})
+
+# ---------------------------------------------------------------------------------------------
+# (#1410) Собственный капитал акционеров компании на конец квартала. Отрицательный капитал -- число, не отказ.
+# StockholdersEquity -- капитал акционеров компании. Есть только капитал вместе с долей меньшинства -- берётся он, с флагом
+# EQUITY_NCI_FLAG (basis.kind=including_noncontrolling_interest); молча одно под видом другого не подставляется.
+EQUITY_PARENT_TAGS = ["StockholdersEquity"]
+EQUITY_WITH_NCI_TAGS = ["StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]
+EQUITY_NCI_FLAG = "вместе с долей меньшинства"
+EQUITY_NOT_FOUND = "equity_not_found"
+
+
+def _equity_fact(facts, end, tag):
+    rows, _u = _unit_rows(facts, "us-gaap", tag, "equity")
+    ser = _Series(rows, False)
+    f = ser.instant(end)
+    if f and (None, end) in ser.conflicts:
+        raise Refuse("два разных значения %s поданы в один день: однозначного числа капитала нет" % tag, EQUITY_NOT_FOUND)
+    return f
+
+
+def _equity(facts, end):
+    for tags, kind in ((EQUITY_PARENT_TAGS, "parent"), (EQUITY_WITH_NCI_TAGS, "including_noncontrolling_interest")):
+        for tag in tags:
+            f = _equity_fact(facts, end, tag)
+            if f:
+                res = {"value": f["val"], "method": "reported", "sources": [_src(f, tag)], "basis": {"kind": kind, "tag": tag}}
+                if kind != "parent":
+                    res["flag"] = EQUITY_NCI_FLAG
+                return res
+    raise Refuse("нет факта капитала на конец периода: ни %s, ни %s" % (", ".join(EQUITY_PARENT_TAGS), ", ".join(EQUITY_WITH_NCI_TAGS)),
+                 EQUITY_NOT_FOUND)
+
+
+# ---------------------------------------------------------------------------------------------
+# (#1410) Краткосрочные вложения: «нет факта на конец периода» не отличает «строки на балансе нет» от «строку не нашли».
+# Как для долга (#1365): читается лицевая страница баланса отчёта. Строки нет -- состояние no_line (accession страницы), число НЕ ноль;
+# строка есть, а тег не прочитан -- отказ с подписью строки. Страница не прочиталась -- прежний отказ + FACE_NOT_READ.
+STI_NO_LINE = "no_short_term_investments_line_on_balance"
+STI_LINE_NOT_READ = "short_term_investments_line_on_balance_not_read"
+STI_STATE_NO_LINE = "no_line"
+STI_STATE_LINE_NOT_READ = "line_not_read"
+# строка похожа на вложения: широко, чтобы «строки нет» не объявлялось из-за необычной подписи (ошибка в безопасную сторону -- «строка есть»)
+STI_LABEL = re.compile(r"investment|marketable|securit|available[\s-]*for[\s-]*sale|held[\s-]*to[\s-]*maturity|deposit|treasur|certificates?\b|"
+                       r"money\s+market|commercial\s+paper|\bbonds?\b|\bfunds?\b", re.I)
+STI_TAG = re.compile(r"Securit|Investment|Marketable|Deposit|AvailableForSale|HeldToMaturity|CommercialPaper|MoneyMarket", re.I)
+STI_ABSENT_PREFIXES = ("нет факта за период", "нет ни одного факта по тегам", "нет значения за", "нет факта на конец периода")
+
+
+def _sti_lines(view):
+    return [x for x in view["asset_lines"] if x["section"] in ("current", "unclassified")
+            and (STI_LABEL.search(x["label"]) or STI_TAG.search(x["tag"] or ""))]
+
+
+def _face_assets_json(view, accn, url=None):
+    d = {"accn": accn, "report": view["title"], "column_date": view["column_date"], "scale": view["scale"],
+         "current_asset_lines": [{k: x[k] for k in ("label", "tag", "section", "shown")} for x in view["asset_lines"] if x["section"] != "noncurrent"]}
+    if url:
+        d["url"] = url
+    return d
+
+
+def _sti_face_refusal(face, accn, end, old):
+    """Всегда бросает Refuse: FACE_NOT_READ / STI_NO_LINE / STI_LINE_NOT_READ. Число не выдаётся ни в одном из случаев."""
+    view, url = _face_read(face, accn, end, old)
+    fj = _face_assets_json(view, accn, url)
+    lines = _sti_lines(view)
+    listing = "; ".join("«%s» (%s, %s)" % (x["label"], x["tag"], x["section"]) for x in view["asset_lines"] if x["section"] != "noncurrent") or "—"
+    if not lines:
+        raise Refuse("%s; на лицевой странице баланса (accn %s, столбец %s) нет строки краткосрочных вложений или ценных бумаг среди оборотных активов; "
+                     "это состояние no_line, НЕ ноль: число не выдаётся. Оборотные активы: %s" % (old, accn, end, listing), STI_NO_LINE,
+                     {"state": STI_STATE_NO_LINE, "accn": accn, "face_page": fj})
+    raise Refuse("%s; на лицевой странице баланса (accn %s) строка есть, но факт по тегу не прочитан: %s; число не выдаётся"
+                 % (old, accn, "; ".join("«%s» (тег %s%s, показано %s)" % (x["label"], x["tag"], "" if x["prefix"] in (None, "us-gaap") else ", префикс " + str(x["prefix"]),
+                                                                          x["shown"]) for x in lines)),
+                 STI_LINE_NOT_READ, {"state": STI_STATE_LINE_NOT_READ, "accn": accn, "face_page": fj,
+                                     "lines": [{k: x[k] for k in ("label", "tag", "prefix", "shown")} for x in lines]})
+
+
+def _sti_face_pass(grid, cells, deps, cik):
+    """Для кварталов, где short_term_investments отказал словами «нет факта»: заменить отказ именованным (по лицевой странице)."""
+    for e in grid:
+        if e is None:
+            continue
+        c = cells.get(("short_term_investments", e))
+        if not c or "refusal" not in c or not c["refusal"].startswith(STI_ABSENT_PREFIXES):
+            continue
+        face = _face_for(deps, cells, e, cik)
+        if face is None:
+            continue
+        try:
+            _sti_face_refusal(face, face.get("hint"), e, c["refusal"])
+        except Refuse as r:
+            cells[("short_term_investments", e)] = dict({"refusal": str(r)}, **({"name": r.name} if r.name else {}),
+                                                        **({"extra": r.extra} if r.extra else {}))
 
 # ---------------------------------------------------------------------------------------------
 # Шов тегов. Поле компании берётся из «основного» тега (больше кварталов в сетке); кварталы, где основной
@@ -1281,7 +1390,7 @@ def _grid(facts, n):
     тегам инструмента. Дыра между соседними концами > 110 дней даёт кварталы-пустышки (end=None)."""
     ends = set()
     for field in ALL_FIELDS:
-        if field in ("debt_total", "shares_outstanding"):
+        if field in SPECIAL_FIELDS:
             continue
         for tag in TAGS[field]:
             rows, _u = _unit_rows(facts, "us-gaap", tag, field)
@@ -1310,7 +1419,7 @@ def _fy_fp(facts, end):
     (оригинальная отчёт, не сравнительные данные из следующих). Q4: fp=Q4, fy из 10-K."""
     best = None
     for field in ALL_FIELDS:
-        if field in ("debt_total", "shares_outstanding"):
+        if field in SPECIAL_FIELDS:
             continue
         for tag in TAGS[field]:
             rows, _u = _unit_rows(facts, "us-gaap", tag, field)
@@ -1411,7 +1520,7 @@ def _number(res, compact=False):
     if res.get("approx"):
         out["approx"] = True
     for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis",
-              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change"):
+              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change"):
         if k in res:
             out[k] = res[k]
     return out
@@ -1614,7 +1723,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
     accn_end = {}
     plans = {}
     for field in ALL_FIELDS:
-        if field in ("debt_total", "shares_outstanding"):
+        if field in SPECIAL_FIELDS:
             continue
         cands = []
         for pri, tag in enumerate(TAGS[field]):
@@ -1670,6 +1779,8 @@ def build_company(ticker, as_of, n, deps, compact=False):
             try:
                 if field == "debt_total":
                     res, qs = _debt(facts, e, _face_for(deps, cells, e, cik)), None
+                elif field == "equity":
+                    res, qs = _equity(facts, e), None
                 elif field == "shares_outstanding":
                     res, qs = _cover_shares(facts, e, accn_end, deps.get("concept"), cik, as_of), None
                 elif field not in chosen:
@@ -1698,6 +1809,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
         qmeta[e] = min(starts) if starts else None
 
     _post_cells(facts, grid, cells)
+    _sti_face_pass(grid, cells, deps, cik)
     _debt_zero_context(grid, cells)
     _scope_change(ticker, grid, cells)
     capex_rec = _capex_reconcile(ticker, facts, grid, cells)
@@ -2402,6 +2514,106 @@ def compare_main(argv):
     return 0
 
 
+_FILE_RE = re.compile(r"^(?P<t>.+?)_(?P<d>\d{4}-\d{2}-\d{2})(?:_r(?P<r>\d+))?\.json$")
+
+
+def _newest_file(dirpath, ticker, before=None, only=None):
+    """Самый свежий файл тикера (дата, затем ревизия _rN); before -- дата строго раньше; only -- ровно эта дата."""
+    best = None
+    for fn in os.listdir(dirpath):
+        m = _FILE_RE.match(fn)
+        if not m or m.group("t") != ticker or (before and m.group("d") >= before) or (only and m.group("d") != only):
+            continue
+        k = (m.group("d"), int(m.group("r") or 0))
+        if best is None or k > best[0]:
+            best = (k, os.path.join(dirpath, fn))
+    return best[1] if best else None
+
+
+def _cell_state(c):
+    return "num" if isinstance(c, dict) and "value" in c else ("refusal" if isinstance(c, dict) and "refusal" in c else "absent")
+
+
+def compare_fields(old_dir, new_dir, new_date, tickers):
+    """(#1410) Сверка нового прогона с прежними файлами по КАЖДОМУ полю каждого квартала (прежний файл не меняется).
+    same -- число то же; changed -- числа разные (старое, новое, accn); appeared -- было отказом/не было поля, стало число;
+    vanished -- было число, стало отказом/нет квартала (с причиной); both_refusal / new_only_quarter -- справочно.
+    -> dict(per_field, changed, appeared, vanished, missing_files)."""
+    per, changed, appeared, vanished, missing = {}, [], [], [], []
+    for t in tickers:
+        of, nf = _newest_file(old_dir, t, before=new_date), _newest_file(new_dir, t, only=new_date)
+        if not of or not nf:
+            missing.append((t, "нет прежнего файла" if not of else "нет нового файла"))
+            continue
+        old, new = json.load(open(of, encoding="utf-8")), json.load(open(nf, encoding="utf-8"))
+        if old.get("company_refusal") or new.get("company_refusal"):
+            if old.get("company_refusal") and not new.get("company_refusal"):
+                pass        # прежде была отказом, теперь файл есть: клеток для сравнения «было число» нет
+            elif new.get("company_refusal") and not old.get("company_refusal"):
+                vanished.append((t, "-", "-", "новый файл -- отказ компании: %s" % (new["company_refusal"] or {}).get("reason")))
+            continue
+        oq = {q["period_end"]: q for q in old["quarters"] if q.get("period_end")}
+        nq = {q["period_end"]: q for q in new["quarters"] if q.get("period_end")}
+        for e, q in oq.items():
+            for f, a in q["fields"].items():
+                row = per.setdefault(f, dict(same=0, changed=0, appeared=0, vanished=0, both_refusal=0))
+                if _cell_state(a) != "num":
+                    continue
+                b = ((nq.get(e) or {}).get("fields") or {}).get(f)
+                if e not in nq:
+                    row["vanished"] += 1
+                    vanished.append((t, e, f, "квартала нет в новом файле"))
+                elif _cell_state(b) != "num":
+                    row["vanished"] += 1
+                    vanished.append((t, e, f, ((b or {}).get("refusal") or {}).get("reason", "поля нет в новом файле")[:200] if b else "поля нет в новом файле"))
+                elif a["value"] == b["value"]:
+                    row["same"] += 1
+                else:
+                    row["changed"] += 1
+                    changed.append((t, e, f, a["value"], b["value"], a.get("accn"), b.get("accn")))
+        for e, q in nq.items():
+            for f, b in q["fields"].items():
+                row = per.setdefault(f, dict(same=0, changed=0, appeared=0, vanished=0, both_refusal=0))
+                a = ((oq.get(e) or {}).get("fields") or {}).get(f)
+                if _cell_state(b) == "num" and _cell_state(a) != "num":
+                    row["appeared"] += 1
+                    appeared.append((t, e, f, "новый квартал" if e not in oq else ("поля не было в прежнем файле" if a is None else "был отказ")))
+                elif _cell_state(b) != "num" and _cell_state(a) != "num":
+                    row["both_refusal"] += 1
+    return {"per_field": per, "changed": changed, "appeared": appeared, "vanished": vanished, "missing_files": missing}
+
+
+def compare_all_main(argv):
+    ap = argparse.ArgumentParser(prog="quarterly_facts.py compare-all")
+    ap.add_argument("--dir", required=True)
+    ap.add_argument("--new-date", required=True)
+    ap.add_argument("--tickers", required=True, help="через запятую или @файл со списком")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    ts = open(a.tickers[1:]).read().split() if a.tickers.startswith("@") else a.tickers.split(",")
+    r = compare_fields(a.dir, a.dir, a.new_date, ts)
+    L = ["# Сверка прогона %s с прежними файлами по полям" % a.new_date, "", "Компаний в сверке: %d; без пары файлов: %d." % (len(ts), len(r["missing_files"])), "",
+         "| Поле | совпало | изменилось | появилось | пропало | отказ в обоих |", "|---|---|---|---|---|---|"]
+    tot = dict(same=0, changed=0, appeared=0, vanished=0, both_refusal=0)
+    for f, v in sorted(r["per_field"].items()):
+        L.append("| %s | %d | %d | %d | %d | %d |" % (f, v["same"], v["changed"], v["appeared"], v["vanished"], v["both_refusal"]))
+        for k in tot:
+            tot[k] += v[k]
+    L.append("| **всего** | %d | %d | %d | %d | %d |" % tuple(tot[k] for k in ("same", "changed", "appeared", "vanished", "both_refusal")))
+    L += ["", "## Пропавшие (было число, стало отказом) -- должно быть пусто; причина названа", ""]
+    L += ["- %s %s %s: %s" % x for x in r["vanished"]] or ["нет"]
+    L += ["", "## Изменённые числа: старое -> новое, accn (старый -> новый)", ""]
+    L += ["- %s %s %s: %s -> %s; accn %s -> %s" % x for x in r["changed"]] or ["нет"]
+    L += ["", "## Без пары файлов", ""] + (["- %s: %s" % x for x in r["missing_files"]] or ["нет"])
+    L += ["", "## Появилось: %d (по полям -- в таблице выше; список в JSON рядом)" % len(r["appeared"]), ""]
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write("\n".join(L) + "\n")
+    with open(os.path.splitext(a.out)[0] + ".json", "w", encoding="utf-8") as f:
+        json.dump(r, f, ensure_ascii=False, indent=1)
+    print("совпало %d, изменилось %d, появилось %d, пропало %d" % (tot["same"], tot["changed"], tot["appeared"], tot["vanished"]))
+    return 0
+
+
 def _live_deps():
     return {"resolve_cik": ef._resolve_cik, "companyfacts": ef._companyfacts, "concept": ef._companyconcept,
             "face_page": _face_page_live,
@@ -2470,4 +2682,5 @@ def main(argv, deps=None):
 
 if __name__ == "__main__":
     sys.exit(fix_main(sys.argv[2:]) if sys.argv[1:2] == ["fix-shares"] else
-             compare_main(sys.argv[2:]) if sys.argv[1:2] == ["compare"] else main(sys.argv[1:]))
+             compare_main(sys.argv[2:]) if sys.argv[1:2] == ["compare"] else
+             compare_all_main(sys.argv[2:]) if sys.argv[1:2] == ["compare-all"] else main(sys.argv[1:]))
