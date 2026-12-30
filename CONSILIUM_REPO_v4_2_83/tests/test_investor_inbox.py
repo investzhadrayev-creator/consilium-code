@@ -140,27 +140,100 @@ class TestPlan(unittest.TestCase):
         a = self.acts("список", reports=reports(NVDA="2026-12-07"))
         self.assertEqual(len(a), 1)
         t = a[0]["text"]
-        self.assertIn("NVIDIA Corporation (NVDA) — глубокий отчёт от 07.12.2026", t)
+        self.assertIn("NVIDIA Corporation (NVDA) — отчёт от 07.12.2026", t)
         self.assertIn("ORCL", t)
         self.assertEqual(t.count("отчёта ещё нет"), 5)       # остальные 5 из 6
         self.assertTrue(t.rstrip().endswith("https://example.test/base/INDEX.md"))
 
-    def test_fresh_deep_report_is_returned_not_recomputed(self):
-        a = self.acts("отчёт по NVDA", reports=reports(NVDA="2026-10-10"))      # 59 дней
-        self.assertEqual([x["do"] for x in a], ["reply"])
-        self.assertIn("https://example.test/base/NVDA/NVDA_2026-10-10_1000_deep.md", a[0]["text"])
-        self.assertIn("Чтобы пересчитать, напиши: обнови отчёт по NVDA", a[0]["text"])
+    # --- новые правила (#1433): kind=deep из бота не запускается; отчёты готовит архитектор
+    def kinds(self, a):
+        return [(x["do"], x.get("level")) for x in a]
 
-    def test_old_or_missing_deep_report_launches_deep(self):
-        for rep in (reports(NVDA="2026-10-09"), {}):                             # 60 дней / нет
-            a = self.acts("отчёт по NVDA", reports=rep)
-            self.assertEqual([x["do"] for x in a], ["launch"])
-            self.assertEqual((a[0]["ticker"], a[0]["kind"]), ("NVDA", "deep"))
-            self.assertIn("Принято, готовлю глубокий отчёт по", a[0]["ok_reply"])
+    def test_fresh_new_report_gives_link_and_no_old_rules_line_and_no_request(self):
+        a = self.acts("отчёт по NVDA", reports=reports(NVDA="2026-12-28"), today=dt.date(2026, 12, 30))
+        self.assertEqual(self.kinds(a), [("reply", None)])
+        t = a[0]["text"]
+        self.assertIn("от 28.12.2026", t)
+        self.assertIn("https://example.test/base/NVDA/NVDA_2026-12-28_1000_deep.md", t)
+        self.assertNotIn(II.OLD_RULES_MARK, t)
+        self.assertNotIn(II.ARCHITECT_LINE, t)
+        self.assertIn("Чтобы запросить новый, напиши: обнови отчёт по NVDA", t)
 
-    def test_refresh_always_launches_even_with_fresh_report(self):
+    def test_fresh_old_report_gets_old_rules_line_but_no_request(self):
+        a = self.acts("отчёт по NVDA", reports=reports(NVDA="2026-12-27"), today=dt.date(2026, 12, 30))
+        self.assertEqual(self.kinds(a), [("reply", None)])
+        self.assertIn(II.OLD_RULES_LINE, a[0]["text"])
+        self.assertIn("«покупать / не покупать»", a[0]["text"])
+        self.assertNotIn(II.ARCHITECT_LINE, a[0]["text"])
+
+    def test_expired_report_gives_link_date_architect_phrase_and_action(self):
+        today = dt.date(2026, 12, 28) + dt.timedelta(days=II.FRESH_DAYS)
+        rep = reports(NVDA="2026-12-28")                                  # новый, но ровно FRESH_DAYS назад
+        a = self.acts("отчёт по NVDA", reports=rep, today=today)
+        self.assertEqual(self.kinds(a), [("reply", None), ("notify", L.ACTION)])
+        self.assertIn("28.12.2026", a[0]["text"])
+        self.assertIn("NVDA_2026-12-28_1000_deep.md", a[0]["text"])
+        self.assertIn("Новый отчёт готовит архитектор, запрос передан", a[0]["text"])
+        self.assertNotIn(II.OLD_RULES_MARK, a[0]["text"])
+        self.assertEqual(a[1]["text"], "инвестор просит отчёт по NVDA")
+        # день до границы — ещё свежий
+        a = self.acts("отчёт по NVDA", reports=rep, today=today - dt.timedelta(days=1))
+        self.assertEqual(self.kinds(a), [("reply", None)])
+
+    def test_expired_old_report_has_both_lines(self):
+        a = self.acts("отчёт по NVDA", reports=reports(NVDA="2026-10-09"))
+        self.assertEqual(self.kinds(a), [("reply", None), ("notify", L.ACTION)])
+        self.assertIn(II.OLD_RULES_LINE, a[0]["text"])
+        self.assertIn(II.ARCHITECT_LINE, a[0]["text"])
+
+    def test_no_report_says_so_and_asks_architect_without_inventing_a_link(self):
+        a = self.acts("отчёт по NVDA", reports={})
+        self.assertEqual(self.kinds(a), [("reply", None), ("notify", L.ACTION)])
+        self.assertIn("Отчёта по NVIDIA Corporation (NVDA) пока нет.", a[0]["text"])
+        self.assertIn(II.ARCHITECT_LINE, a[0]["text"])
+        self.assertNotIn("http", a[0]["text"])
+        self.assertNotIn(II.OLD_RULES_MARK, a[0]["text"])
+        self.assertEqual(a[1]["text"], "инвестор просит отчёт по NVDA")
+
+    def test_refresh_even_with_fresh_report_asks_architect_and_never_launches(self):
         a = self.acts("обнови отчёт по NVDA", reports=reports(NVDA="2026-12-07"))
-        self.assertEqual([(x["do"], x.get("kind")) for x in a], [("launch", "deep")])
+        self.assertEqual(self.kinds(a), [("reply", None), ("notify", L.ACTION)])
+        self.assertIn("07.12.2026", a[0]["text"])
+        self.assertIn("NVDA_2026-12-07_1000_deep.md", a[0]["text"])
+        self.assertIn(II.ARCHITECT_LINE, a[0]["text"])
+        self.assertIn(II.OLD_RULES_LINE, a[0]["text"])
+        self.assertEqual(a[1]["text"], "инвестор просит отчёт по NVDA")
+
+    def test_refresh_with_fresh_new_report_has_no_old_rules_line(self):
+        a = self.acts("обнови отчёт по NVDA", reports=reports(NVDA="2026-12-29"), today=dt.date(2026, 12, 30))
+        self.assertNotIn(II.OLD_RULES_MARK, a[0]["text"])
+        self.assertIn(II.ARCHITECT_LINE, a[0]["text"])
+
+    def test_missing_link_base_is_named_alarm_not_invented(self):
+        a = self.acts("отчёт по NVDA", reports=reports(NVDA="2026-12-07"), link_base=None)
+        self.assertIn("ссылку сейчас дать не могу", a[0]["text"])
+        self.assertTrue(any(x["do"] == "notify" and x["level"] == L.ALARM for x in a))
+
+    def test_list_marks_old_rules_companies_only(self):
+        t = self.acts("список", reports=reports(NVDA="2026-12-07", ORCL="2026-12-28"), today=dt.date(2026, 12, 30))[0]["text"]
+        lines = {ln.split(" — ")[0]: ln for ln in t.splitlines() if " — " in ln}
+        self.assertIn(II.OLD_RULES_MARK, lines["• NVIDIA Corporation (NVDA)"])
+        self.assertNotIn(II.OLD_RULES_MARK, lines["• Oracle Corporation (ORCL)"])
+        self.assertNotIn(II.OLD_RULES_MARK, lines["• AMZN"])
+        self.assertEqual(t.count(II.OLD_RULES_MARK), 1)
+
+    def test_no_phrase_ever_plans_launch_with_kind_deep(self):
+        phrases = [ph for ph, _i, _t in PHRASES] + ["отчёт по NVDA", "обнови отчёт по NVDA", "пересчитай AMZN",
+                  "разбор Oracle", "deep report NVDA", "что с NVDA", "список", "добавь X", "отчёт по ZZZ"]
+        for rep in ({}, reports(NVDA="2026-12-07"), reports(NVDA="2026-10-01"), reports(NVDA="2026-12-29")):
+            for ph in phrases:
+                for x in self.acts(ph, reports=rep):
+                    self.assertFalse(x["do"] == "launch" and x.get("kind") == "deep", (ph, x))
+
+    def test_help_texts_do_not_promise_a_recalculation(self):
+        self.assertNotIn("пересчит", II.HELP_TEXT)
+        self.assertNotIn("глубок", II.HELP_TEXT)
+        self.assertIn("архитектор", II.HELP_TEXT)
 
     def test_situation_launches_situation_with_request_text(self):
         a = self.acts("Что случилось с AMZN?")
@@ -249,13 +322,25 @@ class TestInbox(unittest.TestCase):
         self.assertEqual(r.sent.count(II.QUEUE_TEXT), 2)
         self.assertEqual(r.offsets, [None, 6])
 
+    def test_report_requests_launch_nothing_and_notify_project_lead(self):
+        for ph in ("отчёт по NVDA", "обнови отчёт по NVDA", "пересчитай AMZN", "deep report ORCL"):
+            r = Rig([msg(1, ph)])
+            self.assertEqual(r.run(), 0, ph)
+            self.assertEqual(r.launched, [], ph)
+            self.assertTrue(any(lv == L.ACTION and t.startswith("инвестор просит отчёт по") for t, lv in r.notes), ph)
+
+    def test_situation_still_launches_situation_end_to_end(self):
+        r = Rig([msg(1, "что случилось с AMZN")])
+        self.assertEqual(r.run(), 0)
+        self.assertEqual([(t, k) for t, k, _q in r.launched], [("AMZN", "situation")])
+
     def test_one_message_one_launch(self):
         r = Rig([msg(1, "что с AMZN")])
         r.run()
         self.assertEqual(len(r.launched), 1)
 
     def test_gh_failure_is_not_reported_as_accepted(self):
-        r = Rig([msg(1, "обнови отчёт NVDA")], launch_fail="gh вернул код 1: boom")
+        r = Rig([msg(1, "что с NVDA")], launch_fail="gh вернул код 1: boom")
         r.run()
         self.assertEqual(r.sent, [II.FAIL_TEXT])
         self.assertFalse(any("Принято" in s for s in r.sent))

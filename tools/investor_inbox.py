@@ -50,7 +50,15 @@ BASE_DIR = os.path.join(ROOT, "Reports", "base")
 
 MAX_LAUNCHES = 3            # запусков analyst.yml за один вызов --once
 MAX_AGE_SEC = 6 * 3600      # старше — не исполняем
-FRESH_DAYS = 60             # глубокий отчёт моложе — отдаём готовый
+FRESH_DAYS = 60             # отчёт моложе — отдаём готовый; старше — ещё и просим архитектора о новом
+# Первая дата новых правил оценки: заявка #1416, mailbox/DECISION_2026-12-30_REPORT_VERDICT_AND_OLD_RULES.md
+# (файла решения в этом дереве на момент правки нет — дата взята из текста заявки #1433). Отчёт старше этой
+# даты сделан по отменённым правилам: «покупать / не покупать» и цена покупки в нём не действуют.
+NEW_RULES_DATE = dt.date(2026, 12, 28)
+OLD_RULES_LINE = ("Этот отчёт сделан по старым правилам: ответ «покупать / не покупать» и цена покупки "
+                  "в нём не действуют.")
+OLD_RULES_MARK = "по старым правилам"
+ARCHITECT_LINE = "Новый отчёт готовит архитектор, запрос передан."
 QUESTION_MAX = 300
 
 # ---------------------------------------------------------------- разбор (чистая функция)
@@ -224,9 +232,10 @@ def names_from_reports(reports, base=BASE_DIR):
 # ---------------------------------------------------------------- планирование (чистое, без сети)
 HELP_TEXT = ("Я понимаю запросы обычными словами. Например:\n"
              "• «список компаний» — что у меня на наблюдении;\n"
-             "• «покажи глубокий отчёт по NVDA» — подробный разбор компании;\n"
+             "• «покажи отчёт по NVDA» — ссылка на последний отчёт;\n"
              "• «что случилось с AMZN» — короткий разбор ситуации.\n"
-             "Ещё: «обнови отчёт по ORCL» и «добавь компанию X».")
+             "Ещё: «обнови отчёт по ORCL» — передам архитектору просьбу о новом отчёте, "
+             "и «добавь компанию X».")
 FAIL_TEXT = "Не получилось принять запрос, попробуй позже."
 QUEUE_TEXT = "Очередь занята, повтори через 15 минут."
 STALE_TEXT = "Запрос устарел, повтори."
@@ -273,24 +282,37 @@ def plan(p, text, ctx):
         return reply("%s нет в списке наблюдения. Чтобы добавить, напиши: добавь %s" % (c, c))
     q = re.sub(r"\s+", " ", text).strip()[:QUESTION_MAX]
     lab = _label(t, ctx_names)
-    if intent == "deep":
-        rep = (ctx.get("reports") or {}).get(t)
-        if rep and 0 <= (ctx["today"] - rep[0]).days < FRESH_DAYS:
-            base = ctx.get("link_base")
-            link = "%s/%s/%s" % (base, t, rep[1]) if base else None
-            out = [{"do": "reply", "text": "Глубокий отчёт по %s от %s: %s\nЧтобы пересчитать, напиши: обнови отчёт по %s"
-                    % (lab, _ru_date(rep[0]), link or "ссылку сейчас дать не могу", t)}]
-            if not link:
-                out.append({"do": "notify", "text": "нет адреса отчётов (REPORTS_BASE_URL/GITHUB_REPOSITORY); "
-                            "ссылка инвестору не дана", "level": L.ALARM})
-            return out
-        return [{"do": "launch", "ticker": t, "kind": "deep", "question": q,
-                 "ok_reply": "Принято, готовлю глубокий отчёт по %s, пришлю сюда через несколько минут." % lab}]
-    if intent == "refresh":
-        return [{"do": "launch", "ticker": t, "kind": "deep", "question": q,
-                 "ok_reply": "Принято, пересчитываю глубокий отчёт по %s, пришлю сюда через несколько минут." % lab}]
+    if intent in ("deep", "refresh"):                 # kind=deep из бота не запускается никогда
+        return _report_actions(intent, t, lab, ctx)
     return [{"do": "launch", "ticker": t, "kind": "situation", "question": q,
              "ok_reply": "Принято, разбираюсь, что с %s, пришлю сюда через несколько минут." % lab}]
+
+
+def _report_actions(intent, t, lab, ctx):
+    """«отчёт по X» / «обнови отчёт по X»: ссылка на последний отчёт (если есть) и, когда нужен новый,
+    просьба архитектору. Запуска analyst.yml здесь нет."""
+    rep = (ctx.get("reports") or {}).get(t)
+    age = (ctx["today"] - rep[0]).days if rep else None
+    fresh = rep is not None and 0 <= age < FRESH_DAYS
+    need_new = intent == "refresh" or not fresh
+    base = ctx.get("link_base")
+    link = "%s/%s/%s" % (base, t, rep[1]) if rep and base else None
+    lines, out = [], []
+    if rep:
+        lines.append("Отчёт по %s от %s: %s" % (lab, _ru_date(rep[0]), link or "ссылку сейчас дать не могу"))
+        if not link:
+            out.append({"do": "notify", "text": "нет адреса отчётов (REPORTS_BASE_URL/GITHUB_REPOSITORY); "
+                        "ссылка инвестору не дана", "level": L.ALARM})
+        if rep[0] < NEW_RULES_DATE:
+            lines.append(OLD_RULES_LINE)
+    else:
+        lines.append("Отчёта по %s пока нет." % lab)
+    if need_new:
+        lines.append(ARCHITECT_LINE)
+        out.append({"do": "notify", "text": "инвестор просит отчёт по %s" % t, "level": L.ACTION})
+    else:
+        lines.append("Чтобы запросить новый, напиши: обнови отчёт по %s" % t)
+    return [{"do": "reply", "text": "\n".join(lines)}] + out
 
 
 def _list_text(ctx):
@@ -298,7 +320,10 @@ def _list_text(ctx):
     lines = ["Компании на наблюдении:"]
     for t in ctx["tickers"]:
         r = reps.get(t)
-        lines.append("• %s — %s" % (_label(t, names), "глубокий отчёт от " + _ru_date(r[0]) if r else "отчёта ещё нет"))
+        what = "отчёта ещё нет"
+        if r:
+            what = "отчёт от " + _ru_date(r[0]) + (" (%s)" % OLD_RULES_MARK if r[0] < NEW_RULES_DATE else "")
+        lines.append("• %s — %s" % (_label(t, names), what))
     lines.append("Все отчёты: %s" % ("%s/INDEX.md" % base if base else "ссылку сейчас дать не могу"))
     return "\n".join(lines)
 
