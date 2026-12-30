@@ -50,6 +50,9 @@ FY_SHOWN = 6                        # полных финансовых лет �
 YEARS_BACK = 5
 TOOL = "tools/report_pack.py"
 FORMULA_ROIC = "операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются"
+FORMULA_ROIC_PRE = "операционная прибыль за 4 квартала ÷ (собственный капитал + долг), деньги не вычитаются"
+FORMULA_MARGIN_EX = "(операционная прибыль за 4 квартала − разовые суммы до налога из --oneoff) ÷ выручка за 4 квартала; хотя бы один из 4 кварталов вне covered_quarters — отказ"
+NO_ONEOFF_TEXT = "разовые суммы не вычтены"
 FORMULA_MULT_HIST = ("(цена закрытия на дату × число разводнённых акций в базе сплита этой даты) ÷ чистая прибыль за 4 квартала, "
                      "известных на эту дату (first_filed не позже даты цены)")
 
@@ -370,12 +373,83 @@ def table_q8(qs, oneoff, covered=None):
 
 
 # ---------------------------------------------------------------------------------------------- таблица 3
+def equity_cell(q):
+    """(#1410) Собственный капитал на конец квартала. Отрицательный капитал -- число. «Вместе с долей меньшинства» -- число с флагом рядом.
+    Нет поля в файле (файл собран до #1410) или отказ в ячейке -- отказ с причиной; валюта не USD -- отказ."""
+    pe = q["period_end"]
+    c = (q.get("fields") or {}).get("equity")
+    if not isinstance(c, dict):
+        return no("в квартальном файле нет поля equity за %s (файл собран до #1410): собственный капитал не прочитан" % pe)
+    if "refusal" in c or not C.num(c.get("value")):
+        r = c.get("refusal")
+        return no("собственный капитал за %s: %s" % (pe, (r.get("reason") if isinstance(r, dict) else r) or "причина не записана"))
+    if c.get("unit") != "USD":
+        return no("собственный капитал за %s: валюта отчётности %s, не USD" % (pe, c.get("unit")))
+    return ok(c["value"], C.accns(q, "equity"), quarter=pe, **({"flag": c["flag"]} if c.get("flag") else {}))
+
+
+def roic_cells(qs, oi0, tax, tax_source):
+    """(#1410) -> (до налога, после налога). Операционная прибыль за 4 квартала ÷ (собственный капитал + долг) на конец последнего квартала; деньги не
+    вычитаются. Налог только из --tax с --tax-source: нет любого -- отказ ТОЛЬКО в «после налога», «до налога» остаётся. Капитал + долг не больше нуля --
+    отказ с цифрами. Флаги (капитал с долей меньшинства; долг неполон) идут рядом с числом."""
+    q = qs[-1]
+    eq, debt = equity_cell(q), level_cell(q, "debt_total")
+    dr = C.debt_reading(q)
+    flags = []
+    if is_ok(eq) and eq.get("flag"):
+        flags.append("капитал " + eq["flag"])
+    if is_ok(debt) and dr["case"] not in (C.DEBT_FULL, C.DEBT_NONE):
+        flags.append("долг неполон: " + dr["text"])
+    if not (is_ok(eq) and is_ok(debt) and is_ok(oi0)):
+        r = no(refuse_from(oi0, eq, debt))
+        return r, no(r["refusal"])
+    den = eq["value"] + debt["value"]
+    accns = acc_of(oi0, eq, debt)
+    if den <= 0:
+        r = no("собственный капитал + долг не больше нуля (%s + %s = %s на %s): отдача на капитал не считается" % (eq["value"], debt["value"], den, q["period_end"]),
+               accns=accns)
+        return r, no(r["refusal"], accns=accns)
+    extra = {"equity": eq["value"], "debt": debt["value"], "capital": den, "capital_quarter": q["period_end"], "flags": flags}
+    pre = ok(oi0["value"] / den, accns, **extra)
+    if tax is None:
+        post = no("ставка налога не задана (--tax %s=доля): отдача после налога не считается" % "ТИКЕР", accns=accns)
+    elif not (tax_source or "").strip():
+        post = no("у ставки налога нет источника (--tax-source): число без происхождения не берём", accns=accns)
+    elif oi0["value"] <= 0:
+        post = no("операционная прибыль за 4 квартала не положительна: налог к убытку не применяется, отдача после налога не считается", accns=accns)
+    else:
+        post = ok(oi0["value"] * (1 - tax) / den, accns, tax=tax, tax_source=tax_source.strip(), **extra)
+    return pre, post
+
+
+def margin_ex_oneoff_cell(w, oneoff, covered, oi, rev):
+    """(#1410) Операционная маржа за 4 квартала без разовых сумм. Без --oneoff -- «разовые суммы не вычтены»; хотя бы один из 4 кварталов не проверен -- отказ."""
+    if oneoff is None:
+        return no(NO_ONEOFF_TEXT + " (--oneoff не дан)")
+    ends = [q["period_end"] for q in w]
+    missing = [e for e in ends if e not in (covered or [])]
+    if missing:
+        return no("разовые суммы за %s не проверены (нет в covered_quarters): маржа без разовых не считается" % ", ".join(missing))
+    if not (is_ok(oi) and is_ok(rev)):
+        return no(refuse_from(oi, rev))
+    if rev["value"] <= 0:
+        return no("выручка за 4 квартала не положительна: маржа без разовых не определена")
+    items = [i for i in oneoff if i["field"] == "operating_income" and i["quarter"] in ends]
+    tot = sum(i["amount_pretax"] for i in items)
+    srcs = [i["source"] for i in items]
+    return ok((oi["value"] - tot) / rev["value"], oi["accns"] + rev["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
+              oneoff_total=tot, oneoff_count=len(items), oneoff_sources=srcs, oneoff_checked_none=not items)
+
+
+CASH_COMPOSITION = {"value": "деньги + краткосрочные вложения", "no_line": "только деньги (строки краткосрочных вложений на балансе нет)"}
+
+
 def level_cell(q, f):
     v, why = qread(q, f)
     return ok(v, C.accns(q, f), quarter=q["period_end"]) if v is not None else no(why)
 
 
-def table_4v4(qs, own_price_note=None):
+def table_4v4(qs, own_price_note=None, oneoff=None, covered=None, tax=None, tax_source=None):
     t = {"formulas": {}, "rows": []}
     if len(qs) < 4:
         return {"rows": [], "refusal": "в файле меньше 4 кварталов"}
@@ -431,15 +505,27 @@ def table_4v4(qs, own_price_note=None):
 
     def cash_sti(q):
         a, b = level_cell(q, "cash"), level_cell(q, "short_term_investments")
+        sr = C.sti_reading(q)
+        if is_ok(a) and sr["case"] == "no_line":      # (#1410) строки вложений на балансе нет: деньги без вложений, флаг рядом, не ноль и не отказ
+            return ok(a["value"], a["accns"] + sr["accn"], quarter=q["period_end"], flag=C.STI_NO_LINE_FLAG, sti_state="no_line")
         if not (is_ok(a) and is_ok(b)):
             return no(refuse_from(a, b))
-        return ok(a["value"] + b["value"], acc_of(a, b), quarter=q["period_end"], **({"flag": INV_FLAG} if investments_combined(q) else {}))
+        return ok(a["value"] + b["value"], acc_of(a, b), quarter=q["period_end"], sti_state="value", **({"flag": INV_FLAG} if investments_combined(q) else {}))
+
+    def cash_change(c0, c1):
+        """(#1413) Разность только у величин одного состава: «деньги + вложения» на обе даты или «только деньги» (no_line) на обе. Состав разный -- отказ с причиной."""
+        if not (is_ok(c0) and is_ok(c1)):
+            return no(refuse_from(c0, c1))
+        if c0.get("sti_state") != c1.get("sti_state"):
+            return no("состав величин разный: на %s %s, на %s %s; разность не считается" % (
+                c0["quarter"], CASH_COMPOSITION[c0.get("sti_state")], c1["quarter"], CASH_COMPOSITION[c1.get("sti_state")]), accns=acc_of(c0, c1))
+        return ok(c0["value"] - c1["value"], acc_of(c0, c1))
     c0 = cash_sti(qs[-1])
     c1 = cash_sti(qy) if (qy and not qy_gap) else no(qy_gap or "нет квартала годом раньше")
-    rows.append({"metric": "Деньги с краткосрочными вложениями", "formula": "деньги + краткосрочные вложения на конец квартала (нет любого слагаемого — отказ, не ноль)",
+    rows.append({"metric": "Деньги с краткосрочными вложениями", "formula": "деньги + краткосрочные вложения на конец квартала (нет любого слагаемого — отказ, не ноль); если на балансе строки вложений нет (no_line) — только деньги, с флагом",
                  "last4": c0, "prev4": c1,
                  "flag_last4": c0.get("flag") if is_ok(c0) else None, "flag_prev4": c1.get("flag") if is_ok(c1) else None,
-                 "change": ok(c0["value"] - c1["value"], acc_of(c0, c1)) if is_ok(c0) and is_ok(c1) else no(refuse_from(c0, c1)), "change_kind": "money"})
+                 "change": cash_change(c0, c1), "change_kind": "money"})
     # число акций: последний квартал окна с данными и квартал ровно год назад от него
     sh = None
     for q in reversed(w0):
@@ -462,10 +548,18 @@ def table_4v4(qs, own_price_note=None):
     rows.append({"metric": "Число разводнённых акций (среднее за квартал) и изменение за год",
                  "formula": "последний из 4 кварталов, где число акций есть; сравнение с кварталом ровно год назад; база сплита — на дату файла",
                  "last4": s0, "prev4": s1, "change": schg, "change_kind": "pct_shares"})
-    # отдача на капитал: поля капитала в хранилище нет, число не выдаётся; формула, которая будет, названа в тексте отказа
-    roic = no("в квартальном хранилище нет поля капитала (читаются только: %s): число не выдаётся; будет считаться так: %s"
-              % (", ".join(sorted((qs[-1].get("fields") or {}).keys())), FORMULA_ROIC))
-    rows.append({"metric": "Отдача на капитал", "formula": FORMULA_ROIC, "last4": roic, "prev4": None, "change": None, "change_kind": "pct"})
+    # (#1410) отдача на капитал: до налога и после налога; нет налога -- отказ только в строке «после налога»
+    pre, post = roic_cells(qs, oi0, tax, tax_source)
+    fl = "; ".join(pre.get("flags") or post.get("flags") or []) if (is_ok(pre) or is_ok(post)) else ""
+    rows.append({"metric": "Отдача на капитал до налога", "formula": FORMULA_ROIC_PRE, "last4": pre, "prev4": None, "change": None, "change_kind": "pct",
+                 "flag_last4": fl or None})
+    rows.append({"metric": "Отдача на капитал после налога", "formula": FORMULA_ROIC, "last4": post, "prev4": None, "change": None, "change_kind": "pct",
+                 "flag_last4": fl or None})
+    # (#1410) маржа без разовых сумм за 4 квартала; нужен --oneoff
+    mx0 = margin_ex_oneoff_cell(w0, oneoff, covered, oi0, rev0)
+    mx1 = margin_ex_oneoff_cell(w1, oneoff, covered, oi1, rev1) if (w1 and not gap8) else no(gap8 or "нет предыдущих 4 кварталов")
+    rows.append({"metric": "Операционная маржа за 4 квартала без разовых сумм", "formula": FORMULA_MARGIN_EX, "last4": mx0, "prev4": mx1,
+                 "change": ok(mx0["value"] - mx1["value"], acc_of(mx0, mx1)) if is_ok(mx0) and is_ok(mx1) else no(refuse_from(mx0, mx1)), "change_kind": "pp"})
     return t
 
 
@@ -547,18 +641,20 @@ def no_debt_multiple(m, qs):
     if m.get("cap") is None:
         return no("нет капитализации: " + (m["why"].get("cap") or "причина не записана"))
     cash, sti = C.val(qs[-1], "cash"), C.val(qs[-1], "short_term_investments")
-    if cash is None or sti is None:
+    sr = C.sti_reading(qs[-1])
+    sti_no_line = sr["case"] == "no_line"        # (#1410) строки вложений на балансе нет: считаем по деньгам, флаг рядом
+    if cash is None or (sti is None and not sti_no_line):
         return no("нет %s в последнем квартале" % " и ".join(n for n, v in (("денег", cash), ("краткосрочных вложений", sti)) if v is None))
     if m.get("oi_ttm") is None:
         return no(m["why"].get("oi_ttm") or "нет операционной прибыли за 4 квартала")
     if m["oi_ttm"] <= 0:
         return loss("операционная прибыль за 4 квартала не положительна")
-    ev = m["cap"] - (cash + sti)
+    ev = m["cap"] - (cash if sti_no_line else cash + sti)
     if ev <= 0:
         return no("капитализация не больше денег с краткосрочными вложениями: отношение не определено")
     accs = [x for x in (m["sources"].get("cap") or []) if not str(x).startswith("цена:")]
-    accs += C.accns(qs[-1], "cash") + C.accns(qs[-1], "short_term_investments") + (m["sources"].get("oi_ttm") or [])
-    return ok(ev / m["oi_ttm"], accs, flag=NO_DEBT_FLAG)
+    accs += C.accns(qs[-1], "cash") + (sr["accn"] if sti_no_line else C.accns(qs[-1], "short_term_investments")) + (m["sources"].get("oi_ttm") or [])
+    return ok(ev / m["oi_ttm"], accs, flag=NO_DEBT_FLAG + ("; " + C.STI_NO_LINE_FLAG if sti_no_line else ""))
 
 
 def peer_row(t, a, cache, own=False):
@@ -602,7 +698,7 @@ def peer_row(t, a, cache, own=False):
         row["ev_oi_no_debt"] = no_debt_multiple(m, qs)
         if not is_ok(row["ev_oi"]) and not row["ev_oi"].get("loss"):
             row["ev_oi"]["refusal"] = row["ev_oi"]["refusal"].replace(", считаю без долга", ": стоимость предприятия с долгом не считается (число без долга — в отдельном столбце)")
-    row["cash_flag"] = INV_FLAG if investments_combined(qs[-1]) else None
+    row["cash_flag"] = INV_FLAG if investments_combined(qs[-1]) else (C.STI_NO_LINE_FLAG if m.get("sti_no_line") else None)
     row["debt_flag"] = flag
     row["debt_case"] = dr.get("case")
     row["notes"] = list(m.get("notes") or [])
@@ -701,8 +797,10 @@ def shares_in_window(w):
     return None, None
 
 
-def multiple_at(d, price, windows, splits, file_as_of):
-    """Цена ÷ прибыль за 4 квартала, известных на дату d. -> ячейка со значением / «убыток» / отказом."""
+def multiple_at(d, price, windows, splits, file_as_of, price_date=None):
+    """Цена ÷ прибыль за 4 квартала, известных на дату d. -> ячейка со значением / «убыток» / отказом.
+    (#1410, замечание аудита №7) Число акций приводится к базе сплита ДАТЫ ЦЕНЫ (price_date; для ряда цен это сама d), а не к --as-of:
+    цена торговалась в базе своего дня, и сплит между датой цены и датой отчёта обязан войти в коэффициент."""
     if price is None:
         return no("нет цены закрытия на %s" % d)
     cand = [w for w, _why, _end in windows if w and w["known"] <= d and w["end"] <= d]
@@ -719,13 +817,14 @@ def multiple_at(d, price, windows, splits, file_as_of):
         return no("на %s нет числа разводнённых акций ни в одном из 4 кварталов окна, кончающегося %s" % (d, w["end"]), kind="no_shares")
     if not (isinstance(file_as_of, str) and DATE_RE.match(file_as_of)):
         return no("в файле нет as_of: база сплита числа акций неизвестна", kind="no_base")
-    ratio_ = split_ratio(splits, file_as_of, d)
+    sdate = price_date or d
+    ratio_ = split_ratio(splits, file_as_of, sdate)
     sh_d = sh * ratio_
     if w["ni"] <= 0:
         return loss("чистая прибыль за 4 квартала, кончающиеся %s, не положительна" % w["end"], kind="loss", window_end=w["end"], accns=w["accns"])
     cap = price * sh_d
     return ok(cap / w["ni"], w["accns"] + C.accns(shq, "shares_diluted"), window_end=w["end"], window_known=w["known"], shares_quarter=shq["period_end"],
-              shares_in_file_base=sh, split_ratio=ratio_, shares_in_price_base=sh_d, price=price, cap=cap, net_income_4q=w["ni"])
+              shares_in_file_base=sh, split_ratio=ratio_, split_date=sdate, shares_in_price_base=sh_d, price=price, cap=cap, net_income_4q=w["ni"])
 
 
 FORMULA_PE_EPS = "цена ÷ сумма разводнённой прибыли на акцию за 4 квартала (способ таблицы 4)"
@@ -761,7 +860,7 @@ def table_own_multiple(j, qs, a, own_ticker, cache):
     elif not (a.price_source or "").strip():
         t["today"] = no("у цены %s нет источника (--price-source): число без происхождения не берём" % own_ticker)
     else:
-        t["today"] = multiple_at(a.as_of, px, windows, splits or [], file_as_of)
+        t["today"] = multiple_at(a.as_of, px, windows, splits or [], file_as_of, price_date=a.price_dates.get(own_ticker))
         t["today"]["price"] = px
         t["today"]["price_source"] = a.price_source
         t["today"]["price_date"] = a.price_dates.get(own_ticker)
@@ -884,6 +983,24 @@ def parse_prices(items, as_of):
     return res, dates
 
 
+def parse_tax(items, ticker):
+    """--tax ТИКЕР=доля (0 <= доля < 1). -> {тикер: доля}. Не число, вне диапазона, повтор -- InputError. Без --tax-source ставка в «после налога» не идёт."""
+    res = {}
+    for s_ in items or []:
+        t, sep, v = s_.partition("=")
+        t = t.strip().upper()
+        try:
+            x = float(v)
+        except ValueError:
+            x = None
+        if not sep or not t or x is None or not math.isfinite(x) or not (0 <= x < 1):
+            raise InputError("--tax %r: нужен вид ТИКЕР=доля, где 0 <= доля < 1 (0.16 — шестнадцать процентов)" % s_)
+        if t in res:
+            raise InputError("--tax %s задан дважды" % t)
+        res[t] = x
+    return res
+
+
 def price_flag(a, t):
     """Флаг строки: цена старше --as-of больше чем на PRICE_STALE_DAYS календарных дней. Нет цены или не старше -- None."""
     d = a.price_dates.get(t)
@@ -935,7 +1052,7 @@ def build(a, argv):
     pack = {"meta": {"ticker": t, "as_of": a.as_of, "tool": TOOL, "command": "python3 %s %s" % (TOOL, " ".join(argv)),
                      "quarterly_file": src, "price": a.prices.get(t), "price_date": a.price_dates.get(t), "price_flag": price_flag(a, t),
                      "price_source": a.price_source or None, "prices_given": a.prices, "price_dates": a.price_dates,
-                     "peers_cli": a.peers_cli, "peers_source_cli": a.peers_source or None, "oneoff_file": a.oneoff, "currency_rule": "суммы только в USD; другая валюта — отказ с её названием",
+                     "tax": a.tax, "tax_source": (a.tax_source or "").strip() or None, "taxes_given": a.taxes, "peers_cli": a.peers_cli, "peers_source_cli": a.peers_source or None, "oneoff_file": a.oneoff, "currency_rule": "суммы только в USD; другая валюта — отказ с её названием",
                      "no_conclusions": "в пакете нет выводов, оценок и слов «дёшево/дорого»"}}
     if j is None:
         pack["meta"]["refusal"] = why
@@ -954,7 +1071,7 @@ def build(a, argv):
     cache = {}
     pack["table1_fiscal_years"] = table_fy(qs)
     pack["table2_quarters"] = table_q8(qs, a.oneoff_items, a.oneoff_covered)
-    pack["table3_last4_vs_prev4"] = table_4v4(qs)
+    pack["table3_last4_vs_prev4"] = table_4v4(qs, oneoff=a.oneoff_items, covered=a.oneoff_covered, tax=a.tax, tax_source=a.tax_source)
     pack["table4_peers"] = table_peers(a, t, cache)
     pack["table5_own_multiple"] = table_own_multiple(j, qs, a, t, cache)
     refs = []
@@ -1139,6 +1256,8 @@ def main(argv=None):
     ap.add_argument("--price-source", default="")
     ap.add_argument("--peers", default=None, help="A,B,C: список конкурентов; главнее закреплённого и слоя peers; нужен --peers-source")
     ap.add_argument("--peers-source", default="", help="текст: откуда список --peers")
+    ap.add_argument("--tax", action="append", default=[], help="ТИКЕР=доля налога (0.16); для строки «отдача на капитал после налога»; нужен --tax-source")
+    ap.add_argument("--tax-source", default="", help="текст: откуда ставка налога; без него строка «после налога» — отказ")
     ap.add_argument("--oneoff", default="")
     ap.add_argument("--out-dir", default=os.path.join(ROOT, "Reports", "pack"))
     ap.add_argument("--quarterly-dir", default=os.path.join(ROOT, "Reports", "quarterly_long_v2"))
@@ -1159,6 +1278,8 @@ def main(argv=None):
         except ValueError:
             raise InputError("--as-of %r — не дата" % a.as_of)
         a.prices, a.price_dates = parse_prices(a.price, a.as_of)
+        a.taxes = parse_tax(a.tax, a.ticker)
+        a.tax = a.taxes.get(a.ticker)
         a.peers_cli = parse_peers(a.peers, a.peers_source, a.ticker)
         a.oneoff_covered, a.oneoff_items = load_oneoff(a.oneoff, a.ticker) if a.oneoff else (None, None)
         try:

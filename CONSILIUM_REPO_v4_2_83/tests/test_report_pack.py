@@ -360,17 +360,16 @@ class TestFiscalYearsAndFourVsFour(Base):
         self.assertEqual(r["last4"]["quarter"], "2026-06-30")
         self.assertAlmostEqual(r["prev4"]["value"], 2000 - 25)
 
-    def test_return_on_capital_is_always_a_refusal_and_the_text_names_the_future_formula_even_if_old_capital_fields_exist(self):
-        want = "операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются"
-        for spec in (None, {"total_assets": lambda i, pe: 5000, "current_liabilities": lambda i, pe: 1000}):
-            self.setUp()
-            rc, pack, md, err = self.basic(spec=spec)
-            r = [x for x in pack["table3_last4_vs_prev4"]["rows"] if x["metric"] == "Отдача на капитал"][0]
-            self.assertFalse(ok_(r["last4"]), "число не выдаётся: поле капитала в данные добавят отдельной задачей")
-            self.assertNotIn("value", r["last4"])
-            self.assertIn(want, r["last4"]["refusal"], "в отказе названа формула, которая будет")
-            self.assertEqual(r["formula"], want)
-            self.assertIn(want, md)
+    def test_return_on_capital_without_the_equity_field_in_the_file_is_a_refusal_naming_the_gap(self):
+        # (#1410) файл без поля equity (собран до #1410): число не выдаётся, причина названа; формула в строках на месте
+        rc, pack, md, err = self.basic()
+        rows = {x["metric"]: x for x in pack["table3_last4_vs_prev4"]["rows"]}
+        post_f = "операционная прибыль за 4 квартала × (1 − налог) ÷ (собственный капитал + долг), деньги не вычитаются"
+        for k, f in (("Отдача на капитал до налога", "операционная прибыль за 4 квартала ÷ (собственный капитал + долг), деньги не вычитаются"),
+                     ("Отдача на капитал после налога", post_f)):
+            self.assertFalse(ok_(rows[k]["last4"]))
+            self.assertIn("equity", rows[k]["last4"]["refusal"])
+            self.assertEqual(rows[k]["formula"], f)
 
     def test_every_number_in_tables_one_to_three_carries_accession_of_its_source_cells(self):
         rc, pack, md, err = self.basic()
