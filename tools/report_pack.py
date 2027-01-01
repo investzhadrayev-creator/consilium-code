@@ -240,8 +240,9 @@ def with_mixed(cell, *srcs):
 
 
 def qcell(q, f, cell):
-    """(#1558) Ячейка одного квартала: если состав периодов этого квартала не проверен, число выходит с пометкой."""
-    return with_mixed(cell, {"unverified": C.unverified_composition([q], (f,))})
+    """(#1558, #1564) Ячейка одного квартала: если состав периодов не проверен (unverified) либо квартал взят на первой базе
+    (basis_mismatch -> mixed, как в карточке core2_cards.quarter_rows), число выходит с пометкой."""
+    return with_mixed(cell, {"unverified": C.unverified_composition([q], (f,)), "mixed": C.mixed_composition([q], (f,))})
 
 
 def refuse_from(*cells):

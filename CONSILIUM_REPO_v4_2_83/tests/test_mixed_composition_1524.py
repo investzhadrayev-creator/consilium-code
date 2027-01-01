@@ -83,7 +83,7 @@ class TestReportPack(Pack):
         want = base["table2_quarters"]["rows"][-1]["yoy"]["value"]
         cases = (("one restated", {LAST: {"revenue": RESTATED}}, True), ("both restated", {LAST: {"revenue": RESTATED}, LAST - 4: {"revenue": RESTATED}}, False),
                  ("mismatch vs plain year-ago (#1556 п.6)", {LAST: {"revenue": MISMATCH}}, True),
-                 ("mismatch both quarters: same first base", {LAST: {"revenue": MISMATCH}, LAST - 4: {"revenue": MISMATCH}}, False),
+                 ("mismatch both quarters: same first base", {LAST: {"revenue": MISMATCH}, LAST - 4: {"revenue": MISMATCH}}, True),   # (#1564) число посчитано из ячейки basis_mismatch: с пометкой, как строка карточки
                  ("mismatch vs restated year-ago", {LAST: {"revenue": MISMATCH}, LAST - 4: {"revenue": RESTATED}}, True), ("prior-year restated only", {LAST - 4: {"revenue": RESTATED}}, True))
         for name, marks, flagged in cases:
             with self.subTest(name):

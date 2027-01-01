@@ -86,6 +86,15 @@ class TestPackProperty(unittest.TestCase):
                 moved += self.check_cell("X", idx, field)
             self.assertTrue(moved, field)
 
+    def test_every_number_from_a_basis_mismatch_cell_of_the_company_carries_the_mixed_note(self):
+        """(#1564) Второй вид пометки: число пакета, посчитанное хотя бы из одной ячейки с basis_mismatch, выходит с mixed.
+        Ячейка с basis_mismatch меняет и ЗНАЧЕНИЕ пометкой не затрагивая (mixed_value -- след, не подстановка)."""
+        for field in FLOW:
+            moved = []
+            for idx in list(range(LAST - 8, LAST + 1)) + [3, 10, 17]:
+                moved += self.check_cell("X", idx, field, MISMATCH, "mixed")
+            self.assertTrue(moved, field)
+
     def test_every_number_from_a_marked_cell_of_a_peer_carries_the_note(self):
         for field in ("revenue", "operating_income", "eps_diluted"):       # чистая прибыль конкурента в его строке не участвует (P/E по прибыли на акцию)
             for idx in (LAST, LAST - 2, LAST - 4):
@@ -143,7 +152,7 @@ class TestSurfaces(unittest.TestCase):
         both = dict(MISMATCH, **UNV)
         pack, md = build(marks={("X", LAST, "revenue"): both})
         cell = pack["table2_quarters"]["rows"][-1]["margin"]
-        self.assertEqual((cell.get("mixed"), cell.get("unverified")), (None, NOTE_UN))            # квартал на первой базе сам по себе mixed не несёт
+        self.assertEqual((cell.get("mixed"), cell.get("unverified")), (NOTE_MX, NOTE_UN))         # (#1564) квартал на первой базе несёт mixed, как в карточке
         cell = rows3(pack)["Выручка за 4 квартала и её рост"]["last4"]
         self.assertEqual((cell.get("mixed"), cell.get("unverified")), (NOTE_MX, NOTE_UN))
         line = next(l for l in md.splitlines() if l.startswith("| Выручка за 4 квартала и её рост"))

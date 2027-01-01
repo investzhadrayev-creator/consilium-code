@@ -338,8 +338,6 @@ def metrics(j, price, price_src, sp_10y=None):
     oi4, oi4w, oi4a = grab(qs, "operating_income", 4)
     oi4p, oi4pw, oi4pa = grab(qs[:-4], "operating_income", 4) if len(qs) >= 8 else (None, "в файле меньше 8 кварталов", [])
     put("rev_ttm", sum(r4) if r4 else None, r4w, r4a)
-    w0, w1 = qs[-4:], (qs[-8:-4] if len(qs) >= 8 else [])
-    RV, OI = ("revenue",), ("operating_income",)
     # (#1537) Ключи rev_ttm, rev_ttm_prev, oi_growth убраны: сами числа в карточке и таблицах не печатаются (рост несут rev_growth_ttm, маржу -- opm_*).
     # oi_ttm печатается как «операционная прибыль через 2 года» (oi2) и питает cap_oi, ev_oi, множители и проекцию: пометка идёт туда же.
     m["mixed"], m["unverified"] = flag_maps(qs)       # (#1556) один реестр FLAG_INPUTS / FLAG_DEPS для обоих видов пометок
