@@ -7,6 +7,7 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -67,12 +68,18 @@ class TestBasisMismatch(unittest.TestCase):
         self.assertIn("однозначного числа нет", v["refusal"]["reason"])
         self.assertIn("однозначного первого значения нет", v["refusal"]["reason"])      # причина из first_value_refusal
         self.assertNotIn("разной базе", v["refusal"]["reason"])                            # о пересчёте не говорим, когда его нет
+        # (#1556 п.2) текст называет операнд без первого значения и говорит, что он не пересчитан; пересчитанный операнд назван отдельно
+        self.assertIn("у операнда «девять месяцев» нет первого значения", v["refusal"]["reason"])
+        self.assertIn("он не пересчитан", v["refusal"]["reason"])
+        self.assertIn("операнд «год» пересчитан", v["refusal"]["reason"])
 
     def test_minuend_without_first_value_and_subtrahend_recast_is_a_refusal_with_the_reason(self):
         rows = self.base + [fact(Q1S, Q4E, 461, "FY", accn="0000000001-25-000555"), year_recast(440), nine_recast(300)]
         v = rev(rows)
         self.assertNotIn("value", v)
         self.assertIn("однозначного первого значения нет", v["refusal"]["reason"])
+        self.assertIn("у операнда «год» нет первого значения", v["refusal"]["reason"])          # (#1556 п.2) назван именно операнд без первого значения
+        self.assertIn("операнд «девять месяцев» пересчитан", v["refusal"]["reason"])
 
     def test_no_first_value_and_no_restated_operand_keeps_the_old_behaviour_without_refusal(self):
         rows = self.base + [fact(Q1S, Q3E, 331, "Q3", accn="0000000001-24-000555"), nine_recast(300)]
@@ -143,6 +150,76 @@ class TestNoFirstFilingInfo1543(unittest.TestCase):
         rows = self.base + [nine_recast(300)]
         out, _ = self._flow(rows, rows)
         self.assertEqual((out["value"], out["mixed_value"]), (130, 160))
+
+
+class TestUnverifiedBasis1556(unittest.TestCase):
+    """(#1556 п.1-3) Нет сведений о первом значении операнда и нет пересчёта ни у одного -- число остаётся, ячейка помечена
+    basis_unverified + причина словами. Смешение не доказано, отказа нет. restated без first_value -- именованный отказ."""
+    base = T.flow_rows(100, 110, 120, 460, 330)
+    conflict = fact(Q1S, Q3E, 331, "Q3", accn="0000000001-24-000555")      # спор двух значений в первый день подачи девяти месяцев
+
+    def test_no_first_info_and_nothing_restated_keeps_the_number_and_marks_the_cell(self):
+        v = rev(self.base + [self.conflict, nine_recast(300)])
+        self.assertEqual(v["value"], 160)
+        self.assertIs(v["basis_unverified"], True)
+        self.assertIn("состав периодов не проверен: нет сведений о первой подаче", v["basis_unverified_reason"])
+        self.assertIn("девять месяцев", v["basis_unverified_reason"])      # какой операнд без сведений
+        for k in ("basis_mismatch", "mixed_value", "quarter_basis"):
+            self.assertNotIn(k, v)
+        self.assertNotIn("refusal", v)
+
+    def test_operand_without_any_first_filing_info_and_nothing_restated_is_marked_not_refused(self):
+        Q = T.Q
+        ser = Q._Series(self.base, False)
+        ser.by[(Q1S, Q3E)] = {k: v for k, v in ser.by[(Q1S, Q3E)].items() if k != "_first"}       # у девяти месяцев нет сведений о подаче
+        out, _ = Q._flow_value(ser, REV, "revenue", Q4E, None)
+        self.assertEqual(out["value"], 130)
+        self.assertIs(out["basis_unverified"], True)
+        self.assertIn("девять месяцев", out["basis_unverified_reason"])
+
+    def test_control_all_first_filings_known_is_not_marked(self):
+        for rows in (self.base, self.base + [nine_recast(300), year_recast(440)]):
+            v = rev(rows)
+            self.assertNotIn("basis_unverified", v)
+            self.assertNotIn("basis_unverified_reason", v)
+
+    def test_restated_operand_without_first_value_is_a_named_refusal_not_the_current_value(self):
+        Q = T.Q
+        real = Q._src
+
+        def fake(f, tag, role=None):
+            d = real(f, tag, role)
+            if role == "minuend":
+                d["restated"] = True          # «пересчитан», а первого значения нет
+                d.pop("first_value", None)
+            return d
+        ser = Q._Series(self.base, False)
+        with mock.patch.object(Q, "_src", fake):
+            with self.assertRaises(Q.Refuse) as cm:
+                Q._flow_value(ser, REV, "revenue", Q4E, [ser])
+        self.assertEqual(cm.exception.name, "basis_restated_without_first_value")
+        self.assertIn("«год»", str(cm.exception))
+
+
+class TestUnverifiedOperatingIncomeFromLines1556(unittest.TestCase):
+    """Слагаемое с basis_unverified переносит пометку на собранную из строк операционную прибыль (как basis_mismatch)."""
+
+    def _oi(self, cost_rows):
+        d = T.TestDerivedOperatingIncome()
+        fx = d._fx(CostOfGoodsAndServicesSold=("USD", cost_rows))
+        return d._oi(fx, Q4E)
+
+    def test_flag_and_reason_are_copied_from_a_term(self):
+        rows = T.flow_rows(20, 22, 24, 92, 66) + [fact(Q1S, Q4E, 93, "FY", accn="0000000001-25-000777"),
+                                                   fact(Q1S, Q4E, 92, "FY", filed="2025-03-15", accn="0000000001-25-000888")]
+        v = self._oi(rows)
+        self.assertEqual((v["value"], v["method"]), (69, "derived_operating_income"))       # число остаётся
+        self.assertIs(v["basis_unverified"], True)
+        self.assertIn("состав периодов не проверен", v["basis_unverified_reason"])
+
+    def test_control_clean_terms_are_not_marked(self):
+        v = self._oi(T.flow_rows(20, 22, 24, 92, 66))
+        self.assertNotIn("basis_unverified", v)
 
 
 if __name__ == "__main__":

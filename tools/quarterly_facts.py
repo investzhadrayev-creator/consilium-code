@@ -289,8 +289,21 @@ def _src(f, tag, role=None):
     return d
 
 
-BASIS_MISMATCH_REFUSAL = ("один из операндов (год или девять месяцев) пересчитан после подачи, а первого опубликованного значения "
-                          "у другого операнда нет: однозначного числа нет")
+BASIS_MISMATCH_REFUSAL = "один из операндов разности пересчитан после подачи, а у другого нет первого опубликованного значения: однозначного числа нет"
+BASIS_UNVERIFIED_REASON = "состав периодов не проверен: нет сведений о первой подаче"
+BASIS_RESTATED_NO_FIRST_REFUSAL = "операнд помечен как пересчитанный, но его первого значения нет: базу восстановить нельзя"
+
+
+def _operand_name(src, is_annual):
+    """Словами: какой операнд разности (для текста отказа и пометки)."""
+    if src.get("role") == "minuend":
+        return "год" if is_annual else "нарастающий итог с начала года"
+    return "девять месяцев" if is_annual else "предыдущий нарастающий итог"
+
+
+def _lacks_first(src):
+    """Про операнд нет сведений о первом значении: нет даты первой подачи, либо спор значений в первый день."""
+    return "first_filed" not in src or "first_value_refusal" in src
 
 
 def _flow_value(ser, tag, field, end, first_sers=None):
@@ -333,20 +346,31 @@ def _flow_value(ser, tag, field, end, first_sers=None):
     # (#1524) Разность допустима только из операндов ОДНОЙ базы. Отказ -- только когда один операнд пересчитан (restated),
     # а первого опубликованного значения нет у него самого или у другого: базу не восстановить. Если пересчёта нет ни у одного
     # операнда, смешения баз нет -- прежнее поведение, значение из поданных чисел. Причина отказа берётся из first_*_refusal.
-    no_first = [(r_, s_[r_]) for s_ in (ys, ps) for r_ in ("first_filed_refusal", "first_value_refusal") if r_ in s_]
-    if no_first and ("restated" in ys or "restated" in ps):
-        raise Refuse("%s (%s)" % (BASIS_MISMATCH_REFUSAL, "; ".join(sorted({t for _k, t in no_first}))), name="basis_mismatch_no_first_value")
-    if ("restated" in ys) != ("restated" in ps):
-        # (#1543) value берётся как первое значение только у операнда, про который ИЗВЕСТНО, что он не пересчитывался:
-        # есть first_filed, нет restated, нет отказов (те ловятся выше). Нет сведений о первой подаче -- отказ, не подстановка.
-        unknown = [s_ for s_ in (ys, ps) if "restated" not in s_ and "first_filed" not in s_]
-        if unknown:
-            raise Refuse("%s (%s)" % (BASIS_MISMATCH_REFUSAL, "нет сведений о первой подаче"), name="basis_mismatch_no_first_value")
-        # пересчитан только один операнд: разность смешала бы два состава компании (отделение/продажа бизнеса).
-        # Квартал берётся из ПЕРВЫХ опубликованных значений обоих операндов.
+    # (#1556 п.3) restated ⇒ first_value: операнд, помеченный пересчитанным, обязан нести первое значение; иначе именованный отказ, не ys["value"].
+    for s_ in (ys, ps):
+        if "restated" in s_ and "first_value" not in s_:
+            raise Refuse("%s (операнд «%s»)" % (BASIS_RESTATED_NO_FIRST_REFUSAL, _operand_name(s_, is_annual)), name="basis_restated_without_first_value")
+    restated = [s_ for s_ in (ys, ps) if "restated" in s_]
+    nofirst = [s_ for s_ in (ys, ps) if _lacks_first(s_)]
+    if nofirst and restated:
+        # (#1556 п.2) Текст называет операнд без первого значения и говорит, пересчитан ли он (он не пересчитан: restated требует first_value),
+        # и какой операнд пересчитан; причина -- из first_filed_refusal / first_value_refusal.
+        parts = []
+        for s_ in nofirst:
+            why_ = s_.get("first_filed_refusal") or s_.get("first_value_refusal") or "нет сведений о первой подаче"
+            parts.append("у операнда «%s» нет первого значения (%s); он %s" % (_operand_name(s_, is_annual), why_, "пересчитан" if "restated" in s_ else "не пересчитан"))
+        parts += ["операнд «%s» пересчитан" % _operand_name(s_, is_annual) for s_ in restated]
+        raise Refuse("%s: %s" % (BASIS_MISMATCH_REFUSAL, "; ".join(parts)), name="basis_mismatch_no_first_value")
+    if len(restated) == 1:
+        # пересчитан только один операнд, у другого первая подача известна и он не пересчитан: квартал из первых значений обоих
         out["mixed_value"] = out["value"]
         out["value"] = ys.get("first_value", ys["value"]) - ps.get("first_value", ps["value"])
         out["quarter_basis"], out["basis_mismatch"] = "first_published", True
+    elif nofirst:
+        # (#1556 п.1) пересчёта нет ни у одного операнда, но о первой подаче хотя бы одного ничего не известно: смешение не доказано, число остаётся,
+        # ячейка помечена. Отказа нет.
+        out["basis_unverified"] = True
+        out["basis_unverified_reason"] = BASIS_UNVERIFIED_REASON + " (операнд «%s»)" % "»; «".join(_operand_name(s_, is_annual) for s_ in nofirst)
     if field == "revenue" and out["value"] < 0:
         raise Refuse("выручка квартала после вычитания отрицательна (%s, способ %s, база: %s): числа нет"
                      % (out["value"], method, out.get("quarter_basis") or "как поданы"), name="negative_revenue")
@@ -1345,6 +1369,10 @@ def _derive_operating_income(facts, cache, e, cells):
            "period_start": rev["period_start"], "period_end": e}
     if any(r_.get("basis_mismatch") for _c, r_, _sg in terms):
         res["basis_mismatch"] = True      # (#1524) слагаемое взято из первых опубликованных значений: состав квартала смешан
+    unv = [r_ for _c, r_, _sg in terms if r_.get("basis_unverified")]
+    if unv:
+        res["basis_unverified"] = True    # (#1556) у слагаемого состав периодов не проверен
+        res["basis_unverified_reason"] = unv[0].get("basis_unverified_reason") or BASIS_UNVERIFIED_REASON
     return res
 
 
@@ -1547,7 +1575,7 @@ def _number(res, compact=False):
     if res.get("approx"):
         out["approx"] = True
     for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis", "quarter_basis",
-              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change", "basis_mismatch", "mixed_value"):
+              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change", "basis_mismatch", "mixed_value", "basis_unverified", "basis_unverified_reason"):
         if k in res:
             out[k] = res[k]
     return out

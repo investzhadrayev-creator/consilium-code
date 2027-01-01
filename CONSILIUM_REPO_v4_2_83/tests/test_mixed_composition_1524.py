@@ -78,11 +78,13 @@ class TestReportPack(Pack):
         rows = pack["table1_fiscal_years"]["rows"]
         self.assertTrue(any(r["cells"]["revenue"].get("mixed") == NOTE for r in rows if "revenue" in r["cells"]))
 
-    def test_yoy_number_is_not_changed_and_marked_only_when_exactly_one_of_the_two_quarters_is_restated(self):
+    def test_yoy_number_is_not_changed_and_marked_only_when_the_two_quarters_stand_on_different_bases(self):
         base, _ = self.pack({})
         want = base["table2_quarters"]["rows"][-1]["yoy"]["value"]
         cases = (("one restated", {LAST: {"revenue": RESTATED}}, True), ("both restated", {LAST: {"revenue": RESTATED}, LAST - 4: {"revenue": RESTATED}}, False),
-                 ("mismatch alone", {LAST: {"revenue": MISMATCH}}, False), ("prior-year restated only", {LAST - 4: {"revenue": RESTATED}}, True))
+                 ("mismatch vs plain year-ago (#1556 п.6)", {LAST: {"revenue": MISMATCH}}, True),
+                 ("mismatch both quarters: same first base", {LAST: {"revenue": MISMATCH}, LAST - 4: {"revenue": MISMATCH}}, False),
+                 ("mismatch vs restated year-ago", {LAST: {"revenue": MISMATCH}, LAST - 4: {"revenue": RESTATED}}, True), ("prior-year restated only", {LAST - 4: {"revenue": RESTATED}}, True))
         for name, marks, flagged in cases:
             with self.subTest(name):
                 pack, _ = self.pack(marks)

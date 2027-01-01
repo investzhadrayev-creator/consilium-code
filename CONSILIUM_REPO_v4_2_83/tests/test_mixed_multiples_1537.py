@@ -90,7 +90,7 @@ class TestPeerMediansMarked(unittest.TestCase):
 
     def test_peer_growth_and_margin_medians_marked_by_their_own_peer_flags(self):
         m, _ = world(None, {"Q": {LAST: {"revenue": MISMATCH}}})
-        self.assertEqual((m["mixed"].get("peer_growth"), m["mixed"].get("peer_margin")), (None, NOTE))   # квартал г/г не помечен, маржа за 4 кв. -- да
+        self.assertEqual((m["mixed"].get("peer_growth"), m["mixed"].get("peer_margin")), (NOTE, NOTE))   # (#1556 п.6) квартал на первой базе против квартала год назад на другой базе -- помечен; маржа за 4 кв. -- тоже
         m, _ = world(None, {"Q": {LAST: {"revenue": RESTATED}}})
         self.assertEqual(m["mixed"].get("peer_growth"), NOTE)
 

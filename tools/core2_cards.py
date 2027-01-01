@@ -86,6 +86,8 @@ def accns(q, f):
 # (#1524) Квартал-разность мог сложиться из двух составов компании (basis_mismatch), а часть кварталов суммы могла быть пересчитана
 # (restated), часть -- нет. Сумма четырёх кварталов и всё, что из неё считается (рост за 4 квартала, маржа за 4 квартала), получает эту пометку.
 MIXED_COMPOSITION = "кварталы в разном составе компании"
+# (#1556) Нет сведений о первой подаче операнда разности, пересчёта нет: смешение не доказано, число остаётся, но база не проверена.
+UNVERIFIED_BASIS = "состав периодов не проверен: нет сведений о первой подаче"
 
 
 def _fcell(q, f):
@@ -104,10 +106,87 @@ def mixed_composition(qs, fields):
     return False
 
 
+def unverified_composition(qs, fields):
+    """(#1556) Среди ячеек qs по полям fields есть ячейка basis_unverified: состав её периодов не проверен (нет сведений о первой подаче)."""
+    return any(c.get("basis_unverified") for f in fields for c in (_fcell(q, f) for q in qs) if c is not None)
+
+
+def _base_kind(c):
+    """На какой базе стоит число ячейки: first (квартал-разность из первых значений), restated (текущее после пересчёта), plain (как подано)."""
+    return "first" if c.get("basis_mismatch") else ("restated" if c.get("restated") else "plain")
+
+
 def pair_mixed(qa, qb, f):
-    """Сравнение двух кварталов (рост к тому же кварталу год назад): базы разные, если ровно один из них пересчитан."""
+    """Сравнение двух кварталов (рост к тому же кварталу год назад): базы разные, если ячейки стоят на разной базе
+    (первая опубликованная / пересчитанная / как подана). (#1556 п.6) Квартал на первой базе против квартала на другой базе -- с пометкой."""
     a, b = _fcell(qa, f), _fcell(qb, f)
-    return a is not None and b is not None and bool(a.get("restated")) != bool(b.get("restated"))
+    return a is not None and b is not None and _base_kind(a) != _base_kind(b)
+
+
+# (#1556 п.4-5) ОДИН реестр: из каких окон кварталов и полей считается каждый выводимый показатель. Пометки m["mixed"] / m["unverified"]
+# строятся ТОЛЬКО из него, свойство-тест перебирает его же. Новый показатель без записи здесь -- красный тест полноты.
+RV, OI, EPS, NI, OCF, CX = ("revenue",), ("operating_income",), ("eps_diluted",), ("net_income",), ("ocf",), ("capex",)
+FLAG_INPUTS = {
+    "rev_growth_ttm": (("L4", RV), ("P4", RV)),
+    "rev_yoy": (("L1", RV), ("Y1", RV)), "rev_yoy_prev": (("Y1", RV), ("Y2", RV)),
+    "oi_ttm": (("L4", OI),), "cap_oi_run": (("L1", OI),),
+    "opm_ttm": (("L4", RV + OI),), "opm_ttm_prev": (("P4", RV + OI),), "opm_q": (("L1", RV + OI),),
+    "eps_ttm": (("L4", EPS),), "eps_ttm_prev": (("P4", EPS),), "eps_growth": (("L4", EPS), ("P4", EPS)), "eps_run": (("L1", EPS),),
+    "ni_ttm": (("L4", NI),), "fcf_ttm": (("L4", OCF + CX),), "capex_to_ocf": (("L4", OCF + CX),),
+    "dso": (("L1", RV),), "dso_prev": (("Y1", RV),), "ni_to_oi": (("L4", NI + OI),),
+}
+# показатели, где сравниваются ДВА квартала: база каждого сравнивается (pair_mixed), а не «хоть один помечен»
+FLAG_PAIRS = {"rev_yoy": ("L1", "Y1", "revenue"), "rev_yoy_prev": ("Y1", "Y2", "revenue")}
+# показатели, считаемые из других показателей: помечены, если помечен хоть один вход
+FLAG_DEPS = {
+    "cap_oi": ("oi_ttm",), "ev_oi": ("oi_ttm",), "proj_oi2": ("oi_ttm",),
+    "pe_ttm": ("eps_ttm",), "pe_run": ("eps_run",), "implied_vs_ttm": ("eps_ttm",),
+    "fcf_to_ni": ("fcf_ttm", "ni_ttm"), "fcf_to_cap": ("fcf_ttm",), "cash_weak": ("fcf_to_ni",),
+    "core": ("ni_ttm", "eps_ttm", "oi_ttm"), "loss": ("ni_ttm", "oi_ttm"),
+}
+# условия отбора: от каких показателей зависит вход условия (пометка справочная, итог условия не меняет)
+COND_INPUTS = {"profitable": ("core",), "rev_growth": ("rev_growth_ttm",), "margin_drop_ok": ("opm_ttm", "opm_ttm_prev"),
+               "fcf_positive": ("fcf_ttm",), "cheaper_20": ("disc_peer",)}
+# Не из кварталов-разностей: цена, число акций (среднее за квартал, вычитанием не получается), баланс -- ячеек basis_* у них не бывает.
+FLAG_NOT_FLOW = ("price", "cap", "shares", "shares_yoy", "net_debt", "ev", "implied_eps")
+# Ключи, которые в карточке и таблицах не печатаются и в пометки не входят (#1537).
+FLAG_UNPRINTED = ("rev_ttm", "rev_ttm_prev", "oi_growth")
+
+
+def _window(qs, name):
+    n = len(qs)
+    if name == "L4":
+        return qs[-4:] if n >= 4 else []
+    if name == "P4":
+        return qs[-8:-4] if n >= 8 else []
+    if name == "L1":
+        return qs[-1:]
+    if name == "Y1":
+        return qs[-5:-4] if n >= 5 else []
+    if name == "Y2":
+        return qs[-9:-8] if n >= 9 else []
+    raise KeyError(name)
+
+
+def flag_maps(qs):
+    """-> ({показатель: MIXED_COMPOSITION}, {показатель: UNVERIFIED_BASIS}) по реестру FLAG_INPUTS / FLAG_DEPS. Только помеченные показатели."""
+    base_mx, base_un = {}, {}
+    for k, parts in FLAG_INPUTS.items():
+        if k in FLAG_PAIRS:
+            wa, wb, fld = FLAG_PAIRS[k]
+            a, b = _window(qs, wa), _window(qs, wb)
+            base_mx[k] = bool(a and b and pair_mixed(a[0], b[0], fld))
+        else:
+            base_mx[k] = any(mixed_composition(_window(qs, w), fs) for w, fs in parts)
+        base_un[k] = any(unverified_composition(_window(qs, w), fs) for w, fs in parts)
+
+    def hit(table, k):
+        if k in table:
+            return table[k]
+        return any(hit(table, d) for d in FLAG_DEPS[k])
+    mx_out = {k: MIXED_COMPOSITION for k in list(FLAG_INPUTS) + list(FLAG_DEPS) if hit(base_mx, k)}
+    un_out = {k: UNVERIFIED_BASIS for k in list(FLAG_INPUTS) + list(FLAG_DEPS) if hit(base_un, k)}
+    return mx_out, un_out
 
 
 DEBT_FULL, DEBT_OTHER, DEBT_NO_LINE, DEBT_NONE, DEBT_NOT_FOUND = "full", "current_may_be_in_other", "no_debt_line_on_balance", "no_debt", "not_found"
@@ -263,13 +342,7 @@ def metrics(j, price, price_src, sp_10y=None):
     RV, OI = ("revenue",), ("operating_income",)
     # (#1537) Ключи rev_ttm, rev_ttm_prev, oi_growth убраны: сами числа в карточке и таблицах не печатаются (рост несут rev_growth_ttm, маржу -- opm_*).
     # oi_ttm печатается как «операционная прибыль через 2 года» (oi2) и питает cap_oi, ev_oi, множители и проекцию: пометка идёт туда же.
-    oi_mixed = mixed_composition(w0, OI)
-    m["mixed"] = {k: MIXED_COMPOSITION for k, hit in (
-        ("rev_growth_ttm", mixed_composition(w0, RV) or mixed_composition(w1, RV)),
-        ("oi_ttm", oi_mixed), ("cap_oi", oi_mixed), ("ev_oi", oi_mixed), ("proj_oi2", oi_mixed),
-        ("opm_ttm", mixed_composition(w0, RV + OI)), ("opm_ttm_prev", mixed_composition(w1, RV + OI)),
-        ("rev_yoy", pair_mixed(qs[-1], qs[-5], "revenue")),
-        ("rev_yoy_prev", len(qs) >= 9 and pair_mixed(qs[-5], qs[-9], "revenue"))) if hit}
+    m["mixed"], m["unverified"] = flag_maps(qs)       # (#1556) один реестр FLAG_INPUTS / FLAG_DEPS для обоих видов пометок
     put("rev_ttm_prev", sum(r4p) if r4p else None, r4pw, r4pa)
     put("rev_growth_ttm", (sum(r4) / sum(r4p) - 1) if (r4 and r4p and sum(r4p) > 0) else None,
         r4w or r4pw or "выручка за предыдущие 4 квартала не положительна", sorted(set(r4a + r4pa)))
@@ -313,7 +386,7 @@ def metrics(j, price, price_src, sp_10y=None):
     if ni4 and oi4 and sum(oi4) > 0:
         m["ni_to_oi"] = sum(ni4) / sum(oi4)
         if m["ni_to_oi"] > 1.0 or m["ni_to_oi"] < 0.55:
-            m["notes"].append("прибыль по отчёту заметно отличается от операционной (%.0f %%): возможны разовые статьи" % (100 * m["ni_to_oi"]))
+            m["notes"].append("прибыль по отчёту заметно отличается от операционной (%.0f %%): возможны разовые статьи" % (100 * m["ni_to_oi"]) + mark_text(m, ("ni_to_oi",)))
     # число акций и капитализация. Число акций -- последнее известное «разводнённое среднее»: это не акции на дату цены.
     sh, sh_i = None, None
     for i in range(len(qs) - 1, -1, -1):
@@ -387,7 +460,7 @@ def metrics(j, price, price_src, sp_10y=None):
     r = m["fcf_to_ni"]
     m["cash_weak"] = None if r is None else (r < FCF_NI_MIN)
     if r is not None and r < FCF_NI_MIN:
-        m["notes"].append("прибыль слабо подтверждена деньгами: %s" % f(r, 1, True))
+        m["notes"].append("прибыль слабо подтверждена деньгами: %s" % f(r, 1, True) + mark_text(m, ("fcf_to_ni",)))
     # вне ядра: нет операционной прибыли за 4 квартала
     profit_ok = (m["eps_ttm"] is not None and m["eps_ttm"] > 0) or (m["ni_ttm"] is not None and m["ni_ttm"] > 0)
     loss = (m["oi_ttm"] is not None and m["oi_ttm"] <= 0) or (m["ni_ttm"] is not None and m["ni_ttm"] <= 0)
@@ -395,13 +468,13 @@ def metrics(j, price, price_src, sp_10y=None):
     m["core_state"] = "да" if m["core"] else ("нет" if loss else "нет данных")
     m["loss"] = bool(loss)
     if loss:
-        m["notes"].append("вне ядра: убыток за 4 квартала")
+        m["notes"].append("вне ядра: убыток за 4 квартала" + mark_text(m, ("loss",), need_all=False))
     elif not profit_ok:
         m["notes"].append("вне ядра: нет данных о прибыли за 4 квартала")
     if m["core"] and m["oi_ttm"] is None:
         m["notes"].append("операционная прибыль в отчётности не найдена")
     if m["opm_ttm"] is not None and abs(m["opm_ttm"]) > 1.0:
-        m["notes"].append("данные о выручке или прибыли требуют проверки")
+        m["notes"].append("данные о выручке или прибыли требуют проверки" + mark_text(m, ("opm_ttm",)))
     # что заложено в цене: какой прибыли на акцию соответствует цена при среднем множителе S&P 500 за 10 лет
     set_implied(m, sp_10y)
     return m
@@ -497,18 +570,23 @@ def attach_peers(m, peer_ms, peer_missing, source):
         for k, src in (("peer_growth", "rev_yoy"), ("peer_margin", "opm_ttm"), ("peer_pe", "pe_ttm"))}
     m["peer_count_in_calc"] = len(used)
     m["disc_peer"] = (own / m["peer_mult"] - 1) if (own and m["peer_mult"]) else None
-    # (#1537) Пометка состава доходит до множителей и медиан: число помечено, если помечен хоть один участник (своё oi_ttm или любой конкурент в выборке, давший значение)
-    own_mx = bool((m.get("mixed") or {}).get(key))
+    # (#1537, #1556) Пометки (состав / база не проверена) доходят до множителей и медиан: число помечено, если помечен хоть один участник
+    # (своё oi_ttm или любой конкурент в выборке, давший значение). Оба вида пометок -- одним проходом по MARK_KINDS.
+    for dname, label in MARK_KINDS:
+        def own_has(k, dn=dname):
+            return bool((m.get(dn) or {}).get(k))
 
-    def peer_mx(src, only_valued=True):
-        return any(((peer_ms[p].get("mixed") or {}).get(src)) and (not only_valued or peer_ms[p].get(src) is not None) for p in used)
-    pm_mult, pm_cap, pm_ev = peer_mx(key), peer_mx("cap_oi"), peer_mx("ev_oi")
-    pmx = {"own_mult": own_mx, "peer_mult": pm_mult, "disc_peer": own_mx or pm_mult, "cheaper_than_all": own_mx or peer_mx(key, False),
-           "peer_growth": peer_mx("rev_yoy"), "peer_margin": peer_mx("opm_ttm"), "peer_cap_oi": pm_cap, "peer_ev_oi": pm_ev and key == "ev_oi",
-           "proj_own": own_mx or bool((m.get("mixed") or {}).get("proj_oi2")), "proj_peer": pm_mult or bool((m.get("mixed") or {}).get("proj_oi2"))}
-    for k in pmx:
-        m.setdefault("mixed", {}).pop(k, None)       # повторный вызов attach_peers не оставляет пометок от прежней выборки, кроме proj_oi2-зависимых ниже
-    m["mixed"].update({k: MIXED_COMPOSITION for k, hit in pmx.items() if hit})
+        def peer_mx(src, only_valued=True, dn=dname):
+            return any(((peer_ms[p].get(dn) or {}).get(src)) and (not only_valued or peer_ms[p].get(src) is not None) for p in used)
+        own_mx = own_has(key)
+        pm_mult = peer_mx(key)
+        pmx = {"own_mult": own_mx, "peer_mult": pm_mult, "disc_peer": own_mx or pm_mult, "cheaper_than_all": own_mx or peer_mx(key, False),
+               "peer_growth": peer_mx("rev_yoy"), "peer_margin": peer_mx("opm_ttm"), "peer_cap_oi": peer_mx("cap_oi"),
+               "peer_ev_oi": peer_mx("ev_oi") and key == "ev_oi", "peer_pe": peer_mx("pe_ttm"),
+               "proj_own": own_mx or own_has("proj_oi2"), "proj_peer": pm_mult or own_has("proj_oi2")}
+        for k in pmx:
+            m.setdefault(dname, {}).pop(k, None)     # повторный вызов attach_peers не оставляет пометок от прежней выборки, кроме proj_oi2-зависимых ниже
+        m[dname].update({k: label for k, hit in pmx.items() if hit})
     if m.get("disc_peer") is None:
         m["why"]["disc_peer"] = ((m["why"].get(key) or m["why"].get("cap_oi") or "нет показателя цены") if not own else
                                  ("нет конкурентов в расчёте: " + ("; ".join("%s: %s" % (d["ticker"], d["reason"]) for d in dropped) or "список конкурентов пуст")))
@@ -613,10 +691,26 @@ def why_of(m, k):
     return m["why"].get(k) or "причина не записана"
 
 
+def mark_text(m, keys, need_all=True):
+    """(#1524, #1556) Пометки рядом с числом: «кварталы в разном составе» и/или «состав периодов не проверен»; пусто, если числа нет (отказ не метится).
+    need_all=True: число определено только когда есть ВСЕ keys (сравнение двух чисел); False: метятся непустые из keys (условие с несколькими входами)."""
+    live = [k for k in keys if m.get(k) is not None or k.startswith("proj_")]
+    if not live or (need_all and len(live) != len(keys)):
+        return ""
+    return "".join(" ⚑ " + label for dname, label in MARK_KINDS if any((m.get(dname) or {}).get(k) for k in live))
+
+
+MARK_KINDS = (("mixed", MIXED_COMPOSITION), ("unverified", UNVERIFIED_BASIS))
+
+
 def mx(m, *keys):
-    """(#1524) Пометка рядом с числом, если хоть одно из keys посчитано из кварталов разного состава компании."""
-    hit = [k for k in keys if (m.get("mixed") or {}).get(k)]
-    return (" ⚑ " + MIXED_COMPOSITION) if hit and all(m.get(k) is not None or k.startswith("proj_") for k in keys) else ""
+    """Пометка рядом с числом, если хоть одно из keys посчитано из кварталов разного состава или с непроверенной базой."""
+    return mark_text(m, keys)
+
+
+def mx_any(m, *keys):
+    """То же для условия с несколькими входами: метится, если помечен хоть один вход, у которого есть значение."""
+    return mark_text(m, keys, need_all=False)
 
 
 def fw(m, k, n=1, pct=False, plus=False):
@@ -629,6 +723,9 @@ def fw0(m, k, n=1, pct=False, plus=False):
 
 
 # ------------------------------------------------------------------ карточка
+ROW_FLAG_FIELDS = RV + OI + EPS + OCF + CX       # поля, числа которых печатаются в строке таблицы «квартал до»
+
+
 def quarter_rows(m):
     qs = m["quarters"]
     rows = []
@@ -638,7 +735,11 @@ def quarter_rows(m):
         ocf, cx = val(q, "ocf"), val(q, "capex")
         prev = val(qs[i - 4], "revenue") if i - 4 >= 0 else None
         ar = val(q, "receivables")
-        rows.append({
+        # (#1556) пометка строки: число строки посчитано из ячейки квартала с basis_mismatch / basis_unverified, либо рост г/г сравнивает разные базы
+        cells = [c for c in (_fcell(q, fld) for fld in ROW_FLAG_FIELDS) if c is not None]
+        hit_mx = any(c.get("basis_mismatch") for c in cells) or (i - 4 >= 0 and pair_mixed(q, qs[i - 4], "revenue"))
+        hit_un = any(c.get("basis_unverified") for c in cells) or (i - 4 >= 0 and unverified_composition([qs[i - 4]], RV))
+        rows.append({"mark": ("".join(" ⚑ " + label for label, hit in ((MIXED_COMPOSITION, hit_mx), (UNVERIFIED_BASIS, hit_un)) if hit)),
             "q": q["period_end"], "rev": rv,
             "yoy": (rv / prev - 1) if (rv is not None and prev) else None,
             "oi": oi, "opm": (oi / rv) if (oi is not None and rv) else None,
@@ -677,7 +778,7 @@ def what_is_seen(m):
         L.append("Свободные деньги и чистая прибыль: нет данных: %s" % (why_of(m, "fcf_ttm") if fc is None else why_of(m, "ni_ttm")))
     else:
         word = "больше" if fc > ni else ("меньше" if fc < ni else "ровно столько же, сколько")
-        L.append("Свободные деньги за 4 квартала %s чистой прибыли (%s и %s млн USD)." % (word, fm(fc), fm(ni)))
+        L.append("Свободные деньги за 4 квартала %s чистой прибыли (%s и %s млн USD).%s" % (word, fm(fc), fm(ni), mx(m, "fcf_ttm", "ni_ttm")))
     return L
 
 
@@ -713,17 +814,17 @@ def milestones(m):
     if fc is None:
         L.append("Свободные деньги за 4 квартала — больше нуля: нет данных: %s" % W.get("fcf_ttm", "причина не записана"))
     elif fc > 0:
-        L.append("Свободные деньги за 4 квартала — оставаться больше нуля; сейчас %s млн USD." % fm(fc))
+        L.append("Свободные деньги за 4 квартала — оставаться больше нуля; сейчас %s млн USD.%s" % (fm(fc), mx(m, "fcf_ttm")))
     else:
-        L.append("Свободные деньги за 4 квартала — выйти выше нуля; сейчас %s млн USD." % fm(fc))
+        L.append("Свободные деньги за 4 квартала — выйти выше нуля; сейчас %s млн USD.%s" % (fm(fc), mx(m, "fcf_ttm")))
     r = m.get("fcf_to_ni")
     if r is None:
         L.append("Свободные деньги к чистой прибыли — нет данных: %s" % W.get("fcf_to_ni", "причина не записана"))
     elif r >= FCF_NI_MIN:
-        L.append("Свободные деньги — не ниже %s чистой прибыли; сейчас %s." % (f(FCF_NI_MIN, 0, True), f(r, 1, True)))
+        L.append("Свободные деньги — не ниже %s чистой прибыли; сейчас %s.%s" % (f(FCF_NI_MIN, 0, True), f(r, 1, True), mx(m, "fcf_to_ni")))
     else:
-        L.append("Свободные деньги — выйти выше %s чистой прибыли; сейчас %s." % (f(FCF_NI_MIN, 0, True), f(r, 1, True)))
-    L.append("Срок оплаты — не выше %s дн. (текущий)." % f(m["dso"], 0) if m.get("dso") is not None
+        L.append("Свободные деньги — выйти выше %s чистой прибыли; сейчас %s.%s" % (f(FCF_NI_MIN, 0, True), f(r, 1, True), mx(m, "fcf_to_ni")))
+    L.append("Срок оплаты — не выше %s дн. (текущий).%s" % (f(m["dso"], 0), mx(m, "dso")) if m.get("dso") is not None
              else "Срок оплаты — нет данных: %s" % W.get("dso", "причина не записана"))
     L.append("Число акций — не растёт (за год сейчас: %s)." % fw(m, "shares_yoy", 1, True, True) if m.get("shares_yoy") is not None
              else "Число акций — нет данных: %s" % W.get("shares_yoy", "причина не записана"))
@@ -746,12 +847,13 @@ def cond_lines(m):
     d = margin_delta(m)
     basis = m.get("basis")
     num_ = {
-        "profitable": ("чистая прибыль за 4 квартала %s млн USD" % fm(m.get("ni_ttm"))) if m.get("ni_ttm") is not None else "чистая прибыль: " + why_of(m, "ni_ttm"),
+        "profitable": (("чистая прибыль за 4 квартала %s млн USD" % fm(m.get("ni_ttm"))) if m.get("ni_ttm") is not None else "чистая прибыль: " + why_of(m, "ni_ttm"))
+        + mx_any(m, "core"),
         "rev_growth": ("рост за 4 квартала %s; рядом, не в правиле: последний квартал г/г %s" % (fw(m, "rev_growth_ttm", 1, True, True), fw(m, "rev_yoy", 1, True, True)))
         if m.get("rev_growth_ttm") is not None else "%s; рядом, не в правиле: последний квартал г/г %s" % (why_of(m, "rev_growth_ttm"), fw(m, "rev_yoy", 1, True, True)),
         "margin_drop_ok": ("изменение %s п.п.: %s → %s%s" % (f(d * 100, 1, False, True), f(m["opm_ttm_prev"], 1, True), f(m["opm_ttm"], 1, True), mx(m, "opm_ttm", "opm_ttm_prev")))
         if d is not None else (W.get("opm_ttm") or W.get("opm_ttm_prev") or "причина не записана"),
-        "fcf_positive": ("свободные деньги за 4 квартала %s млн USD" % fm(m["fcf_ttm"])) if m.get("fcf_ttm") is not None else why_of(m, "fcf_ttm"),
+        "fcf_positive": (("свободные деньги за 4 квартала %s млн USD" % fm(m["fcf_ttm"])) if m.get("fcf_ttm") is not None else why_of(m, "fcf_ttm")) + mx(m, "fcf_ttm"),
         "cheaper_20": ("разница %s; базис «%s»: у компании %s, медиана конкурентов %s" % (
             f(m["disc_peer"], 1, True, True) + mx(m, "disc_peer"), basis, f(m["own_mult"]) + mx(m, "own_mult"), f(m["peer_mult"]) + mx(m, "peer_mult"))) if m.get("disc_peer") is not None
         else why_of(m, "disc_peer") + ((" (базис «%s»)" % basis) if basis else ""),
@@ -780,7 +882,7 @@ def card(m, as_of, peers_in, sp):
           "|" + "---|" * 9]
     for r in quarter_rows(m):
         L.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            r["q"], fm(r["rev"]), f(r["yoy"], 1, True, True), fm(r["oi"]), f(r["opm"], 1, True), f(r["eps"], 2),
+            r["q"] + r["mark"], fm(r["rev"]), f(r["yoy"], 1, True, True), fm(r["oi"]), f(r["opm"], 1, True), f(r["eps"], 2),
             fm(r["fcf"]), f(r["dso"], 0), fm(r["sh"])))
     L += ["", "Что видно:"] + ["- " + s for s in what_is_seen(m)] + [""]
     # 2
@@ -789,11 +891,11 @@ def card(m, as_of, peers_in, sp):
     for p in m.get("peer_names") or []:
         pm = peers_in[p]
         L.append("| %s | %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True) + mx(pm, "rev_yoy"), f(pm.get("opm_ttm"), 1, True) + mx(pm, "opm_ttm"),
-                                                  f(pm.get("cap_oi")) + mx(pm, "cap_oi"), f(pm.get("ev_oi")) + mx(pm, "ev_oi"), f(pm.get("pe_ttm"))))
+                                                  f(pm.get("cap_oi")) + mx(pm, "cap_oi"), f(pm.get("ev_oi")) + mx(pm, "ev_oi"), f(pm.get("pe_ttm")) + mx(pm, "pe_ttm")))
     L.append("| медиана конкурентов (выборка: %s) | %s | %s | %s | %s | %s |" % (
         ", ".join(m.get("peer_names") or []) or "пусто", f(m.get("peer_growth"), 1, True, True) + mx(m, "peer_growth"), f(m.get("peer_margin"), 1, True) + mx(m, "peer_margin"),
         f(m.get("peer_cap_oi")) + mx(m, "peer_cap_oi"),
-        (f(m.get("peer_ev_oi")) + mx(m, "peer_ev_oi")) if m.get("basis") == BASIS_DEBT else "не считается: базис «без долга»", f(m.get("peer_pe"))))
+        (f(m.get("peer_ev_oi")) + mx(m, "peer_ev_oi")) if m.get("basis") == BASIS_DEBT else "не считается: базис «без долга»", f(m.get("peer_pe")) + mx(m, "peer_pe")))
     if sp.get("ok_fwd") or sp.get("ok_10y"):
         L.append("| S&P 500 (цена ÷ прибыль вперёд на 12 мес.): сейчас %s, среднее за 10 лет %s | нет данных | нет данных | нет данных | нет данных | — |" % (
             f(sp["fwd"]) if sp["ok_fwd"] else "нет данных: " + sp["why_fwd"], f(sp["ten"]) if sp["ok_10y"] else "нет данных: " + sp["why_10y"]))
@@ -826,7 +928,7 @@ def card(m, as_of, peers_in, sp):
     if m.get("implied_vs_ttm") is not None:
         d = m["implied_vs_ttm"]
         L.append("- При среднем за 10 лет множителе S&P 500 (%s) цене %s USD соответствует прибыль на акцию %s USD; это на %s %s фактической за 4 квартала (%s USD)." % (
-            f(sp["ten"]), f(m["price"], 2), f(m["implied_eps"], 2), f(abs(d), 0, True), "выше" if d > 0 else ("ниже" if d < 0 else "— столько же, сколько"), f(m["eps_ttm"], 2)))
+            f(sp["ten"]), f(m["price"], 2), f(m["implied_eps"], 2), f(abs(d), 0, True), "выше" if d > 0 else ("ниже" if d < 0 else "— столько же, сколько"), f(m["eps_ttm"], 2)) + mx(m, "implied_vs_ttm", "eps_ttm"))
     else:
         L.append("- Какой прибыли соответствует цена при среднем множителе рынка: нет данных: %s." % why_of(m, "implied_vs_ttm"))
     L += ["- Оговорка: множитель рынка считан «вперёд» (на прибыль следующих 12 месяцев), а прибыль компании — прошлая, за 4 квартала; сравнение приблизительное.", ""]
@@ -855,10 +957,17 @@ def card(m, as_of, peers_in, sp):
 
 
 # ------------------------------------------------------------------ сводка
+def cond_mark(m, k):
+    """(#1556) ⚑ рядом с условием отбора, если хоть один его вход посчитан из помеченных кварталов. Итог условия пометка не меняет."""
+    keys = COND_INPUTS[k]
+    hit = any((m.get(dn) or {}).get(x) and (m.get(x) is not None) for dn, _l in MARK_KINDS for x in keys)
+    return " ⚑" if hit else ""
+
+
 def short_conds(m):
     """а/б/в/г/д -- пять условий отбора в порядке правила, «да / нет / нет данных»."""
     c = m["selection"]["conditions"]
-    return " / ".join(tri(c.get(k)) for k, _ in COND_NAMES)
+    return " / ".join(tri(c.get(k)) + cond_mark(m, k) for k, _ in COND_NAMES)
 
 
 def summary(rows, as_of, px_date, sp, warnings):
@@ -876,6 +985,7 @@ def summary(rows, as_of, px_date, sp, warnings):
         L.append("ПРЕДУПРЕЖДЕНИЕ: " + w)
     if warnings:
         L.append("")
+    L += ["⚑ у условия или числа: вход посчитан из кварталов с пометкой (разный состав компании или состав периодов не проверен); пометка справочная, итог условия не меняет.", ""]
     L += ["Условия отбора по порядку: (а) прибыльна / (б) выручка 4 кв. ≥ +10,0 % / (в) маржа упала не больше чем на 1,0 п.п. / (г) свободные деньги > 0 / (д) показатель цены ≥ 20 % ниже медианы конкурентов.", ""]
     L += ["| Компания | Рост выручки за 4 кв. (последний кв. г/г) | Маржа за 4 кв.: год назад → сейчас | Свободные деньги за 4 кв., млн USD | Базис сравнения | Показатель цены | Медиана конкурентов | Разница | Дешевле каждого конкурента | Цена ÷ прибыль | Предупреждение | Условия а / б / в / г / д | Отбор |",
           "|" + "---|" * 13]
@@ -887,10 +997,10 @@ def summary(rows, as_of, px_date, sp, warnings):
         basis = (m.get("basis") or "нет данных") + ((" (" + cell(m["basis_note"]) + ")") if m.get("basis_note") else "")
         L.append("| %s | %s (%s) | %s → %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             m["ticker"], fw0(m, "rev_growth_ttm", 1, True, True), fw0(m, "rev_yoy", 1, True, True),
-            fw0(m, "opm_ttm_prev", 1, True), fw0(m, "opm_ttm", 1, True), fm(m.get("fcf_ttm")), basis,
+            fw0(m, "opm_ttm_prev", 1, True), fw0(m, "opm_ttm", 1, True), fm(m.get("fcf_ttm")) + mx(m, "fcf_ttm"), basis,
             fw0(m, "own_mult"), fw0(m, "peer_mult"), fw0(m, "disc_peer", 1, True, True),
             (tri(m.get("cheaper_than_all")) + mx(m, "cheaper_than_all")) if m.get("cheaper_than_all") is not None else "не определено",
-            f(m.get("pe_ttm")), cell(warn[0]) if warn else "нет", short_conds(m), cell(m["selection"]["result"])))
+            fw0(m, "pe_ttm"), cell(warn[0]) if warn else "нет", short_conds(m), cell(m["selection"]["result"])))
     return "\n".join(L) + "\n"
 
 
