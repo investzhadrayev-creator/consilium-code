@@ -1444,6 +1444,14 @@ def _revenue_total_pick(facts, grid, cands, pick):
     квартале B не хуже pick по сходимости с валовой прибылью + себестоимостью, а на последнем квартале, где они
     различаются, B сходится и больше, pick не сходится."""
     cache, best = {}, None
+    latest = None                     # самый свежий квартал сетки, где есть значение выбранного тега
+    for e in grid:
+        if e is not None:
+            try:
+                _flow_value(pick[3], pick[2], "revenue", e)
+                latest = e
+            except Refuse:
+                pass
     for b in cands:
         if b is pick:
             continue
@@ -1463,6 +1471,8 @@ def _revenue_total_pick(facts, grid, cands, pick):
         if not diff or any(_recon_ok(r[1], r[3]) and not _recon_ok(r[2], r[3]) for r in rows):
             continue
         last = diff[-1]
+        if last[0] != latest:
+            continue      # замена обязана подтверждаться и покрывать самый свежий квартал выбранного тега (QVCG: один старый квартал -- мало)
         if _recon_ok(last[2], last[3]) and not _recon_ok(last[1], last[3]):
             if best is None or len(diff) > len(best[1]):
                 best = (b, diff)

@@ -137,6 +137,15 @@ class TestNegativeControls(unittest.TestCase):
         self.assertIn("revenue_partial", f)
         self.assertNotIn("tag_conflicts", res)
 
+    def test_property_total_missing_in_the_latest_quarter_is_not_taken(self):
+        # QVCG: итог подтверждается на одном старом квартале, а в свежих его нет -- замена стёрла бы историю: не берём
+        fx = company(total_skip=(0, 1, 6))        # итогового тега нет в последнем квартале, узкий тег там есть
+        fx["facts"]["us-gaap"]["Revenues"]["units"]["USD"] = [r for r in fx["facts"]["us-gaap"]["Revenues"]["units"]["USD"] if r["end"] != "2026-09-30"]
+        res = build(fx)
+        f = rev(res, "2026-09-30")
+        self.assertEqual((f["value"], f["tag"]), (7506 * M, NARROW))
+        self.assertNotIn("tag_conflicts", res)
+
     def test_no_gross_profit_means_nothing_claimed_and_nothing_changed(self):
         res = build(company(gp=None, cost=[t - g for t, g in zip(TOTAL, GP)]))
         f = rev(res, "2026-09-30")

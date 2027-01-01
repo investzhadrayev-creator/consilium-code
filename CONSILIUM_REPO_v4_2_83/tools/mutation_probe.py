@@ -3725,6 +3725,7 @@ CASES = [
     ('qf-189', '../tools/quarterly_facts.py', '        if tg is None or _recon_ok(c["value"], tg[0]):\n            continue\n        c[REVENUE_PARTIAL]', '        if tg is None:\n            continue\n        c[REVENUE_PARTIAL]', 'test_quarterly_revenue_total.TestRevenuePartial.test_property_within_one_percent_is_not_marked', 'revenue that reconciles within 1% is not marked partial (#1575)'),
     ('qf-190', '../tools/quarterly_facts.py', '"basis_unverified", "basis_unverified_reason", REVENUE_PARTIAL):', '"basis_unverified", "basis_unverified_reason"):', 'test_quarterly_revenue_total.TestRevenuePartial.test_property_mismatch_without_better_tag_is_marked_with_numbers_not_replaced', 'revenue_partial reaches the output file (#1575)'),
     ('qf-191', '../tools/quarterly_facts.py', '    except Refuse:\n        return None\n    for t in COST_OF_REVENUE_TAGS:', '    except Refuse:\n        gp = 0\n    for t in COST_OF_REVENUE_TAGS:', 'test_quarterly_revenue_total.TestNegativeControls.test_no_gross_profit_means_nothing_claimed_and_nothing_changed', 'no gross profit/cost -> nothing is claimed about revenue (#1575)'),
+    ('qf-192', '../tools/quarterly_facts.py', '        if last[0] != latest:', '        if False:', 'test_quarterly_revenue_total.TestNegativeControls.test_property_total_missing_in_the_latest_quarter_is_not_taken', 'a replacement tag must cover the latest quarter of the chosen tag (#1575, QVCG)'),
 ]
 
 
