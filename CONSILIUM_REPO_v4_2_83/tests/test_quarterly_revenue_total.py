@@ -173,5 +173,89 @@ class TestRevenuePartial(unittest.TestCase):
         self.assertNotIn("revenue_partial", rev(res, "2026-09-30"))
 
 
+def add_tag(fx, tag, vals, skip=()):
+    """Ещё один тег выручки в тех же фактах (USD, квартальные строки)."""
+    fx["facts"]["us-gaap"][tag] = {"units": {"USD": series(vals, skip=skip)[1]}}
+
+
+class TestBestOfSeveralTags(unittest.TestCase):
+    """(#1577 п.3) Два кандидата-итога сходятся с валовой прибылью + себестоимостью: берётся тот, что подтверждён на бо́льшем числе кварталов,
+    независимо от того, какой из них обходится первым (порядок обхода -- покрытие, затем приоритет тега в таблице)."""
+    TOTAL2 = [round(v * 1.003) for v in TOTAL]        # второй тег-итог в пределах 1 % от первого: сходится так же
+
+    def test_property_more_corroborated_quarters_wins_when_it_is_visited_first(self):
+        fx = company()                                 # Revenues: кварталы 2..6 (пять) -- обходится первым (покрытие выше)
+        add_tag(fx, "SalesRevenueNet", self.TOTAL2, skip=(0, 1, 2, 3))      # три квартала
+        res = build(fx)
+        self.assertEqual(rev(res, "2026-09-30")["tag"], "Revenues")
+        c = [x for x in res["tag_conflicts"] if x["field"] == "revenue"][0]
+        self.assertEqual((c["chosen"], c["quarters_compared"]), ("Revenues", 5))
+
+    def test_property_more_corroborated_quarters_wins_when_it_is_visited_last(self):
+        fx = company()
+        # тег с большим приоритетом в таблице обходится первым при равном покрытии, но подтверждён на трёх кварталах (в двух он равен узкому
+        # тегу и не «больше» его), а Revenues -- на пяти
+        add_tag(fx, "RevenueFromContractWithCustomerIncludingAssessedTax", [None, None, NARROW_V[2], NARROW_V[3], TOTAL[4], TOTAL[5], TOTAL[6]])
+        res = build(fx)
+        self.assertEqual(rev(res, "2026-09-30")["tag"], "Revenues")
+        c = [x for x in res["tag_conflicts"] if x["field"] == "revenue"][0]
+        self.assertEqual((c["chosen"], c["quarters_compared"]), ("Revenues", 5))
+
+
+class TestGridOrder(unittest.TestCase):
+    def test_property_replacement_is_judged_at_the_freshest_quarter_of_the_chosen_tag(self):
+        # узкий тег кончается на III кв. 2026 - 1, итог доходит до последнего квартала сетки: сетка идёт по возрастанию,
+        # «самый свежий квартал выбранного тега» -- 2026-06-30, и итог там подтверждён
+        res = build(company(narrow=NARROW_V[:6] + [None]))
+        self.assertEqual(rev(res, "2026-09-30")["tag"], "Revenues")
+        self.assertEqual(rev(res, "2026-06-30")["tag"], "Revenues")
+        c = [x for x in res["tag_conflicts"] if x["field"] == "revenue"][0]
+        self.assertEqual(c["check_period"], "2026-06-30")
+
+    def test_grid_is_ascending_by_period_end(self):
+        res = build(company())
+        ends = [q["period_end"] for q in res["quarters"] if q["period_end"]]
+        self.assertEqual(ends, sorted(ends))
+        self.assertEqual(ends[-1], "2026-09-30")
+
+
+class TestReconciliationLine(unittest.TestCase):
+    """(#1577 п.2) «Сверено» и «не сверялось» различимы: одна строка в файле компании, а не пометка в каждой ячейке."""
+
+    def test_no_gross_profit_names_the_gap_once_for_the_whole_file(self):
+        res = build(company(gp=None, cost=[t - g for t, g in zip(TOTAL, GP)]))
+        r = res["revenue_reconciliation"]
+        self.assertEqual((r["status"], r["quarters_reconciled"]), (Q.REV_NOT_RECONCILED, 0))
+        self.assertIn("нет валовой прибыли", r["reason"])
+        self.assertNotIn("нет себестоимости", r["reason"])
+        self.assertTrue(all("revenue_partial" not in q["fields"]["revenue"] for q in res["quarters"]))      # в ячейках ничего не утверждается
+
+    def test_no_cost_of_revenue_names_the_gap(self):
+        res = build(company(total=None))              # валовая прибыль есть, себестоимости нет ни под одним тегом
+        r = res["revenue_reconciliation"]
+        self.assertEqual(r["status"], Q.REV_NOT_RECONCILED)
+        self.assertIn("нет себестоимости", r["reason"])
+        self.assertNotIn("нет валовой прибыли", r["reason"])
+
+    def test_some_quarters_unchecked_is_a_different_status_with_the_counts(self):
+        cost = [t - g for t, g in zip(TOTAL, GP)]
+        res = build(company(gp=GP[:4] + [None] * 3, cost=cost))
+        r = res["revenue_reconciliation"]
+        self.assertEqual(r["status"], Q.REV_PART_RECONCILED)
+        self.assertEqual((r["quarters_reconciled"], r["quarters_with_revenue"]), (4, 7))      # выручка в 7 кварталах; валовая прибыль только в первых 4
+        self.assertIn("нет валовой прибыли в 3 кв.", r["reason"])
+
+    def test_fully_reconciled_company_has_no_line(self):
+        self.assertNotIn("revenue_reconciliation", build(company()))
+
+    def test_non_positive_target_is_not_checked_and_not_marked(self):
+        # валовая прибыль + себестоимость = 0: сверять не с чем, «неполная» не объявляется и процент расхождения не выдумывается
+        res = build(company(total=None, gp=[0] * 7, cost=[0] * 7))
+        f = rev(res, "2026-09-30")
+        self.assertNotIn("revenue_partial", f)
+        self.assertEqual(res["revenue_reconciliation"]["status"], Q.REV_NOT_RECONCILED)
+        self.assertIn("не положительна", res["revenue_reconciliation"]["reason"])
+
+
 if __name__ == "__main__":
     unittest.main()

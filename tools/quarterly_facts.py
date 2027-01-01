@@ -1416,23 +1416,33 @@ def _absence_note(facts, field, e):
 # не объявляется полным. Не сошлось, а лучшего тега нет -- пометка revenue_partial с цифрами, число не подменяется.
 REV_TOL = 0.01
 REVENUE_PARTIAL = "revenue_partial"
+REV_NOT_RECONCILED = "сверка выручки не выполнена"
+REV_PART_RECONCILED = "сверка выручки выполнена не по всем кварталам"
 REV_TOTAL_REASON = ("более широкий тег выручки: валовая прибыль + себестоимость сходятся с ним в пределах 1 %, "
                     "а с выбранным по покрытию тегом -- нет (выбранный тег не включает часть выручки)")
 
 
-def _recon_target(facts, cache, e):
-    """(валовая прибыль + себестоимость, gp, cost, тег себестоимости) квартала e либо None, если любого слагаемого нет."""
+def _recon_parts(facts, cache, e):
+    """(валовая прибыль, (себестоимость, тег)) квартала e; отсутствующее слагаемое -- None."""
     try:
         gp = _flow_value(_aux(facts, cache, "GrossProfit"), "GrossProfit", "gross_profit", e)[0]["value"]
     except Refuse:
-        return None
+        gp = None
     for t in COST_OF_REVENUE_TAGS:
         try:
-            cost = _aux_term(facts, cache, t, e)[0]["value"]
+            return gp, (_aux_term(facts, cache, t, e)[0]["value"], t)
         except Refuse:
             continue
-        return gp + cost, gp, cost, t
-    return None
+    return gp, None
+
+
+def _recon_target(facts, cache, e):
+    """(валовая прибыль + себестоимость, gp, cost, тег себестоимости) квартала e либо None, если любого слагаемого нет
+    либо сумма не положительна (сверять не с чем: ни «сошлось», ни «не сошлось» не утверждается)."""
+    gp, cost = _recon_parts(facts, cache, e)
+    if gp is None or cost is None or gp + cost[0] <= 0:
+        return None
+    return gp + cost[0], gp, cost[0], cost[1]
 
 
 def _recon_ok(value, target):
@@ -1488,23 +1498,38 @@ def _revenue_total_pick(facts, grid, cands, pick):
 
 def _revenue_partial_pass(facts, grid, cells):
     """Пометка revenue_partial у кварталов, где выручка не сходится с валовой прибылью + себестоимостью больше чем на REV_TOL.
-    Число не меняется. Нет слагаемых для проверки -- ничего не утверждается."""
-    cache = {}
+    Число не меняется. Нет слагаемых для проверки -- в ячейке ничего не утверждается, а в файл компании идёт ОДНА строка
+    «сверка выручки не выполнена» с причиной (иначе «сверено» и «не сверялось» неотличимы). -> строка для файла либо None."""
+    cache, with_rev, checked, no_gp, no_cost, nonpos = {}, 0, 0, 0, 0, 0
     for e in grid:
         if e is None:
             continue
         c = cells.get(("revenue", e))
         if not c or "value" not in c:
             continue
+        with_rev += 1
         tg = _recon_target(facts, cache, e)
-        if tg is None or _recon_ok(c["value"], tg[0]):
+        if tg is None:
+            gp, cost = _recon_parts(facts, cache, e)
+            no_gp += gp is None
+            no_cost += cost is None
+            nonpos += gp is not None and cost is not None
+            continue
+        checked += 1
+        if _recon_ok(c["value"], tg[0]):
             continue
         c[REVENUE_PARTIAL] = {
             "reason": "выручка не сходится с валовой прибылью + себестоимостью того же периода больше чем на 1 %; "
                       "более широкого тега выручки, который сошёлся бы, нет: число может быть неполным",
             "revenue": c["value"], "gross_profit": tg[1], "cost_of_revenue": tg[2], "cost_tag": tg[3],
             "gross_profit_plus_cost_of_revenue": tg[0],
-            "diff_pct": round((tg[0] - c["value"]) / tg[0] * 100, 2) if tg[0] else None}
+            "diff_pct": round((tg[0] - c["value"]) / tg[0] * 100, 2)}
+    if not with_rev or checked == with_rev:
+        return None
+    why = [t for t in ("нет валовой прибыли в %d кв." % no_gp if no_gp else "", "нет себестоимости в %d кв." % no_cost if no_cost else "",
+                       "валовая прибыль + себестоимость не положительна в %d кв." % nonpos if nonpos else "") if t]
+    return {"status": REV_NOT_RECONCILED if not checked else REV_PART_RECONCILED, "reason": "; ".join(why),
+            "quarters_with_revenue": with_rev, "quarters_reconciled": checked}
 
 
 MULTI_CLASS_NAME = "per_share_absent_in_companyfacts"   # имя -- только факт («нет в companyfacts»); причину код не проверяет
@@ -1976,7 +2001,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
         qmeta[e] = min(starts) if starts else None
 
     _post_cells(facts, grid, cells)
-    _revenue_partial_pass(facts, grid, cells)
+    rev_recon = _revenue_partial_pass(facts, grid, cells)
     _sti_face_pass(grid, cells, deps, cik)
     _debt_zero_context(grid, cells)
     _scope_change(ticker, grid, cells)
@@ -2037,6 +2062,8 @@ def build_company(ticker, as_of, n, deps, compact=False):
         base["tag_seams_unverified"] = refused
     if conflicts:
         base["tag_conflicts"] = conflicts
+    if rev_recon:
+        base["revenue_reconciliation"] = rev_recon
     if deps.get("price_splits"):
         fix_shares(base, deps["price_splits"](ticker))
     return base

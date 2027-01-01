@@ -217,13 +217,13 @@ def sum_cells(qs, f):
     return ok(sum(vals), [a for q in qs for a in C.accns(q, f)], quarters=[q["period_end"] for q in qs], **extra)
 
 
-# (#1558) Два вида пометок числа, текст берётся из core2_cards (своего не заводим): ключ ячейки -> текст.
-MARK_KINDS = (("mixed", C.MIXED_COMPOSITION), ("unverified", C.UNVERIFIED_BASIS))
+# (#1558, #1577) Виды пометок числа, текст берётся из core2_cards (своего не заводим): ключ ячейки -> текст.
+MARK_KINDS = (("mixed", C.MIXED_COMPOSITION), ("unverified", C.UNVERIFIED_BASIS), ("partial", C.PARTIAL_REVENUE))
 
 
 def window_marks(qs, fields):
     """Пометки суммы кварталов qs по полям fields: {ключ: текст} для тех видов, что есть у хотя бы одной ячейки окна."""
-    hit = {"mixed": C.mixed_composition(qs, fields), "unverified": C.unverified_composition(qs, fields)}
+    hit = {"mixed": C.mixed_composition(qs, fields), "unverified": C.unverified_composition(qs, fields), "partial": C.partial_revenue(qs, fields)}
     return {k: t for k, t in MARK_KINDS if hit[k]}
 
 
@@ -242,7 +242,8 @@ def with_mixed(cell, *srcs):
 def qcell(q, f, cell):
     """(#1558, #1564) Ячейка одного квартала: если состав периодов не проверен (unverified) либо квартал взят на первой базе
     (basis_mismatch -> mixed, как в карточке core2_cards.quarter_rows), число выходит с пометкой."""
-    return with_mixed(cell, {"unverified": C.unverified_composition([q], (f,)), "mixed": C.mixed_composition([q], (f,))})
+    return with_mixed(cell, {"unverified": C.unverified_composition([q], (f,)), "mixed": C.mixed_composition([q], (f,)),
+                             "partial": C.partial_revenue([q], (f,))})
 
 
 def refuse_from(*cells):
