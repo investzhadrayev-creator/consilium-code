@@ -261,10 +261,12 @@ def metrics(j, price, price_src, sp_10y=None):
     put("rev_ttm", sum(r4) if r4 else None, r4w, r4a)
     w0, w1 = qs[-4:], (qs[-8:-4] if len(qs) >= 8 else [])
     RV, OI = ("revenue",), ("operating_income",)
+    # (#1537) Ключи rev_ttm, rev_ttm_prev, oi_growth убраны: сами числа в карточке и таблицах не печатаются (рост несут rev_growth_ttm, маржу -- opm_*).
+    # oi_ttm печатается как «операционная прибыль через 2 года» (oi2) и питает cap_oi, ev_oi, множители и проекцию: пометка идёт туда же.
+    oi_mixed = mixed_composition(w0, OI)
     m["mixed"] = {k: MIXED_COMPOSITION for k, hit in (
-        ("rev_ttm", mixed_composition(w0, RV)), ("rev_ttm_prev", mixed_composition(w1, RV)),
         ("rev_growth_ttm", mixed_composition(w0, RV) or mixed_composition(w1, RV)),
-        ("oi_ttm", mixed_composition(w0, OI)), ("oi_growth", mixed_composition(w0, OI) or mixed_composition(w1, OI)),
+        ("oi_ttm", oi_mixed), ("cap_oi", oi_mixed), ("ev_oi", oi_mixed), ("proj_oi2", oi_mixed),
         ("opm_ttm", mixed_composition(w0, RV + OI)), ("opm_ttm_prev", mixed_composition(w1, RV + OI)),
         ("rev_yoy", pair_mixed(qs[-1], qs[-5], "revenue")),
         ("rev_yoy_prev", len(qs) >= 9 and pair_mixed(qs[-5], qs[-9], "revenue"))) if hit}
@@ -495,6 +497,18 @@ def attach_peers(m, peer_ms, peer_missing, source):
         for k, src in (("peer_growth", "rev_yoy"), ("peer_margin", "opm_ttm"), ("peer_pe", "pe_ttm"))}
     m["peer_count_in_calc"] = len(used)
     m["disc_peer"] = (own / m["peer_mult"] - 1) if (own and m["peer_mult"]) else None
+    # (#1537) Пометка состава доходит до множителей и медиан: число помечено, если помечен хоть один участник (своё oi_ttm или любой конкурент в выборке, давший значение)
+    own_mx = bool((m.get("mixed") or {}).get(key))
+
+    def peer_mx(src, only_valued=True):
+        return any(((peer_ms[p].get("mixed") or {}).get(src)) and (not only_valued or peer_ms[p].get(src) is not None) for p in used)
+    pm_mult, pm_cap, pm_ev = peer_mx(key), peer_mx("cap_oi"), peer_mx("ev_oi")
+    pmx = {"own_mult": own_mx, "peer_mult": pm_mult, "disc_peer": own_mx or pm_mult, "cheaper_than_all": own_mx or peer_mx(key, False),
+           "peer_growth": peer_mx("rev_yoy"), "peer_margin": peer_mx("opm_ttm"), "peer_cap_oi": pm_cap, "peer_ev_oi": pm_ev and key == "ev_oi",
+           "proj_own": own_mx or bool((m.get("mixed") or {}).get("proj_oi2")), "proj_peer": pm_mult or bool((m.get("mixed") or {}).get("proj_oi2"))}
+    for k in pmx:
+        m.setdefault("mixed", {}).pop(k, None)       # повторный вызов attach_peers не оставляет пометок от прежней выборки, кроме proj_oi2-зависимых ниже
+    m["mixed"].update({k: MIXED_COMPOSITION for k, hit in pmx.items() if hit})
     if m.get("disc_peer") is None:
         m["why"]["disc_peer"] = ((m["why"].get(key) or m["why"].get("cap_oi") or "нет показателя цены") if not own else
                                  ("нет конкурентов в расчёте: " + ("; ".join("%s: %s" % (d["ticker"], d["reason"]) for d in dropped) or "список конкурентов пуст")))
@@ -602,7 +616,7 @@ def why_of(m, k):
 def mx(m, *keys):
     """(#1524) Пометка рядом с числом, если хоть одно из keys посчитано из кварталов разного состава компании."""
     hit = [k for k in keys if (m.get("mixed") or {}).get(k)]
-    return (" ⚑ " + MIXED_COMPOSITION) if hit and all(m.get(k) is not None for k in keys) else ""
+    return (" ⚑ " + MIXED_COMPOSITION) if hit and all(m.get(k) is not None or k.startswith("proj_") for k in keys) else ""
 
 
 def fw(m, k, n=1, pct=False, plus=False):
@@ -739,7 +753,7 @@ def cond_lines(m):
         if d is not None else (W.get("opm_ttm") or W.get("opm_ttm_prev") or "причина не записана"),
         "fcf_positive": ("свободные деньги за 4 квартала %s млн USD" % fm(m["fcf_ttm"])) if m.get("fcf_ttm") is not None else why_of(m, "fcf_ttm"),
         "cheaper_20": ("разница %s; базис «%s»: у компании %s, медиана конкурентов %s" % (
-            f(m["disc_peer"], 1, True, True), basis, f(m["own_mult"]), f(m["peer_mult"]))) if m.get("disc_peer") is not None
+            f(m["disc_peer"], 1, True, True) + mx(m, "disc_peer"), basis, f(m["own_mult"]) + mx(m, "own_mult"), f(m["peer_mult"]) + mx(m, "peer_mult"))) if m.get("disc_peer") is not None
         else why_of(m, "disc_peer") + ((" (базис «%s»)" % basis) if basis else ""),
     }
     return [(name, "%s (%s)" % (tri(c.get(k)), num_[k])) for k, name in COND_NAMES]
@@ -774,10 +788,12 @@ def card(m, as_of, peers_in, sp):
     L.append("| **%s** | %s | %s | %s | %s | %s |" % (t, fw(m, "rev_yoy", 1, True, True), fw(m, "opm_ttm", 1, True), fw(m, "cap_oi"), fw(m, "ev_oi"), fw(m, "pe_ttm")))
     for p in m.get("peer_names") or []:
         pm = peers_in[p]
-        L.append("| %s | %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True) + mx(pm, "rev_yoy"), f(pm.get("opm_ttm"), 1, True) + mx(pm, "opm_ttm"), f(pm.get("cap_oi")), f(pm.get("ev_oi")), f(pm.get("pe_ttm"))))
+        L.append("| %s | %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True) + mx(pm, "rev_yoy"), f(pm.get("opm_ttm"), 1, True) + mx(pm, "opm_ttm"),
+                                                  f(pm.get("cap_oi")) + mx(pm, "cap_oi"), f(pm.get("ev_oi")) + mx(pm, "ev_oi"), f(pm.get("pe_ttm"))))
     L.append("| медиана конкурентов (выборка: %s) | %s | %s | %s | %s | %s |" % (
-        ", ".join(m.get("peer_names") or []) or "пусто", f(m.get("peer_growth"), 1, True, True), f(m.get("peer_margin"), 1, True), f(m.get("peer_cap_oi")),
-        f(m.get("peer_ev_oi")) if m.get("basis") == BASIS_DEBT else "не считается: базис «без долга»", f(m.get("peer_pe"))))
+        ", ".join(m.get("peer_names") or []) or "пусто", f(m.get("peer_growth"), 1, True, True) + mx(m, "peer_growth"), f(m.get("peer_margin"), 1, True) + mx(m, "peer_margin"),
+        f(m.get("peer_cap_oi")) + mx(m, "peer_cap_oi"),
+        (f(m.get("peer_ev_oi")) + mx(m, "peer_ev_oi")) if m.get("basis") == BASIS_DEBT else "не считается: базис «без долга»", f(m.get("peer_pe"))))
     if sp.get("ok_fwd") or sp.get("ok_10y"):
         L.append("| S&P 500 (цена ÷ прибыль вперёд на 12 мес.): сейчас %s, среднее за 10 лет %s | нет данных | нет данных | нет данных | нет данных | — |" % (
             f(sp["fwd"]) if sp["ok_fwd"] else "нет данных: " + sp["why_fwd"], f(sp["ten"]) if sp["ok_10y"] else "нет данных: " + sp["why_10y"]))
@@ -824,10 +840,11 @@ def card(m, as_of, peers_in, sp):
         L.append("Отказ: %s" % why_s)
     else:
         L += ["| Операционная прибыль через 2 года | Млн USD | Цена при нынешнем собственном множителе (%s), USD | К текущей | Цена при медиане конкурентов (%s), USD | К текущей |" % (m["basis"], m["basis"]), "|---|---|---|---|---|---|"]
+        mo, ow, pe = mx(m, "proj_oi2"), mx(m, "proj_own"), mx(m, "proj_peer")
         for r in rows:
-            L.append("| %s | %s | %s | %s | %s | %s |" % (r["path"], fm(r["oi2"]), f(r["own"], 2), f(r["own_pct"], 0, True, True),
-                                                           f(r["peer"], 2) if r["peer"] is not None else "нет данных: нет медианы конкурентов",
-                                                           f(r["peer_pct"], 0, True, True)))
+            L.append("| %s | %s%s | %s%s | %s%s | %s | %s |" % (r["path"], fm(r["oi2"]), mo, f(r["own"], 2), ow, f(r["own_pct"], 0, True, True), ow,
+                                                                (f(r["peer"], 2) + pe) if r["peer"] is not None else "нет данных: нет медианы конкурентов",
+                                                                (f(r["peer_pct"], 0, True, True) + pe) if r["peer"] is not None else f(r["peer_pct"], 0, True, True)))
     L.append("")
     # 5
     L += [SECTIONS[4], ""] + ["- " + s for s in milestones(m)] + [""]
@@ -871,8 +888,8 @@ def summary(rows, as_of, px_date, sp, warnings):
         L.append("| %s | %s (%s) | %s → %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
             m["ticker"], fw0(m, "rev_growth_ttm", 1, True, True), fw0(m, "rev_yoy", 1, True, True),
             fw0(m, "opm_ttm_prev", 1, True), fw0(m, "opm_ttm", 1, True), fm(m.get("fcf_ttm")), basis,
-            f(m.get("own_mult")), f(m.get("peer_mult")), f(m.get("disc_peer"), 1, True, True),
-            tri(m.get("cheaper_than_all")) if m.get("cheaper_than_all") is not None else "не определено",
+            fw0(m, "own_mult"), fw0(m, "peer_mult"), fw0(m, "disc_peer", 1, True, True),
+            (tri(m.get("cheaper_than_all")) + mx(m, "cheaper_than_all")) if m.get("cheaper_than_all") is not None else "не определено",
             f(m.get("pe_ttm")), cell(warn[0]) if warn else "нет", short_conds(m), cell(m["selection"]["result"])))
     return "\n".join(L) + "\n"
 

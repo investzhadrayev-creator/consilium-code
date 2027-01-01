@@ -289,8 +289,8 @@ def _src(f, tag, role=None):
     return d
 
 
-BASIS_MISMATCH_REFUSAL = ("год и девять месяцев поданы на разной базе (пересчёт после продажи или отделения бизнеса), "
-                          "однозначного числа нет")
+BASIS_MISMATCH_REFUSAL = ("один из операндов (год или девять месяцев) пересчитан после подачи, а первого опубликованного значения "
+                          "у другого операнда нет: однозначного числа нет")
 
 
 def _flow_value(ser, tag, field, end, first_sers=None):
@@ -330,19 +330,21 @@ def _flow_value(ser, tag, field, end, first_sers=None):
     method = "fy_minus_9m" if is_annual else "ytd_diff"
     ys, ps = _src(_first_union(y, first_sers), tag, "minuend"), _src(_first_union(p, first_sers), tag, "subtrahend")
     out = {"value": y["val"] - p["val"], "method": method, "sources": [ys, ps]}
-    # (#1524) Разность допустима только из операндов ОДНОЙ базы. Первого опубликованного значения у любого операнда нет --
-    # базу проверить нельзя: именованный отказ (не ноль, не подстановка текущего значения).
-    if any(k in s_ for s_ in (ys, ps) for k in ("first_filed_refusal", "first_value_refusal")):
-        raise Refuse(BASIS_MISMATCH_REFUSAL, name="basis_mismatch_no_first_value")
+    # (#1524) Разность допустима только из операндов ОДНОЙ базы. Отказ -- только когда один операнд пересчитан (restated),
+    # а первого опубликованного значения нет у него самого или у другого: базу не восстановить. Если пересчёта нет ни у одного
+    # операнда, смешения баз нет -- прежнее поведение, значение из поданных чисел. Причина отказа берётся из first_*_refusal.
+    no_first = [(r_, s_[r_]) for s_ in (ys, ps) for r_ in ("first_filed_refusal", "first_value_refusal") if r_ in s_]
+    if no_first and ("restated" in ys or "restated" in ps):
+        raise Refuse("%s (%s)" % (BASIS_MISMATCH_REFUSAL, "; ".join(sorted({t for _k, t in no_first}))), name="basis_mismatch_no_first_value")
     if ("restated" in ys) != ("restated" in ps):
         # пересчитан только один операнд: разность смешала бы два состава компании (отделение/продажа бизнеса).
         # Квартал берётся из ПЕРВЫХ опубликованных значений обоих операндов.
         out["mixed_value"] = out["value"]
         out["value"] = ys.get("first_value", ys["value"]) - ps.get("first_value", ps["value"])
-        out["basis"], out["basis_mismatch"] = "first_published", True
+        out["quarter_basis"], out["basis_mismatch"] = "first_published", True
     if field == "revenue" and out["value"] < 0:
         raise Refuse("выручка квартала после вычитания отрицательна (%s, способ %s, база: %s): числа нет"
-                     % (out["value"], method, out.get("basis") or "как поданы"), name="negative_revenue")
+                     % (out["value"], method, out.get("quarter_basis") or "как поданы"), name="negative_revenue")
     if field == "eps_diluted" and method == "fy_minus_9m":
         out["approx"] = True
     if long_q4:
@@ -1539,7 +1541,7 @@ def _number(res, compact=False):
         out["sources"] = res["sources"]
     if res.get("approx"):
         out["approx"] = True
-    for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis",
+    for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis", "quarter_basis",
               "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change", "basis_mismatch", "mixed_value"):
         if k in res:
             out[k] = res[k]

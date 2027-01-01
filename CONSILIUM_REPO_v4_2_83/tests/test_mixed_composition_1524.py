@@ -25,7 +25,7 @@ def mark(fields_by_idx):
     return fn
 
 
-MISMATCH = {"basis": "first_published", "basis_mismatch": True, "mixed_value": 999}
+MISMATCH = {"quarter_basis": "first_published", "basis_mismatch": True, "mixed_value": 999}
 RESTATED = {"restated": True, "first_value": 1}
 
 
@@ -101,18 +101,18 @@ class TestCore2Cards(unittest.TestCase):
         self.assertEqual(m["mixed"], {})
         self.assertNotIn(NOTE, C.fw(m, "rev_growth_ttm", 1, True, True))
 
-    def test_mismatch_marks_sum_growth_and_margin_and_the_rendered_text(self):
+    def test_mismatch_marks_growth_and_margin_and_the_rendered_text_and_dead_keys_are_gone(self):
         m = self.metrics({LAST: {"revenue": MISMATCH}})
-        for k in ("rev_ttm", "rev_growth_ttm", "opm_ttm"):
+        for k in ("rev_growth_ttm", "opm_ttm"):
             self.assertEqual(m["mixed"][k], NOTE, k)
-        self.assertNotIn("rev_ttm_prev", m["mixed"])
+        for k in ("rev_ttm", "rev_ttm_prev", "oi_growth", "oi_ttm", "cap_oi", "ev_oi"):
+            self.assertNotIn(k, m["mixed"], k)               # мёртвые ключи удалены; операционная прибыль сама чистая
         self.assertIn(NOTE, C.fw(m, "rev_growth_ttm", 1, True, True))
         self.assertIn(NOTE, C.fw(m, "opm_ttm", 1, True))
-        self.assertNotIn("oi_ttm", m["mixed"])               # операционная прибыль сама чистая
 
     def test_partial_restatement_marks_and_full_restatement_does_not(self):
-        self.assertIn("rev_ttm", self.metrics({LAST: {"revenue": RESTATED}})["mixed"])
-        self.assertNotIn("rev_ttm", self.metrics({i: {"revenue": RESTATED} for i in range(27, 31)})["mixed"])
+        self.assertIn("rev_growth_ttm", self.metrics({LAST: {"revenue": RESTATED}})["mixed"])
+        self.assertNotIn("rev_growth_ttm", self.metrics({i: {"revenue": RESTATED} for i in range(27, 31)})["mixed"])
 
     def test_yoy_growth_value_unchanged_and_marked_only_for_differing_bases(self):
         clean = self.metrics({})["rev_yoy"]

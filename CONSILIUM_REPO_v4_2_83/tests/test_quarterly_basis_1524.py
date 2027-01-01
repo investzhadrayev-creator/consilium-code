@@ -35,43 +35,56 @@ class TestBasisMismatch(unittest.TestCase):
     def test_spgi_case_only_nine_months_recast_quarter_is_first_published_and_mixed_is_kept_as_trace(self):
         v = rev(self.base + [nine_recast(300)])
         self.assertEqual(v["value"], 130)                       # 460 - 330, а не смесь 460 - 300 = 160
-        self.assertEqual((v["basis"], v["basis_mismatch"], v["mixed_value"]), ("first_published", True, 160))
+        self.assertEqual((v["quarter_basis"], v["basis_mismatch"], v["mixed_value"]), ("first_published", True, 160))
         self.assertEqual(v["method"], "fy_minus_9m")
         self.assertEqual({s["role"] for s in v["sources"]}, {"minuend", "subtrahend"})     # происхождение обоих операндов сохранено
 
     def test_reverse_case_only_year_recast(self):
         v = rev(self.base + [year_recast(440)])
         self.assertEqual(v["value"], 130)
-        self.assertEqual((v["basis"], v["basis_mismatch"], v["mixed_value"]), ("first_published", True, 110))
+        self.assertEqual((v["quarter_basis"], v["basis_mismatch"], v["mixed_value"]), ("first_published", True, 110))
 
     def test_both_recast_keeps_current_value_and_no_mismatch_mark(self):
         v = rev(self.base + [nine_recast(300), year_recast(440)])
         self.assertEqual(v["value"], 140)
-        for k in ("basis", "basis_mismatch", "mixed_value"):
+        for k in ("quarter_basis", "basis", "basis_mismatch", "mixed_value"):
             self.assertNotIn(k, v)
 
     def test_nothing_recast_is_untouched(self):
         v = rev(self.base)
         self.assertEqual(v["value"], 130)
-        for k in ("basis", "basis_mismatch", "mixed_value"):
+        for k in ("quarter_basis", "basis", "basis_mismatch", "mixed_value"):
             self.assertNotIn(k, v)
 
     def test_no_magnitude_threshold_a_one_unit_recast_of_one_operand_still_switches_basis(self):
         v = rev(self.base + [nine_recast(329)])
         self.assertEqual((v["value"], v["basis_mismatch"], v["mixed_value"]), (130, True, 131))
 
-    def test_two_first_values_on_one_day_for_an_operand_is_a_named_refusal(self):
-        rows = self.base + [fact(Q1S, Q3E, 331, "Q3", accn="0000000001-24-000555"), nine_recast(300)]
-        v = rev(rows)        # спор был в ПЕРВОЙ подаче, позже перекрытой пересчётом: текущее число однозначно, первое -- нет
+    def test_subtrahend_without_first_value_and_minuend_recast_is_a_refusal_with_the_reason(self):
+        rows = self.base + [fact(Q1S, Q3E, 331, "Q3", accn="0000000001-24-000555"), nine_recast(300), year_recast(440)]
+        v = rev(rows)        # спор в первой подаче девяти месяцев, год пересчитан: базу вычитаемого восстановить нельзя
         self.assertNotIn("value", v)
-        self.assertIn("разной базе", v["refusal"]["reason"])
         self.assertIn("однозначного числа нет", v["refusal"]["reason"])
+        self.assertIn("однозначного первого значения нет", v["refusal"]["reason"])      # причина из first_value_refusal
+        self.assertNotIn("разной базе", v["refusal"]["reason"])                            # о пересчёте не говорим, когда его нет
 
-    def test_first_value_refusal_of_the_minuend_is_a_named_refusal_too(self):
-        rows = self.base + [fact(Q1S, Q4E, 461, "FY", accn="0000000001-25-000555"), year_recast(440)]
+    def test_minuend_without_first_value_and_subtrahend_recast_is_a_refusal_with_the_reason(self):
+        rows = self.base + [fact(Q1S, Q4E, 461, "FY", accn="0000000001-25-000555"), year_recast(440), nine_recast(300)]
         v = rev(rows)
         self.assertNotIn("value", v)
-        self.assertIn("разной базе", v["refusal"]["reason"])
+        self.assertIn("однозначного первого значения нет", v["refusal"]["reason"])
+
+    def test_no_first_value_and_no_restated_operand_keeps_the_old_behaviour_without_refusal(self):
+        rows = self.base + [fact(Q1S, Q3E, 331, "Q3", accn="0000000001-24-000555"), nine_recast(300)]
+        v = rev(rows)        # restated не стоит ни у одного операнда: смешение баз не доказано -- значение из поданных чисел
+        self.assertEqual(v["value"], 160)
+        for k in ("refusal", "quarter_basis", "basis_mismatch", "mixed_value"):
+            self.assertNotIn(k, v)
+
+    def test_quarter_basis_is_not_the_debt_basis_object(self):
+        v = rev(self.base + [nine_recast(300)])
+        self.assertNotIn("basis", v)
+        self.assertEqual(v["quarter_basis"], "first_published")
 
     def test_negative_revenue_after_subtraction_is_refused_on_a_plain_basis(self):
         v = rev(T.flow_rows(100, 110, 120, 300, 330))
