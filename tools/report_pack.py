@@ -213,7 +213,35 @@ def sum_cells(qs, f):
         (bad if v is None else vals).append(why if v is None else v)
     if bad:
         return no("; ".join(bad))
-    return ok(sum(vals), [a for q in qs for a in C.accns(q, f)], quarters=[q["period_end"] for q in qs])
+    extra = window_marks(qs, (f,))       # (#1524, #1558) обе пометки окна
+    return ok(sum(vals), [a for q in qs for a in C.accns(q, f)], quarters=[q["period_end"] for q in qs], **extra)
+
+
+# (#1558) Два вида пометок числа, текст берётся из core2_cards (своего не заводим): ключ ячейки -> текст.
+MARK_KINDS = (("mixed", C.MIXED_COMPOSITION), ("unverified", C.UNVERIFIED_BASIS))
+
+
+def window_marks(qs, fields):
+    """Пометки суммы кварталов qs по полям fields: {ключ: текст} для тех видов, что есть у хотя бы одной ячейки окна."""
+    hit = {"mixed": C.mixed_composition(qs, fields), "unverified": C.unverified_composition(qs, fields)}
+    return {k: t for k, t in MARK_KINDS if hit[k]}
+
+
+def mixed_note(*cells):
+    """(#1524, #1558) Пометки, которые несёт любая из ячеек-слагаемых: {ключ: текст}. Единственное место переноса пометок от слагаемых к результату."""
+    return {k: t for k, t in MARK_KINDS if any(isinstance(c, dict) and c.get(k) for c in cells)}
+
+
+def with_mixed(cell, *srcs):
+    n = mixed_note(*srcs)
+    if n and is_ok(cell):
+        cell = dict(cell, **n)
+    return cell
+
+
+def qcell(q, f, cell):
+    """(#1558) Ячейка одного квартала: если состав периодов этого квартала не проверен, число выходит с пометкой."""
+    return with_mixed(cell, {"unverified": C.unverified_composition([q], (f,))})
 
 
 def refuse_from(*cells):
@@ -233,7 +261,7 @@ def ratio(a, b, num_name, den_name, revenue_den=False):
         if revenue_den:
             return no("%s за 4 квартала не положительна: отношение не считается" % den_name, accns=acc_of(a, b))
         return loss("%s за 4 квартала не положительна: отношение не считается" % den_name, accns=acc_of(a, b))
-    return ok(a["value"] / b["value"], acc_of(a, b))
+    return with_mixed(ok(a["value"] / b["value"], acc_of(a, b)), a, b)       # (#1537) пометка состава переносится из слагаемых
 
 
 def year_ago(by_end, pe):
@@ -247,7 +275,7 @@ def year_ago(by_end, pe):
 def fcf_cell(ocf, capex):
     if not (is_ok(ocf) and is_ok(capex)):
         return no(refuse_from(ocf, capex))
-    return ok(ocf["value"] - abs(capex["value"]), acc_of(ocf, capex))
+    return with_mixed(ok(ocf["value"] - abs(capex["value"]), acc_of(ocf, capex)), ocf, capex)
 
 
 # ---------------------------------------------------------------------------------------------- таблица 1
@@ -332,8 +360,8 @@ def table_q8(qs, oneoff, covered=None):
         pe = q["period_end"]
         rev, why_r = qread(q, "revenue")
         oi, why_o = qread(q, "operating_income")
-        revc = ok(rev, C.accns(q, "revenue")) if rev is not None else no(why_r)
-        oic = ok(oi, C.accns(q, "operating_income")) if oi is not None else no(why_o)
+        revc = qcell(q, "revenue", ok(rev, C.accns(q, "revenue"))) if rev is not None else no(why_r)
+        oic = qcell(q, "operating_income", ok(oi, C.accns(q, "operating_income"))) if oi is not None else no(why_o)
         prev = year_ago(by_end, pe)
         if prev is None:
             yoy = no("нет квартала годом раньше (строки за ~%s в файле нет)" % (pd(pe) - datetime.timedelta(days=365)).isoformat())
@@ -346,7 +374,9 @@ def table_q8(qs, oneoff, covered=None):
             elif pr <= 0:
                 yoy = no("выручка годом раньше (%s) не положительна: рост не определён" % prev["period_end"])
             else:
-                yoy = ok(rev / pr - 1, C.accns(q, "revenue") + C.accns(prev, "revenue"), compared_with=prev["period_end"])
+                yoy = with_mixed(ok(rev / pr - 1, C.accns(q, "revenue") + C.accns(prev, "revenue"), compared_with=prev["period_end"],
+                                    **({"mixed": C.MIXED_COMPOSITION} if C.pair_mixed(q, prev, "revenue") else {})),
+                                 revc, qcell(prev, "revenue", ok(pr)))
         margin = ratio(oic, revc, "операционная прибыль", "выручка") if is_ok(oic) and is_ok(revc) and revc["value"] > 0 else \
             no(refuse_from(oic, revc) if not (is_ok(oic) and is_ok(revc)) else "выручка не положительна: маржа не определена")
         row = {"period_end": pe, "label": "%s (ФГ%s %s)" % (pe, q.get("fy"), q.get("fp")), "revenue": revc, "yoy": yoy,
@@ -362,9 +392,9 @@ def table_q8(qs, oneoff, covered=None):
             else:
                 s = sum(i["amount_pretax"] for i in items)
                 srcs = [i["source"] for i in items]
-                row["oi_ex_oneoff"] = ok(oic["value"] - s, oic["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
-                                         oneoff_total=s, oneoff_sources=srcs, oneoff_count=len(items), oneoff_checked_none=not items)
-                row["margin_ex_oneoff"] = (ok(row["oi_ex_oneoff"]["value"] / rev, row["oi_ex_oneoff"]["accns"])
+                row["oi_ex_oneoff"] = with_mixed(ok(oic["value"] - s, oic["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
+                                                    oneoff_total=s, oneoff_sources=srcs, oneoff_count=len(items), oneoff_checked_none=not items), oic)
+                row["margin_ex_oneoff"] = (with_mixed(ok(row["oi_ex_oneoff"]["value"] / rev, row["oi_ex_oneoff"]["accns"]), row["oi_ex_oneoff"], revc)
                                            if rev is not None and rev > 0 else no("выручка не положительна или не прочитана: маржа не определена"))
         rows.append(row)
     return {"rows": rows, "has_oneoff": oneoff is not None, "oneoff_covered_quarters": covered,
@@ -410,7 +440,7 @@ def roic_cells(qs, oi0, tax, tax_source):
                accns=accns)
         return r, no(r["refusal"], accns=accns)
     extra = {"equity": eq["value"], "debt": debt["value"], "capital": den, "capital_quarter": q["period_end"], "flags": flags}
-    pre = ok(oi0["value"] / den, accns, **extra)
+    pre = with_mixed(ok(oi0["value"] / den, accns, **extra), oi0)       # (#1537) пометка состава из операционной прибыли
     if tax is None:
         post = no("ставка налога не задана (--tax %s=доля): отдача после налога не считается" % "ТИКЕР", accns=accns)
     elif not (tax_source or "").strip():
@@ -418,7 +448,7 @@ def roic_cells(qs, oi0, tax, tax_source):
     elif oi0["value"] <= 0:
         post = no("операционная прибыль за 4 квартала не положительна: налог к убытку не применяется, отдача после налога не считается", accns=accns)
     else:
-        post = ok(oi0["value"] * (1 - tax) / den, accns, tax=tax, tax_source=tax_source.strip(), **extra)
+        post = with_mixed(ok(oi0["value"] * (1 - tax) / den, accns, tax=tax, tax_source=tax_source.strip(), **extra), oi0)
     return pre, post
 
 
@@ -437,8 +467,8 @@ def margin_ex_oneoff_cell(w, oneoff, covered, oi, rev):
     items = [i for i in oneoff if i["field"] == "operating_income" and i["quarter"] in ends]
     tot = sum(i["amount_pretax"] for i in items)
     srcs = [i["source"] for i in items]
-    return ok((oi["value"] - tot) / rev["value"], oi["accns"] + rev["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
-              oneoff_total=tot, oneoff_count=len(items), oneoff_sources=srcs, oneoff_checked_none=not items)
+    return with_mixed(ok((oi["value"] - tot) / rev["value"], oi["accns"] + rev["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
+                         oneoff_total=tot, oneoff_count=len(items), oneoff_sources=srcs, oneoff_checked_none=not items), oi, rev)
 
 
 CASH_COMPOSITION = {"value": "деньги + краткосрочные вложения", "no_line": "только деньги (строки краткосрочных вложений на балансе нет)"}
@@ -471,20 +501,20 @@ def table_4v4(qs, own_price_note=None, oneoff=None, covered=None, tax=None, tax_
     rows = t["rows"]
     growth = ratio(rev0, rev1, "выручка", "выручка предыдущих 4 кварталов", revenue_den=True)
     if is_ok(growth):
-        growth = ok(rev0["value"] / rev1["value"] - 1, growth["accns"])
+        growth = with_mixed(ok(rev0["value"] / rev1["value"] - 1, growth["accns"]), rev0, rev1)
     rows.append({"metric": "Выручка за 4 квартала и её рост", "formula": "выручка 4 кварталов ÷ выручка предыдущих 4 кварталов − 1",
                  "last4": rev0, "prev4": rev1, "change": growth, "change_kind": "pct"})
-    m0 = ratio(oi0, rev0, "операционная прибыль", "выручка", revenue_den=True)
+    m0 = ratio(oi0, rev0, "операционная прибыль", "выручка", revenue_den=True)       # пометка состава переносится самим ratio() (#1537)
     m1 = ratio(oi1, rev1, "операционная прибыль", "выручка", revenue_den=True)
-    mchg = ok(m0["value"] - m1["value"], acc_of(m0, m1)) if is_ok(m0) and is_ok(m1) else no(refuse_from(m0, m1))
+    mchg = with_mixed(ok(m0["value"] - m1["value"], acc_of(m0, m1)), m0, m1) if is_ok(m0) and is_ok(m1) else no(refuse_from(m0, m1))
     rows.append({"metric": "Операционная маржа за 4 квартала", "formula": "операционная прибыль ÷ выручка (суммы за 4 квартала); изменение в процентных пунктах",
                  "last4": m0, "prev4": m1, "change": mchg, "change_kind": "pp"})
     rows.append({"metric": "Свободные деньги ÷ чистая прибыль", "formula": "(деньги от работы − |траты на стройку и оборудование|) ÷ чистая прибыль, суммы за 4 квартала",
                  "last4": ratio(fcf0, ni0, "свободные деньги", "чистая прибыль"), "prev4": ratio(fcf1, ni1, "свободные деньги", "чистая прибыль"),
                  "change": None, "change_kind": "x"})
     rows.append({"metric": "Траты на стройку и оборудование ÷ деньги от работы", "formula": "|траты| ÷ деньги от работы, суммы за 4 квартала",
-                 "last4": ratio(ok(abs(cx0["value"]), cx0["accns"]) if is_ok(cx0) else cx0, ocf0, "траты", "деньги от работы"),
-                 "prev4": ratio(ok(abs(cx1["value"]), cx1["accns"]) if is_ok(cx1) else cx1, ocf1, "траты", "деньги от работы"),
+                 "last4": ratio(with_mixed(ok(abs(cx0["value"]), cx0["accns"]), cx0) if is_ok(cx0) else cx0, ocf0, "траты", "деньги от работы"),
+                 "prev4": ratio(with_mixed(ok(abs(cx1["value"]), cx1["accns"]), cx1) if is_ok(cx1) else cx1, ocf1, "траты", "деньги от работы"),
                  "change": None, "change_kind": "x"})
     qy = qs[-5] if len(qs) >= 5 else None
     qy_gap = chain_gap(qs[-5:]) if qy else "в файле меньше 5 кварталов"
@@ -559,7 +589,7 @@ def table_4v4(qs, own_price_note=None, oneoff=None, covered=None, tax=None, tax_
     mx0 = margin_ex_oneoff_cell(w0, oneoff, covered, oi0, rev0)
     mx1 = margin_ex_oneoff_cell(w1, oneoff, covered, oi1, rev1) if (w1 and not gap8) else no(gap8 or "нет предыдущих 4 кварталов")
     rows.append({"metric": "Операционная маржа за 4 квартала без разовых сумм", "formula": FORMULA_MARGIN_EX, "last4": mx0, "prev4": mx1,
-                 "change": ok(mx0["value"] - mx1["value"], acc_of(mx0, mx1)) if is_ok(mx0) and is_ok(mx1) else no(refuse_from(mx0, mx1)), "change_kind": "pp"})
+                 "change": with_mixed(ok(mx0["value"] - mx1["value"], acc_of(mx0, mx1)), mx0, mx1) if is_ok(mx0) and is_ok(mx1) else no(refuse_from(mx0, mx1)), "change_kind": "pp"})
     return t
 
 
@@ -624,12 +654,17 @@ def metrics_for(t, a, cache):
     return cache[t]
 
 
+def m_marks(m, key):
+    """(#1558) Пометки показателя key из метрик карточки (core2_cards.flag_maps): {ключ: текст}."""
+    return {k: t for k, t in MARK_KINDS if (m.get(k) or {}).get(key)}
+
+
 def _mcell(m, key, accn_key=None, accns=None):
     v = m.get(key)
     if v is None:
         return no((m.get("why") or {}).get(key) or "причина не записана")
     src = (m.get("sources") or {}).get(accn_key or key) or []
-    return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")])
+    return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")], **m_marks(m, key))
 
 
 NO_DEBT_FLAG = "на балансе нет строк долга, долг в расчёт не вошёл"
@@ -654,7 +689,8 @@ def no_debt_multiple(m, qs):
         return no("капитализация не больше денег с краткосрочными вложениями: отношение не определено")
     accs = [x for x in (m["sources"].get("cap") or []) if not str(x).startswith("цена:")]
     accs += C.accns(qs[-1], "cash") + (sr["accn"] if sti_no_line else C.accns(qs[-1], "short_term_investments")) + (m["sources"].get("oi_ttm") or [])
-    return ok(ev / m["oi_ttm"], accs, flag=NO_DEBT_FLAG + ("; " + C.STI_NO_LINE_FLAG if sti_no_line else ""))
+    return ok(ev / m["oi_ttm"], accs, flag=NO_DEBT_FLAG + ("; " + C.STI_NO_LINE_FLAG if sti_no_line else ""),
+              **m_marks(m, "oi_ttm"))       # (#1537, #1558)
 
 
 def peer_row(t, a, cache, own=False):
@@ -785,7 +821,8 @@ def ttm_windows(qs):
             vals.append(v)
             ff.append(f)
             acc += C.accns(q, "net_income")
-        out.append((None, bad, w[-1]["period_end"]) if bad else ({"end": w[-1]["period_end"], "known": max(ff), "ni": sum(vals), "accns": sorted(set(acc)), "qs": w}, None, w[-1]["period_end"]))
+        out.append((None, bad, w[-1]["period_end"]) if bad else ({"end": w[-1]["period_end"], "known": max(ff), "ni": sum(vals), "accns": sorted(set(acc)), "qs": w,
+                                                                                                                 **window_marks(w, ("net_income",))}, None, w[-1]["period_end"]))
     return out
 
 
@@ -824,7 +861,8 @@ def multiple_at(d, price, windows, splits, file_as_of, price_date=None):
         return loss("чистая прибыль за 4 квартала, кончающиеся %s, не положительна" % w["end"], kind="loss", window_end=w["end"], accns=w["accns"])
     cap = price * sh_d
     return ok(cap / w["ni"], w["accns"] + C.accns(shq, "shares_diluted"), window_end=w["end"], window_known=w["known"], shares_quarter=shq["period_end"],
-              shares_in_file_base=sh, split_ratio=ratio_, split_date=sdate, shares_in_price_base=sh_d, price=price, cap=cap, net_income_4q=w["ni"])
+              shares_in_file_base=sh, split_ratio=ratio_, split_date=sdate, shares_in_price_base=sh_d, price=price, cap=cap, net_income_4q=w["ni"],
+              **{k: t for k, t in MARK_KINDS if w.get(k)})       # (#1537, #1558) собственный множитель: пометки из чистой прибыли окна
 
 
 FORMULA_PE_EPS = "цена ÷ сумма разводнённой прибыли на акцию за 4 квартала (способ таблицы 4)"
@@ -838,7 +876,7 @@ def pe_two_ways(a, own_ticker, cache, today):
     out = {"by_eps": by_eps, "by_eps_formula": FORMULA_PE_EPS, "by_shares": today, "by_shares_formula": FORMULA_PE_SHARES, "flag": None}
     if is_ok(by_eps) and is_ok(today):
         d = today["value"] / by_eps["value"] - 1
-        out["diff"] = ok(d, acc_of(by_eps, today))
+        out["diff"] = with_mixed(ok(d, acc_of(by_eps, today)), by_eps, today)
         if abs(d) > PE_DIFF_FLAG:
             out["flag"] = "два способа расходятся на %.1f %% (порог %.0f %%)" % (abs(d) * 100, PE_DIFF_FLAG * 100)
     else:
@@ -901,8 +939,8 @@ def stats(pts, label):
     lo = min(vals, key=lambda x: (x[0], x[1]))
     hi = max(vals, key=lambda x: (x[0], -pd(x[1]).toordinal()))
     accns = sorted({x for _v, _d, c in vals for x in c["accns"]})
-    out.update(min=ok(lo[0], lo[2]["accns"], date=lo[1]), max=ok(hi[0], hi[2]["accns"], date=hi[1]),
-               median=ok(statistics.median(v for v, _d, _c in vals), accns, n=len(vals)),
+    out.update(min=with_mixed(ok(lo[0], lo[2]["accns"], date=lo[1]), lo[2]), max=with_mixed(ok(hi[0], hi[2]["accns"], date=hi[1]), hi[2]),
+               median=with_mixed(ok(statistics.median(v for v, _d, _c in vals), accns, n=len(vals)), *[c for _v, _d, c in vals]),
                first_date=vals[0][1], last_date=vals[-1][1])
     return out
 
@@ -1123,7 +1161,7 @@ def show(c, fmt, extra=""):
         return "—"
     if not is_ok(c):
         return ("убыток (%s)" % c["refusal"].replace("убыток: ", "")) if c.get("loss") else "отказ: " + c["refusal"]
-    return fmt(c["value"]) + extra
+    return fmt(c["value"]) + extra + "".join(" ⚑ " + c[k] for k, _t in MARK_KINDS if c.get(k))      # (#1524, #1558) пометки состава рядом с числом
 
 
 def esc(s):
@@ -1222,7 +1260,7 @@ def render_md(p):
         if "min" not in s:
             rows.append([s.get("label", key) if isinstance(s, dict) else key, "отказ: " + (s.get("refusal") if isinstance(s, dict) else str(s)), "", "", "", "", ""])
             continue
-        rows.append([s["label"], "%s (%s)" % (f_x(s["min"]["value"]), s["min"]["date"]), f_x(s["median"]["value"]), "%s (%s)" % (f_x(s["max"]["value"]), s["max"]["date"]),
+        rows.append([s["label"], show(s["min"], f_x, " (%s)" % s["min"]["date"]), show(s["median"], f_x), show(s["max"], f_x, " (%s)" % s["max"]["date"]),
                      "%d из %d" % (s["days_with_multiple"], s["days_total"]), "%d дн. / %d окон" % (s["days_loss"], s["loss_windows_count"]), str(s["days_refused"])])
     td = t5["today"]
     L += md_table(["Период", "Минимум (дата)", "Медиана", "Максимум (дата)", "Дней с множителем", "Убыток за 4 кв.: дней / окон (в статистику не входят)", "Дней с отказом"], rows) + [""]

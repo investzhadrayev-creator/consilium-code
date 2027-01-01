@@ -289,6 +289,23 @@ def _src(f, tag, role=None):
     return d
 
 
+BASIS_MISMATCH_REFUSAL = "один из операндов разности пересчитан после подачи, а у другого нет первого опубликованного значения: однозначного числа нет"
+BASIS_UNVERIFIED_REASON = "состав периодов не проверен: нет сведений о первой подаче"
+BASIS_RESTATED_NO_FIRST_REFUSAL = "операнд помечен как пересчитанный, но его первого значения нет: базу восстановить нельзя"
+
+
+def _operand_name(src, is_annual):
+    """Словами: какой операнд разности (для текста отказа и пометки)."""
+    if src.get("role") == "minuend":
+        return "год" if is_annual else "нарастающий итог с начала года"
+    return "девять месяцев" if is_annual else "предыдущий нарастающий итог"
+
+
+def _lacks_first(src):
+    """Про операнд нет сведений о первом значении: нет даты первой подачи, либо спор значений в первый день."""
+    return "first_filed" not in src or "first_value_refusal" in src
+
+
 def _flow_value(ser, tag, field, end, first_sers=None):
     """(number, qstart) либо Refuse. end -- конец квартала."""
     # 1) reported
@@ -324,8 +341,42 @@ def _flow_value(ser, tag, field, end, first_sers=None):
     if not (80 <= qlen <= 105 or long_q4):
         raise Refuse("длина полученного квартала неправдоподобна (%d дн.)" % qlen)
     method = "fy_minus_9m" if is_annual else "ytd_diff"
-    out = {"value": y["val"] - p["val"], "method": method,
-           "sources": [_src(_first_union(y, first_sers), tag, "minuend"), _src(_first_union(p, first_sers), tag, "subtrahend")]}
+    ys, ps = _src(_first_union(y, first_sers), tag, "minuend"), _src(_first_union(p, first_sers), tag, "subtrahend")
+    out = {"value": y["val"] - p["val"], "method": method, "sources": [ys, ps]}
+    # (#1524) Разность допустима только из операндов ОДНОЙ базы. Отказ -- только когда один операнд пересчитан (restated),
+    # а первого опубликованного значения нет у него самого или у другого: базу не восстановить. Если пересчёта нет ни у одного
+    # операнда, смешения баз нет -- прежнее поведение, значение из поданных чисел. Причина отказа берётся из first_*_refusal.
+    # (#1556 п.3) restated ⇒ first_value: операнд, помеченный пересчитанным, обязан нести первое значение; иначе именованный отказ, не ys["value"].
+    for s_ in (ys, ps):
+        if "restated" in s_ and "first_value" not in s_:
+            raise Refuse("%s (операнд «%s»)" % (BASIS_RESTATED_NO_FIRST_REFUSAL, _operand_name(s_, is_annual)), name="basis_restated_without_first_value")
+    restated = [s_ for s_ in (ys, ps) if "restated" in s_]
+    nofirst = [s_ for s_ in (ys, ps) if _lacks_first(s_)]
+    if nofirst and restated:
+        # (#1556 п.2) Текст называет операнд без первого значения и говорит, пересчитан ли он (он не пересчитан: restated требует first_value),
+        # и какой операнд пересчитан; причина -- из first_filed_refusal / first_value_refusal.
+        parts = []
+        for s_ in nofirst:
+            why_ = s_.get("first_filed_refusal") or s_.get("first_value_refusal") or "нет сведений о первой подаче"
+            parts.append("у операнда «%s» нет первого значения (%s); он %s" % (_operand_name(s_, is_annual), why_, "пересчитан" if "restated" in s_ else "не пересчитан"))
+        parts += ["операнд «%s» пересчитан" % _operand_name(s_, is_annual) for s_ in restated]
+        raise Refuse("%s: %s" % (BASIS_MISMATCH_REFUSAL, "; ".join(parts)), name="basis_mismatch_no_first_value")
+    if len(restated) == 1:
+        # пересчитан только один операнд, у другого первая подача известна и он не пересчитан: квартал из первых значений обоих
+        out["mixed_value"] = out["value"]
+        out["value"] = ys.get("first_value", ys["value"]) - ps.get("first_value", ps["value"])
+        out["quarter_basis"], out["basis_mismatch"] = "first_published", True
+    # (#1558 п.2) Оба операнда пересчитаны (restated), но текущие значения взяты из разных отчётов: пометку НЕ ставим. По данным (201 файл
+    # 2026-12-30) таких ячеек 626 из 15583 разностей, и у 621 из них даты подачи текущих значений разные: 10-K и следующий за ним 10-Q (350),
+    # два 10-Q (258) -- это штатный вид, а не признак смешения; пометка встала бы почти у каждой такой ячейки и перестала бы что-либо значить.
+    elif nofirst:
+        # (#1556 п.1) пересчёта нет ни у одного операнда, но о первой подаче хотя бы одного ничего не известно: смешение не доказано, число остаётся,
+        # ячейка помечена. Отказа нет.
+        out["basis_unverified"] = True
+        out["basis_unverified_reason"] = BASIS_UNVERIFIED_REASON + " (операнд «%s»)" % "»; «".join(_operand_name(s_, is_annual) for s_ in nofirst)
+    if field == "revenue" and out["value"] < 0:
+        raise Refuse("выручка квартала после вычитания отрицательна (%s, способ %s, база: %s): числа нет"
+                     % (out["value"], method, out.get("quarter_basis") or "как поданы"), name="negative_revenue")
     if field == "eps_diluted" and method == "fy_minus_9m":
         out["approx"] = True
     if long_q4:
@@ -1317,8 +1368,21 @@ def _derive_operating_income(facts, cache, e, cells):
              "diff_pct": round(100.0 * diff / base, 6) if base else 0.0, "tolerance_pct": 100 * DERIVE_TOL,
              "operating_cost_lines": lines, "operating_cost_lines_absent": absent,
              "acquired_ipr_and_d_included": any(ACQUIRED_IPRD_TAG in l["tags"] for l in lines)}
-    return {"value": value, "method": DERIVED, "sources": sources, "derivation": deriv,
-            "period_start": rev["period_start"], "period_end": e}
+    res = {"value": value, "method": DERIVED, "sources": sources, "derivation": deriv,
+           "period_start": rev["period_start"], "period_end": e}
+    if any(r_.get("basis_mismatch") for _c, r_, _sg in terms):
+        res["basis_mismatch"] = True      # (#1524) слагаемое взято из первых опубликованных значений: состав квартала смешан
+    unv = [r_ for _c, r_, _sg in terms if r_.get("basis_unverified")]
+    if unv:
+        res["basis_unverified"] = True    # (#1556) у слагаемого состав периодов не проверен
+        # (#1558 п.3) причины ВСЕХ помеченных слагаемых, без повторов, в порядке слагаемых -- не только первого
+        reasons = []
+        for r_ in unv:
+            t_ = r_.get("basis_unverified_reason") or BASIS_UNVERIFIED_REASON
+            if t_ not in reasons:
+                reasons.append(t_)
+        res["basis_unverified_reason"] = "; ".join(reasons)
+    return res
 
 
 def _absence_note(facts, field, e):
@@ -1519,8 +1583,8 @@ def _number(res, compact=False):
         out["sources"] = res["sources"]
     if res.get("approx"):
         out["approx"] = True
-    for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis",
-              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change"):
+    for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis", "quarter_basis",
+              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change", "basis_mismatch", "mixed_value", "basis_unverified", "basis_unverified_reason"):
         if k in res:
             out[k] = res[k]
     return out
