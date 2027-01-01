@@ -88,6 +88,9 @@ def accns(q, f):
 MIXED_COMPOSITION = "кварталы в разном составе компании"
 # (#1556) Нет сведений о первой подаче операнда разности, пересчёта нет: смешение не доказано, число остаётся, но база не проверена.
 UNVERIFIED_BASIS = "состав периодов не проверен: нет сведений о первой подаче"
+# (#1577) Выручка квартала не сходится с валовой прибылью + себестоимостью больше чем на 1 %, более широкого тега нет (quarterly_facts: revenue_partial).
+# Число остаётся, рядом причина: всё, что посчитано из этой выручки (рост, маржа, DSO), может быть посчитано от неполного числа.
+PARTIAL_REVENUE = "выручка может быть неполной: не сходится с валовой прибылью + себестоимостью больше чем на 1 %"
 
 
 def _fcell(q, f):
@@ -109,6 +112,11 @@ def mixed_composition(qs, fields):
 def unverified_composition(qs, fields):
     """(#1556) Среди ячеек qs по полям fields есть ячейка basis_unverified: состав её периодов не проверен (нет сведений о первой подаче)."""
     return any(c.get("basis_unverified") for f in fields for c in (_fcell(q, f) for q in qs) if c is not None)
+
+
+def partial_revenue(qs, fields):
+    """(#1577) Среди ячеек qs по полям fields есть ячейка с revenue_partial (выручка не сошлась с валовой прибылью + себестоимостью)."""
+    return any(c.get("revenue_partial") for f in fields for c in (_fcell(q, f) for q in qs) if c is not None)
 
 
 def _base_kind(c):
@@ -169,8 +177,9 @@ def _window(qs, name):
 
 
 def flag_maps(qs):
-    """-> ({показатель: MIXED_COMPOSITION}, {показатель: UNVERIFIED_BASIS}) по реестру FLAG_INPUTS / FLAG_DEPS. Только помеченные показатели."""
-    base_mx, base_un = {}, {}
+    """-> ({показатель: MIXED_COMPOSITION}, {показатель: UNVERIFIED_BASIS}, {показатель: PARTIAL_REVENUE}) по реестру FLAG_INPUTS / FLAG_DEPS.
+    Только помеченные показатели."""
+    base_mx, base_un, base_pt = {}, {}, {}
     for k, parts in FLAG_INPUTS.items():
         if k in FLAG_PAIRS:
             wa, wb, fld = FLAG_PAIRS[k]
@@ -179,6 +188,7 @@ def flag_maps(qs):
         else:
             base_mx[k] = any(mixed_composition(_window(qs, w), fs) for w, fs in parts)
         base_un[k] = any(unverified_composition(_window(qs, w), fs) for w, fs in parts)
+        base_pt[k] = any(partial_revenue(_window(qs, w), fs) for w, fs in parts)
 
     def hit(table, k):
         if k in table:
@@ -186,7 +196,8 @@ def flag_maps(qs):
         return any(hit(table, d) for d in FLAG_DEPS[k])
     mx_out = {k: MIXED_COMPOSITION for k in list(FLAG_INPUTS) + list(FLAG_DEPS) if hit(base_mx, k)}
     un_out = {k: UNVERIFIED_BASIS for k in list(FLAG_INPUTS) + list(FLAG_DEPS) if hit(base_un, k)}
-    return mx_out, un_out
+    pt_out = {k: PARTIAL_REVENUE for k in list(FLAG_INPUTS) + list(FLAG_DEPS) if hit(base_pt, k)}
+    return mx_out, un_out, pt_out
 
 
 DEBT_FULL, DEBT_OTHER, DEBT_NO_LINE, DEBT_NONE, DEBT_NOT_FOUND = "full", "current_may_be_in_other", "no_debt_line_on_balance", "no_debt", "not_found"
@@ -340,7 +351,7 @@ def metrics(j, price, price_src, sp_10y=None):
     put("rev_ttm", sum(r4) if r4 else None, r4w, r4a)
     # (#1537) Ключи rev_ttm, rev_ttm_prev, oi_growth убраны: сами числа в карточке и таблицах не печатаются (рост несут rev_growth_ttm, маржу -- opm_*).
     # oi_ttm печатается как «операционная прибыль через 2 года» (oi2) и питает cap_oi, ev_oi, множители и проекцию: пометка идёт туда же.
-    m["mixed"], m["unverified"] = flag_maps(qs)       # (#1556) один реестр FLAG_INPUTS / FLAG_DEPS для обоих видов пометок
+    m["mixed"], m["unverified"], m["partial"] = flag_maps(qs)       # (#1556, #1577) один реестр FLAG_INPUTS / FLAG_DEPS для всех видов пометок
     put("rev_ttm_prev", sum(r4p) if r4p else None, r4pw, r4pa)
     put("rev_growth_ttm", (sum(r4) / sum(r4p) - 1) if (r4 and r4p and sum(r4p) > 0) else None,
         r4w or r4pw or "выручка за предыдущие 4 квартала не положительна", sorted(set(r4a + r4pa)))
@@ -698,7 +709,7 @@ def mark_text(m, keys, need_all=True):
     return "".join(" ⚑ " + label for dname, label in MARK_KINDS if any((m.get(dname) or {}).get(k) for k in live))
 
 
-MARK_KINDS = (("mixed", MIXED_COMPOSITION), ("unverified", UNVERIFIED_BASIS))
+MARK_KINDS = (("mixed", MIXED_COMPOSITION), ("unverified", UNVERIFIED_BASIS), ("partial", PARTIAL_REVENUE))
 
 
 def mx(m, *keys):
@@ -737,7 +748,8 @@ def quarter_rows(m):
         cells = [c for c in (_fcell(q, fld) for fld in ROW_FLAG_FIELDS) if c is not None]
         hit_mx = any(c.get("basis_mismatch") for c in cells) or (i - 4 >= 0 and pair_mixed(q, qs[i - 4], "revenue"))
         hit_un = any(c.get("basis_unverified") for c in cells) or (i - 4 >= 0 and unverified_composition([qs[i - 4]], RV))
-        rows.append({"mark": ("".join(" ⚑ " + label for label, hit in ((MIXED_COMPOSITION, hit_mx), (UNVERIFIED_BASIS, hit_un)) if hit)),
+        hit_pt = any(c.get("revenue_partial") for c in cells) or (i - 4 >= 0 and partial_revenue([qs[i - 4]], RV))      # (#1577)
+        rows.append({"mark": ("".join(" ⚑ " + label for label, hit in ((MIXED_COMPOSITION, hit_mx), (UNVERIFIED_BASIS, hit_un), (PARTIAL_REVENUE, hit_pt)) if hit)),
             "q": q["period_end"], "rev": rv,
             "yoy": (rv / prev - 1) if (rv is not None and prev) else None,
             "oi": oi, "opm": (oi / rv) if (oi is not None and rv) else None,

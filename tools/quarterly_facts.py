@@ -1408,6 +1408,130 @@ def _absence_note(facts, field, e):
     return ""
 
 
+# ---------------------------------------------------------------------------------------------
+# (#1575) Итоговая выручка. Тег RevenueFromContractWithCustomer... не включает доход, не относящийся к договорам с клиентами
+# (MELI: проценты по кредитам, 7 506 вместо 10 750 «Net revenues and financial income»). Свойство, которое проверяется: выручка
+# обязана сходиться с валовой прибылью + себестоимостью ТОГО ЖЕ периода в пределах REV_TOL. Более широкий тег берётся ТОЛЬКО
+# если этим сходится он, а выбранный -- нет. Проверить нельзя (нет валовой прибыли / себестоимости) -- число не меняется и
+# не объявляется полным. Не сошлось, а лучшего тега нет -- пометка revenue_partial с цифрами, число не подменяется.
+REV_TOL = 0.01
+REVENUE_PARTIAL = "revenue_partial"
+REV_NOT_RECONCILED = "сверка выручки не выполнена"
+REV_PART_RECONCILED = "сверка выручки выполнена не по всем кварталам"
+REV_TOTAL_REASON = ("более широкий тег выручки: валовая прибыль + себестоимость сходятся с ним в пределах 1 %, "
+                    "а с выбранным по покрытию тегом -- нет (выбранный тег не включает часть выручки)")
+
+
+def _recon_parts(facts, cache, e):
+    """(валовая прибыль, (себестоимость, тег)) квартала e; отсутствующее слагаемое -- None."""
+    try:
+        gp = _flow_value(_aux(facts, cache, "GrossProfit"), "GrossProfit", "gross_profit", e)[0]["value"]
+    except Refuse:
+        gp = None
+    for t in COST_OF_REVENUE_TAGS:
+        try:
+            return gp, (_aux_term(facts, cache, t, e)[0]["value"], t)
+        except Refuse:
+            continue
+    return gp, None
+
+
+def _recon_target(facts, cache, e):
+    """(валовая прибыль + себестоимость, gp, cost, тег себестоимости) квартала e либо None, если любого слагаемого нет
+    либо сумма не положительна (сверять не с чем: ни «сошлось», ни «не сошлось» не утверждается)."""
+    gp, cost = _recon_parts(facts, cache, e)
+    if gp is None or cost is None or gp + cost[0] <= 0:
+        return None
+    return gp + cost[0], gp, cost[0], cost[1]
+
+
+def _recon_ok(value, target):
+    return target > 0 and abs(value - target) / target <= REV_TOL
+
+
+def _revenue_total_pick(facts, grid, cands, pick):
+    """Вернуть (кандидат, запись-конфликт) либо (pick, None). Кандидат B заменяет pick, если на каждом проверяемом
+    квартале B не хуже pick по сходимости с валовой прибылью + себестоимостью, а на последнем квартале, где они
+    различаются, B сходится и больше, pick не сходится."""
+    cache, best = {}, None
+    latest = None                     # самый свежий квартал сетки, где есть значение выбранного тега
+    for e in grid:
+        if e is not None:
+            try:
+                _flow_value(pick[3], pick[2], "revenue", e)
+                latest = e
+            except Refuse:
+                pass
+    for b in cands:
+        if b is pick:
+            continue
+        rows = []
+        for e in grid:
+            if e is None:
+                continue
+            try:
+                va = _flow_value(pick[3], pick[2], "revenue", e)[0]["value"]
+                vb = _flow_value(b[3], b[2], "revenue", e)[0]["value"]
+            except Refuse:
+                continue
+            tg = _recon_target(facts, cache, e)
+            if tg is not None:
+                rows.append((e, va, vb, tg[0]))
+        diff = [r for r in rows if r[2] > r[1] * (1 + REV_TOL)]
+        if not diff or any(_recon_ok(r[1], r[3]) and not _recon_ok(r[2], r[3]) for r in rows):
+            continue
+        last = diff[-1]
+        if last[0] != latest:
+            continue      # замена обязана подтверждаться и покрывать самый свежий квартал выбранного тега (QVCG: один старый квартал -- мало)
+        if _recon_ok(last[2], last[3]) and not _recon_ok(last[1], last[3]):
+            if best is None or len(diff) > len(best[1]):
+                best = (b, diff)
+    if best is None:
+        return pick, None
+    b, diff = best
+    e, va, vb, tg = diff[-1]
+    return b, {"field": "revenue", "chosen": b[2],
+               "rejected": [{"tag": pick[2], "value_at_check": va}], "check_period": e,
+               "chosen_value_at_check": vb, "gross_profit_plus_cost_of_revenue": tg,
+               "quarters_compared": len(diff), "reason": REV_TOTAL_REASON}
+
+
+def _revenue_partial_pass(facts, grid, cells):
+    """Пометка revenue_partial у кварталов, где выручка не сходится с валовой прибылью + себестоимостью больше чем на REV_TOL.
+    Число не меняется. Нет слагаемых для проверки -- в ячейке ничего не утверждается, а в файл компании идёт ОДНА строка
+    «сверка выручки не выполнена» с причиной (иначе «сверено» и «не сверялось» неотличимы). -> строка для файла либо None."""
+    cache, with_rev, checked, no_gp, no_cost, nonpos = {}, 0, 0, 0, 0, 0
+    for e in grid:
+        if e is None:
+            continue
+        c = cells.get(("revenue", e))
+        if not c or "value" not in c:
+            continue
+        with_rev += 1
+        tg = _recon_target(facts, cache, e)
+        if tg is None:
+            gp, cost = _recon_parts(facts, cache, e)
+            no_gp += gp is None
+            no_cost += cost is None
+            nonpos += gp is not None and cost is not None
+            continue
+        checked += 1
+        if _recon_ok(c["value"], tg[0]):
+            continue
+        c[REVENUE_PARTIAL] = {
+            "reason": "выручка не сходится с валовой прибылью + себестоимостью того же периода больше чем на 1 %; "
+                      "более широкого тега выручки, который сошёлся бы, нет: число может быть неполным",
+            "revenue": c["value"], "gross_profit": tg[1], "cost_of_revenue": tg[2], "cost_tag": tg[3],
+            "gross_profit_plus_cost_of_revenue": tg[0],
+            "diff_pct": round((tg[0] - c["value"]) / tg[0] * 100, 2)}
+    if not with_rev or checked == with_rev:
+        return None
+    why = [t for t in ("нет валовой прибыли в %d кв." % no_gp if no_gp else "", "нет себестоимости в %d кв." % no_cost if no_cost else "",
+                       "валовая прибыль + себестоимость не положительна в %d кв." % nonpos if nonpos else "") if t]
+    return {"status": REV_NOT_RECONCILED if not checked else REV_PART_RECONCILED, "reason": "; ".join(why),
+            "quarters_with_revenue": with_rev, "quarters_reconciled": checked}
+
+
 MULTI_CLASS_NAME = "per_share_absent_in_companyfacts"   # имя -- только факт («нет в companyfacts»); причину код не проверяет
 
 
@@ -1584,7 +1708,7 @@ def _number(res, compact=False):
     if res.get("approx"):
         out["approx"] = True
     for k in ("raw_value", "split_adjusted", "period_days", "state", "excluded_leases", "composition", "reconciled_to", "line", "basis", "quarter_basis",
-              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change", "basis_mismatch", "mixed_value", "basis_unverified", "basis_unverified_reason"):
+              "face_page", MAY_BE_IN_OTHER, "finance_lease_inside_lines", "flag", "superseded_zero", "contradicted_by", "zero_between_nonzero", "zero_next_to_nonzero", "superseded_refusal", "scope_change", "basis_mismatch", "mixed_value", "basis_unverified", "basis_unverified_reason", REVENUE_PARTIAL):
         if k in res:
             out[k] = res[k]
     return out
@@ -1827,6 +1951,10 @@ def build_company(ticker, as_of, n, deps, compact=False):
                                           "rejected": [{"tag": c[2], "last_quarter_value": c[4]} for c in top if c is not pick],
                                           "chosen_last_quarter_value": pick[4],
                                           "reason": "теги с равным покрытием расходятся больше чем на 20% в последнем квартале; взят больший (итог, а не часть)"})
+            if field == "revenue":
+                pick, rev_conflict = _revenue_total_pick(facts, grid, cands, pick)
+                if rev_conflict:
+                    conflicts.append(rev_conflict)
             chosen[field] = (pick[2], pick[3])
             order = [pick] + [c for c in cands if c is not pick]
             if len(order) > 1:
@@ -1873,6 +2001,7 @@ def build_company(ticker, as_of, n, deps, compact=False):
         qmeta[e] = min(starts) if starts else None
 
     _post_cells(facts, grid, cells)
+    rev_recon = _revenue_partial_pass(facts, grid, cells)
     _sti_face_pass(grid, cells, deps, cik)
     _debt_zero_context(grid, cells)
     _scope_change(ticker, grid, cells)
@@ -1933,6 +2062,8 @@ def build_company(ticker, as_of, n, deps, compact=False):
         base["tag_seams_unverified"] = refused
     if conflicts:
         base["tag_conflicts"] = conflicts
+    if rev_recon:
+        base["revenue_reconciliation"] = rev_recon
     if deps.get("price_splits"):
         fix_shares(base, deps["price_splits"](ticker))
     return base
