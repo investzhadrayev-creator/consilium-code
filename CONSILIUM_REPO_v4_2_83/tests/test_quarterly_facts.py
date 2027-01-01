@@ -503,15 +503,18 @@ class TestFirstFiling(unittest.TestCase):
         self.assertNotIn("first_value", v)
 
     def test_computed_q4_first_filed_is_the_latest_first_filed_of_its_operands_and_first_value_from_first_values(self):
-        # девять месяцев пересчитаны позже: 330 -> 335; год подан один раз.
-        rows = flow_rows(100, 110, 120, 460, 330) + [fact(Q1S, Q3E, 335, "FY", form="10-Q", filed="2025-03-15", accn="0000000001-25-000077")]
+        # (#1524) оба операнда пересчитаны (год 460 -> 450, девять месяцев 330 -> 335): базы одинаковые, значение текущее, пометки базы нет.
+        rows = flow_rows(100, 110, 120, 460, 330) + [
+            fact(Q1S, Q3E, 335, "FY", form="10-Q", filed="2025-03-15", accn="0000000001-25-000077"),
+            fact(Q1S, Q4E, 450, "FY", filed="2025-03-16", accn="0000000001-25-000078")]
         v = qby(run(base_facts(**{REV: ("USD", rows)})), Q4E)["fields"]["revenue"]
-        self.assertEqual((v["method"], v["value"]), ("fy_minus_9m", 125))
+        self.assertEqual((v["method"], v["value"]), ("fy_minus_9m", 115))
         self.assertEqual((v["first_value"], v["restated"]), (130, True))
+        self.assertNotIn("basis_mismatch", v)
         self.assertEqual((v["first_filed"], v["first_accn"]), (FILED["FY"], ACC["FY"]))   # FY подан позже, чем 9М
         by_role = {s["role"]: s for s in v["sources"]}
         self.assertEqual(by_role["subtrahend"]["first_value"], 330)
-        self.assertNotIn("restated", by_role["minuend"])
+        self.assertEqual(by_role["minuend"]["first_value"], 460)
 
     def test_computed_quarter_operands_filed_on_different_days_takes_the_later_first_filed(self):
         v = qby(run(base_facts()), Q2E)["fields"]["ocf"]          # 6 мес. (подан в Q2) - 3 мес. (подан в Q1)

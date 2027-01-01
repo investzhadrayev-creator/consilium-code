@@ -213,7 +213,20 @@ def sum_cells(qs, f):
         (bad if v is None else vals).append(why if v is None else v)
     if bad:
         return no("; ".join(bad))
-    return ok(sum(vals), [a for q in qs for a in C.accns(q, f)], quarters=[q["period_end"] for q in qs])
+    extra = {"mixed": C.MIXED_COMPOSITION} if C.mixed_composition(qs, (f,)) else {}       # (#1524)
+    return ok(sum(vals), [a for q in qs for a in C.accns(q, f)], quarters=[q["period_end"] for q in qs], **extra)
+
+
+def mixed_note(*cells):
+    """(#1524) Пометка «кварталы в разном составе компании», если любая из ячеек-слагаемых её несёт; иначе None."""
+    return C.MIXED_COMPOSITION if any(isinstance(c, dict) and c.get("mixed") for c in cells) else None
+
+
+def with_mixed(cell, *srcs):
+    n = mixed_note(*srcs)
+    if n and is_ok(cell):
+        cell = dict(cell, mixed=n)
+    return cell
 
 
 def refuse_from(*cells):
@@ -247,7 +260,7 @@ def year_ago(by_end, pe):
 def fcf_cell(ocf, capex):
     if not (is_ok(ocf) and is_ok(capex)):
         return no(refuse_from(ocf, capex))
-    return ok(ocf["value"] - abs(capex["value"]), acc_of(ocf, capex))
+    return with_mixed(ok(ocf["value"] - abs(capex["value"]), acc_of(ocf, capex)), ocf, capex)
 
 
 # ---------------------------------------------------------------------------------------------- таблица 1
@@ -346,7 +359,8 @@ def table_q8(qs, oneoff, covered=None):
             elif pr <= 0:
                 yoy = no("выручка годом раньше (%s) не положительна: рост не определён" % prev["period_end"])
             else:
-                yoy = ok(rev / pr - 1, C.accns(q, "revenue") + C.accns(prev, "revenue"), compared_with=prev["period_end"])
+                yoy = ok(rev / pr - 1, C.accns(q, "revenue") + C.accns(prev, "revenue"), compared_with=prev["period_end"],
+                         **({"mixed": C.MIXED_COMPOSITION} if C.pair_mixed(q, prev, "revenue") else {}))
         margin = ratio(oic, revc, "операционная прибыль", "выручка") if is_ok(oic) and is_ok(revc) and revc["value"] > 0 else \
             no(refuse_from(oic, revc) if not (is_ok(oic) and is_ok(revc)) else "выручка не положительна: маржа не определена")
         row = {"period_end": pe, "label": "%s (ФГ%s %s)" % (pe, q.get("fy"), q.get("fp")), "revenue": revc, "yoy": yoy,
@@ -471,12 +485,12 @@ def table_4v4(qs, own_price_note=None, oneoff=None, covered=None, tax=None, tax_
     rows = t["rows"]
     growth = ratio(rev0, rev1, "выручка", "выручка предыдущих 4 кварталов", revenue_den=True)
     if is_ok(growth):
-        growth = ok(rev0["value"] / rev1["value"] - 1, growth["accns"])
+        growth = with_mixed(ok(rev0["value"] / rev1["value"] - 1, growth["accns"]), rev0, rev1)
     rows.append({"metric": "Выручка за 4 квартала и её рост", "formula": "выручка 4 кварталов ÷ выручка предыдущих 4 кварталов − 1",
                  "last4": rev0, "prev4": rev1, "change": growth, "change_kind": "pct"})
-    m0 = ratio(oi0, rev0, "операционная прибыль", "выручка", revenue_den=True)
-    m1 = ratio(oi1, rev1, "операционная прибыль", "выручка", revenue_den=True)
-    mchg = ok(m0["value"] - m1["value"], acc_of(m0, m1)) if is_ok(m0) and is_ok(m1) else no(refuse_from(m0, m1))
+    m0 = with_mixed(ratio(oi0, rev0, "операционная прибыль", "выручка", revenue_den=True), oi0, rev0)
+    m1 = with_mixed(ratio(oi1, rev1, "операционная прибыль", "выручка", revenue_den=True), oi1, rev1)
+    mchg = with_mixed(ok(m0["value"] - m1["value"], acc_of(m0, m1)), m0, m1) if is_ok(m0) and is_ok(m1) else no(refuse_from(m0, m1))
     rows.append({"metric": "Операционная маржа за 4 квартала", "formula": "операционная прибыль ÷ выручка (суммы за 4 квартала); изменение в процентных пунктах",
                  "last4": m0, "prev4": m1, "change": mchg, "change_kind": "pp"})
     rows.append({"metric": "Свободные деньги ÷ чистая прибыль", "formula": "(деньги от работы − |траты на стройку и оборудование|) ÷ чистая прибыль, суммы за 4 квартала",
@@ -629,7 +643,8 @@ def _mcell(m, key, accn_key=None, accns=None):
     if v is None:
         return no((m.get("why") or {}).get(key) or "причина не записана")
     src = (m.get("sources") or {}).get(accn_key or key) or []
-    return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")])
+    mixed = (m.get("mixed") or {}).get(key)
+    return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")], **({"mixed": mixed} if mixed else {}))
 
 
 NO_DEBT_FLAG = "на балансе нет строк долга, долг в расчёт не вошёл"
@@ -1123,7 +1138,7 @@ def show(c, fmt, extra=""):
         return "—"
     if not is_ok(c):
         return ("убыток (%s)" % c["refusal"].replace("убыток: ", "")) if c.get("loss") else "отказ: " + c["refusal"]
-    return fmt(c["value"]) + extra
+    return fmt(c["value"]) + extra + ((" ⚑ " + c["mixed"]) if c.get("mixed") else "")      # (#1524) пометка состава рядом с числом
 
 
 def esc(s):

@@ -83,6 +83,33 @@ def accns(q, f):
     return out
 
 
+# (#1524) Квартал-разность мог сложиться из двух составов компании (basis_mismatch), а часть кварталов суммы могла быть пересчитана
+# (restated), часть -- нет. Сумма четырёх кварталов и всё, что из неё считается (рост за 4 квартала, маржа за 4 квартала), получает эту пометку.
+MIXED_COMPOSITION = "кварталы в разном составе компании"
+
+
+def _fcell(q, f):
+    c = (q.get("fields") or {}).get(f)
+    return c if isinstance(c, dict) and "refusal" not in c and num(c.get("value")) else None
+
+
+def mixed_composition(qs, fields):
+    """Сумма кварталов qs по полям fields смешивает составы: есть квартал с basis_mismatch либо по полю часть кварталов пересчитана, часть нет."""
+    for f in fields:
+        cs = [c for c in (_fcell(q, f) for q in qs) if c is not None]
+        if any(c.get("basis_mismatch") for c in cs):
+            return True
+        if 0 < sum(1 for c in cs if c.get("restated")) < len(cs):
+            return True
+    return False
+
+
+def pair_mixed(qa, qb, f):
+    """Сравнение двух кварталов (рост к тому же кварталу год назад): базы разные, если ровно один из них пересчитан."""
+    a, b = _fcell(qa, f), _fcell(qb, f)
+    return a is not None and b is not None and bool(a.get("restated")) != bool(b.get("restated"))
+
+
 DEBT_FULL, DEBT_OTHER, DEBT_NO_LINE, DEBT_NONE, DEBT_NOT_FOUND = "full", "current_may_be_in_other", "no_debt_line_on_balance", "no_debt", "not_found"
 DEBT_BASIS_WORDS = {"total_tag": "итоговая строка отчёта", "sum_of_parts": "сумма долгосрочной и краткосрочной частей из отчёта",
                     "set": "сумма долгосрочной и краткосрочной частей из отчёта", "single_balance_line": "единственная строка долга на балансе, краткосрочной строки нет",
@@ -232,6 +259,15 @@ def metrics(j, price, price_src, sp_10y=None):
     oi4, oi4w, oi4a = grab(qs, "operating_income", 4)
     oi4p, oi4pw, oi4pa = grab(qs[:-4], "operating_income", 4) if len(qs) >= 8 else (None, "в файле меньше 8 кварталов", [])
     put("rev_ttm", sum(r4) if r4 else None, r4w, r4a)
+    w0, w1 = qs[-4:], (qs[-8:-4] if len(qs) >= 8 else [])
+    RV, OI = ("revenue",), ("operating_income",)
+    m["mixed"] = {k: MIXED_COMPOSITION for k, hit in (
+        ("rev_ttm", mixed_composition(w0, RV)), ("rev_ttm_prev", mixed_composition(w1, RV)),
+        ("rev_growth_ttm", mixed_composition(w0, RV) or mixed_composition(w1, RV)),
+        ("oi_ttm", mixed_composition(w0, OI)), ("oi_growth", mixed_composition(w0, OI) or mixed_composition(w1, OI)),
+        ("opm_ttm", mixed_composition(w0, RV + OI)), ("opm_ttm_prev", mixed_composition(w1, RV + OI)),
+        ("rev_yoy", pair_mixed(qs[-1], qs[-5], "revenue")),
+        ("rev_yoy_prev", len(qs) >= 9 and pair_mixed(qs[-5], qs[-9], "revenue"))) if hit}
     put("rev_ttm_prev", sum(r4p) if r4p else None, r4pw, r4pa)
     put("rev_growth_ttm", (sum(r4) / sum(r4p) - 1) if (r4 and r4p and sum(r4p) > 0) else None,
         r4w or r4pw or "выручка за предыдущие 4 квартала не положительна", sorted(set(r4a + r4pa)))
@@ -563,8 +599,19 @@ def why_of(m, k):
     return m["why"].get(k) or "причина не записана"
 
 
+def mx(m, *keys):
+    """(#1524) Пометка рядом с числом, если хоть одно из keys посчитано из кварталов разного состава компании."""
+    hit = [k for k in keys if (m.get("mixed") or {}).get(k)]
+    return (" ⚑ " + MIXED_COMPOSITION) if hit and all(m.get(k) is not None for k in keys) else ""
+
+
 def fw(m, k, n=1, pct=False, plus=False):
-    return f(m.get(k), n, pct, plus, why_of(m, k) if m.get(k) is None else None)
+    return f(m.get(k), n, pct, plus, why_of(m, k) if m.get(k) is None else None) + (mx(m, k) if m.get(k) is not None else "")
+
+
+def fw0(m, k, n=1, pct=False, plus=False):
+    """f() без причины отказа, с пометкой состава (#1524): для сводной таблицы, где причина в отдельной колонке."""
+    return f(m.get(k), n, pct, plus) + (mx(m, k) if m.get(k) is not None else "")
 
 
 # ------------------------------------------------------------------ карточка
@@ -596,15 +643,15 @@ def what_is_seen(m):
         L.append("Рост выручки: нет данных: %s" % (why_of(m, "rev_yoy") if a is None else why_of(m, "rev_yoy_prev")))
     else:
         word = "ускоряется" if a > b else ("замедляется" if a < b else "не меняется")
-        L.append("Рост выручки %s: %s г/г в последнем квартале против %s год назад." % (word, f(a, 1, True, True), f(b, 1, True, True)))
+        L.append("Рост выручки %s: %s г/г в последнем квартале против %s год назад.%s" % (word, f(a, 1, True, True), f(b, 1, True, True), mx(m, "rev_yoy", "rev_yoy_prev")))
     a, b = m.get("opm_ttm"), m.get("opm_ttm_prev")
     if a is None or b is None:
         L.append("Маржа: нет данных: %s" % (why_of(m, "opm_ttm") if a is None else why_of(m, "opm_ttm_prev")))
     else:
         d = (a - b) * 100
         word = "выросла" if d > 0 else ("упала" if d < 0 else "не изменилась")
-        L.append("Операционная маржа за 4 квартала %s%s: %s против %s годом раньше." % (
-            word, (" на %s п.п." % f(abs(d), 1)) if d else "", f(a, 1, True), f(b, 1, True)))
+        L.append("Операционная маржа за 4 квартала %s%s: %s против %s годом раньше.%s" % (
+            word, (" на %s п.п." % f(abs(d), 1)) if d else "", f(a, 1, True), f(b, 1, True), mx(m, "opm_ttm", "opm_ttm_prev")))
     s = m.get("shares_yoy")
     if s is None:
         L.append("Число акций: нет данных: %s" % why_of(m, "shares_yoy"))
@@ -686,9 +733,9 @@ def cond_lines(m):
     basis = m.get("basis")
     num_ = {
         "profitable": ("чистая прибыль за 4 квартала %s млн USD" % fm(m.get("ni_ttm"))) if m.get("ni_ttm") is not None else "чистая прибыль: " + why_of(m, "ni_ttm"),
-        "rev_growth": ("рост за 4 квартала %s; рядом, не в правиле: последний квартал г/г %s" % (f(m["rev_growth_ttm"], 1, True, True), fw(m, "rev_yoy", 1, True, True)))
+        "rev_growth": ("рост за 4 квартала %s; рядом, не в правиле: последний квартал г/г %s" % (fw(m, "rev_growth_ttm", 1, True, True), fw(m, "rev_yoy", 1, True, True)))
         if m.get("rev_growth_ttm") is not None else "%s; рядом, не в правиле: последний квартал г/г %s" % (why_of(m, "rev_growth_ttm"), fw(m, "rev_yoy", 1, True, True)),
-        "margin_drop_ok": ("изменение %s п.п.: %s → %s" % (f(d * 100, 1, False, True), f(m["opm_ttm_prev"], 1, True), f(m["opm_ttm"], 1, True)))
+        "margin_drop_ok": ("изменение %s п.п.: %s → %s%s" % (f(d * 100, 1, False, True), f(m["opm_ttm_prev"], 1, True), f(m["opm_ttm"], 1, True), mx(m, "opm_ttm", "opm_ttm_prev")))
         if d is not None else (W.get("opm_ttm") or W.get("opm_ttm_prev") or "причина не записана"),
         "fcf_positive": ("свободные деньги за 4 квартала %s млн USD" % fm(m["fcf_ttm"])) if m.get("fcf_ttm") is not None else why_of(m, "fcf_ttm"),
         "cheaper_20": ("разница %s; базис «%s»: у компании %s, медиана конкурентов %s" % (
@@ -727,7 +774,7 @@ def card(m, as_of, peers_in, sp):
     L.append("| **%s** | %s | %s | %s | %s | %s |" % (t, fw(m, "rev_yoy", 1, True, True), fw(m, "opm_ttm", 1, True), fw(m, "cap_oi"), fw(m, "ev_oi"), fw(m, "pe_ttm")))
     for p in m.get("peer_names") or []:
         pm = peers_in[p]
-        L.append("| %s | %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True), f(pm.get("opm_ttm"), 1, True), f(pm.get("cap_oi")), f(pm.get("ev_oi")), f(pm.get("pe_ttm"))))
+        L.append("| %s | %s | %s | %s | %s | %s |" % (p, f(pm.get("rev_yoy"), 1, True, True) + mx(pm, "rev_yoy"), f(pm.get("opm_ttm"), 1, True) + mx(pm, "opm_ttm"), f(pm.get("cap_oi")), f(pm.get("ev_oi")), f(pm.get("pe_ttm"))))
     L.append("| медиана конкурентов (выборка: %s) | %s | %s | %s | %s | %s |" % (
         ", ".join(m.get("peer_names") or []) or "пусто", f(m.get("peer_growth"), 1, True, True), f(m.get("peer_margin"), 1, True), f(m.get("peer_cap_oi")),
         f(m.get("peer_ev_oi")) if m.get("basis") == BASIS_DEBT else "не считается: базис «без долга»", f(m.get("peer_pe"))))
@@ -822,8 +869,8 @@ def summary(rows, as_of, px_date, sp, warnings):
         warn = [n for n in m["notes"] if n.startswith("прибыль слабо подтверждена деньгами")]
         basis = (m.get("basis") or "нет данных") + ((" (" + cell(m["basis_note"]) + ")") if m.get("basis_note") else "")
         L.append("| %s | %s (%s) | %s → %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
-            m["ticker"], f(m.get("rev_growth_ttm"), 1, True, True), f(m.get("rev_yoy"), 1, True, True),
-            f(m.get("opm_ttm_prev"), 1, True), f(m.get("opm_ttm"), 1, True), fm(m.get("fcf_ttm")), basis,
+            m["ticker"], fw0(m, "rev_growth_ttm", 1, True, True), fw0(m, "rev_yoy", 1, True, True),
+            fw0(m, "opm_ttm_prev", 1, True), fw0(m, "opm_ttm", 1, True), fm(m.get("fcf_ttm")), basis,
             f(m.get("own_mult")), f(m.get("peer_mult")), f(m.get("disc_peer"), 1, True, True),
             tri(m.get("cheaper_than_all")) if m.get("cheaper_than_all") is not None else "не определено",
             f(m.get("pe_ttm")), cell(warn[0]) if warn else "нет", short_conds(m), cell(m["selection"]["result"])))
