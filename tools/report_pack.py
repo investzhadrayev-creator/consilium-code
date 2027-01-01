@@ -213,20 +213,35 @@ def sum_cells(qs, f):
         (bad if v is None else vals).append(why if v is None else v)
     if bad:
         return no("; ".join(bad))
-    extra = {"mixed": C.MIXED_COMPOSITION} if C.mixed_composition(qs, (f,)) else {}       # (#1524)
+    extra = window_marks(qs, (f,))       # (#1524, #1558) обе пометки окна
     return ok(sum(vals), [a for q in qs for a in C.accns(q, f)], quarters=[q["period_end"] for q in qs], **extra)
 
 
+# (#1558) Два вида пометок числа, текст берётся из core2_cards (своего не заводим): ключ ячейки -> текст.
+MARK_KINDS = (("mixed", C.MIXED_COMPOSITION), ("unverified", C.UNVERIFIED_BASIS))
+
+
+def window_marks(qs, fields):
+    """Пометки суммы кварталов qs по полям fields: {ключ: текст} для тех видов, что есть у хотя бы одной ячейки окна."""
+    hit = {"mixed": C.mixed_composition(qs, fields), "unverified": C.unverified_composition(qs, fields)}
+    return {k: t for k, t in MARK_KINDS if hit[k]}
+
+
 def mixed_note(*cells):
-    """(#1524) Пометка «кварталы в разном составе компании», если любая из ячеек-слагаемых её несёт; иначе None."""
-    return C.MIXED_COMPOSITION if any(isinstance(c, dict) and c.get("mixed") for c in cells) else None
+    """(#1524, #1558) Пометки, которые несёт любая из ячеек-слагаемых: {ключ: текст}. Единственное место переноса пометок от слагаемых к результату."""
+    return {k: t for k, t in MARK_KINDS if any(isinstance(c, dict) and c.get(k) for c in cells)}
 
 
 def with_mixed(cell, *srcs):
     n = mixed_note(*srcs)
     if n and is_ok(cell):
-        cell = dict(cell, mixed=n)
+        cell = dict(cell, **n)
     return cell
+
+
+def qcell(q, f, cell):
+    """(#1558) Ячейка одного квартала: если состав периодов этого квартала не проверен, число выходит с пометкой."""
+    return with_mixed(cell, {"unverified": C.unverified_composition([q], (f,))})
 
 
 def refuse_from(*cells):
@@ -345,8 +360,8 @@ def table_q8(qs, oneoff, covered=None):
         pe = q["period_end"]
         rev, why_r = qread(q, "revenue")
         oi, why_o = qread(q, "operating_income")
-        revc = ok(rev, C.accns(q, "revenue")) if rev is not None else no(why_r)
-        oic = ok(oi, C.accns(q, "operating_income")) if oi is not None else no(why_o)
+        revc = qcell(q, "revenue", ok(rev, C.accns(q, "revenue"))) if rev is not None else no(why_r)
+        oic = qcell(q, "operating_income", ok(oi, C.accns(q, "operating_income"))) if oi is not None else no(why_o)
         prev = year_ago(by_end, pe)
         if prev is None:
             yoy = no("нет квартала годом раньше (строки за ~%s в файле нет)" % (pd(pe) - datetime.timedelta(days=365)).isoformat())
@@ -359,8 +374,9 @@ def table_q8(qs, oneoff, covered=None):
             elif pr <= 0:
                 yoy = no("выручка годом раньше (%s) не положительна: рост не определён" % prev["period_end"])
             else:
-                yoy = ok(rev / pr - 1, C.accns(q, "revenue") + C.accns(prev, "revenue"), compared_with=prev["period_end"],
-                         **({"mixed": C.MIXED_COMPOSITION} if C.pair_mixed(q, prev, "revenue") else {}))
+                yoy = with_mixed(ok(rev / pr - 1, C.accns(q, "revenue") + C.accns(prev, "revenue"), compared_with=prev["period_end"],
+                                    **({"mixed": C.MIXED_COMPOSITION} if C.pair_mixed(q, prev, "revenue") else {})),
+                                 revc, qcell(prev, "revenue", ok(pr)))
         margin = ratio(oic, revc, "операционная прибыль", "выручка") if is_ok(oic) and is_ok(revc) and revc["value"] > 0 else \
             no(refuse_from(oic, revc) if not (is_ok(oic) and is_ok(revc)) else "выручка не положительна: маржа не определена")
         row = {"period_end": pe, "label": "%s (ФГ%s %s)" % (pe, q.get("fy"), q.get("fp")), "revenue": revc, "yoy": yoy,
@@ -376,9 +392,9 @@ def table_q8(qs, oneoff, covered=None):
             else:
                 s = sum(i["amount_pretax"] for i in items)
                 srcs = [i["source"] for i in items]
-                row["oi_ex_oneoff"] = ok(oic["value"] - s, oic["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
-                                         oneoff_total=s, oneoff_sources=srcs, oneoff_count=len(items), oneoff_checked_none=not items)
-                row["margin_ex_oneoff"] = (ok(row["oi_ex_oneoff"]["value"] / rev, row["oi_ex_oneoff"]["accns"])
+                row["oi_ex_oneoff"] = with_mixed(ok(oic["value"] - s, oic["accns"] + [x for x in srcs if ACCN_RE.fullmatch(x)],
+                                                    oneoff_total=s, oneoff_sources=srcs, oneoff_count=len(items), oneoff_checked_none=not items), oic)
+                row["margin_ex_oneoff"] = (with_mixed(ok(row["oi_ex_oneoff"]["value"] / rev, row["oi_ex_oneoff"]["accns"]), row["oi_ex_oneoff"], revc)
                                            if rev is not None and rev > 0 else no("выручка не положительна или не прочитана: маржа не определена"))
         rows.append(row)
     return {"rows": rows, "has_oneoff": oneoff is not None, "oneoff_covered_quarters": covered,
@@ -638,13 +654,17 @@ def metrics_for(t, a, cache):
     return cache[t]
 
 
+def m_marks(m, key):
+    """(#1558) Пометки показателя key из метрик карточки (core2_cards.flag_maps): {ключ: текст}."""
+    return {k: t for k, t in MARK_KINDS if (m.get(k) or {}).get(key)}
+
+
 def _mcell(m, key, accn_key=None, accns=None):
     v = m.get(key)
     if v is None:
         return no((m.get("why") or {}).get(key) or "причина не записана")
     src = (m.get("sources") or {}).get(accn_key or key) or []
-    mixed = (m.get("mixed") or {}).get(key)
-    return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")], **({"mixed": mixed} if mixed else {}))
+    return ok(v, accns if accns is not None else [x for x in src if not str(x).startswith("цена:")], **m_marks(m, key))
 
 
 NO_DEBT_FLAG = "на балансе нет строк долга, долг в расчёт не вошёл"
@@ -670,7 +690,7 @@ def no_debt_multiple(m, qs):
     accs = [x for x in (m["sources"].get("cap") or []) if not str(x).startswith("цена:")]
     accs += C.accns(qs[-1], "cash") + (sr["accn"] if sti_no_line else C.accns(qs[-1], "short_term_investments")) + (m["sources"].get("oi_ttm") or [])
     return ok(ev / m["oi_ttm"], accs, flag=NO_DEBT_FLAG + ("; " + C.STI_NO_LINE_FLAG if sti_no_line else ""),
-              **({"mixed": C.MIXED_COMPOSITION} if (m.get("mixed") or {}).get("oi_ttm") else {}))       # (#1537)
+              **m_marks(m, "oi_ttm"))       # (#1537, #1558)
 
 
 def peer_row(t, a, cache, own=False):
@@ -802,7 +822,7 @@ def ttm_windows(qs):
             ff.append(f)
             acc += C.accns(q, "net_income")
         out.append((None, bad, w[-1]["period_end"]) if bad else ({"end": w[-1]["period_end"], "known": max(ff), "ni": sum(vals), "accns": sorted(set(acc)), "qs": w,
-                                                                                                                 "mixed": C.mixed_composition(w, ("net_income",))}, None, w[-1]["period_end"]))
+                                                                                                                 **window_marks(w, ("net_income",))}, None, w[-1]["period_end"]))
     return out
 
 
@@ -842,7 +862,7 @@ def multiple_at(d, price, windows, splits, file_as_of, price_date=None):
     cap = price * sh_d
     return ok(cap / w["ni"], w["accns"] + C.accns(shq, "shares_diluted"), window_end=w["end"], window_known=w["known"], shares_quarter=shq["period_end"],
               shares_in_file_base=sh, split_ratio=ratio_, split_date=sdate, shares_in_price_base=sh_d, price=price, cap=cap, net_income_4q=w["ni"],
-              **({"mixed": C.MIXED_COMPOSITION} if w.get("mixed") else {}))       # (#1537) собственный множитель: пометка из чистой прибыли окна
+              **{k: t for k, t in MARK_KINDS if w.get(k)})       # (#1537, #1558) собственный множитель: пометки из чистой прибыли окна
 
 
 FORMULA_PE_EPS = "цена ÷ сумма разводнённой прибыли на акцию за 4 квартала (способ таблицы 4)"
@@ -1141,7 +1161,7 @@ def show(c, fmt, extra=""):
         return "—"
     if not is_ok(c):
         return ("убыток (%s)" % c["refusal"].replace("убыток: ", "")) if c.get("loss") else "отказ: " + c["refusal"]
-    return fmt(c["value"]) + extra + ((" ⚑ " + c["mixed"]) if c.get("mixed") else "")      # (#1524) пометка состава рядом с числом
+    return fmt(c["value"]) + extra + "".join(" ⚑ " + c[k] for k, _t in MARK_KINDS if c.get(k))      # (#1524, #1558) пометки состава рядом с числом
 
 
 def esc(s):

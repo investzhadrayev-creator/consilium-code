@@ -222,5 +222,42 @@ class TestUnverifiedOperatingIncomeFromLines1556(unittest.TestCase):
         self.assertNotIn("basis_unverified", v)
 
 
+class TestAllSummandReasons1558(unittest.TestCase):
+    """(#1558 п.3) Причины ВСЕХ помеченных слагаемых операционной прибыли из строк, а не первого."""
+    dispute_year = [fact(Q1S, Q4E, 93, "FY", accn="0000000001-25-000777"), fact(Q1S, Q4E, 92, "FY", filed="2025-03-15", accn="0000000001-25-000888")]
+    dispute_nine = [fact(Q1S, Q3E, 67, "Q3", accn="0000000001-24-000555"), nine_recast(66)]
+
+    def _oi(self, **over):
+        d = T.TestDerivedOperatingIncome()
+        return T.qby(T.run(d._fx(**over), as_of="2026-12-30"), Q4E)["fields"]["operating_income"]
+
+    def test_reasons_of_every_marked_summand_are_kept(self):
+        v = self._oi(CostOfGoodsAndServicesSold=("USD", T.flow_rows(20, 22, 24, 92, 66) + self.dispute_nine),
+                     SellingGeneralAndAdministrativeExpense=("USD", T.flow_rows(15, 16, 17, 65, 48) + [
+                         fact(Q1S, Q4E, 66, "FY", accn="0000000001-25-000777"), fact(Q1S, Q4E, 65, "FY", filed="2025-03-15", accn="0000000001-25-000888")]))
+        self.assertEqual(v["value"], 69)
+        self.assertIs(v["basis_unverified"], True)
+        self.assertIn("девять месяцев", v["basis_unverified_reason"])
+        self.assertIn("«год»", v["basis_unverified_reason"])       # оба операнда названы: причина второго слагаемого не потеряна
+
+    def test_same_reason_twice_is_written_once_and_a_single_marked_summand_keeps_its_reason(self):
+        v = self._oi(CostOfGoodsAndServicesSold=("USD", T.flow_rows(20, 22, 24, 92, 66) + self.dispute_year))
+        self.assertEqual(v["basis_unverified_reason"].count("«год»"), 1)
+        self.assertNotIn("девять месяцев", v["basis_unverified_reason"])
+
+
+class TestBothRestatedDifferentReports1558(unittest.TestCase):
+    """(#1558 п.2) Оба операнда пересчитаны, текущие значения из разных отчётов: число остаётся, пометки basis_unverified НЕТ.
+    По данным такое различие штатно (10-K и следующий за ним 10-Q; два 10-Q) -- пометка встала бы почти у каждой ячейки с пересчётом."""
+
+    def test_no_mark_no_refusal_and_the_number_is_the_difference_of_current_values(self):
+        v = rev(T.flow_rows(100, 110, 120, 460, 330) + [nine_recast(300), year_recast(440)])
+        self.assertEqual(v["value"], 140)                                             # 440 - 300: оба пересчитаны, база одна
+        self.assertNotEqual({s["accn"] for s in v["sources"]}, {v["sources"][0]["accn"]})     # текущие значения из разных отчётов
+        self.assertTrue(all(s.get("restated") for s in v["sources"]))
+        for k in ("basis_unverified", "basis_unverified_reason", "basis_mismatch", "mixed_value", "refusal"):
+            self.assertNotIn(k, v)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -366,6 +366,9 @@ def _flow_value(ser, tag, field, end, first_sers=None):
         out["mixed_value"] = out["value"]
         out["value"] = ys.get("first_value", ys["value"]) - ps.get("first_value", ps["value"])
         out["quarter_basis"], out["basis_mismatch"] = "first_published", True
+    # (#1558 п.2) Оба операнда пересчитаны (restated), но текущие значения взяты из разных отчётов: пометку НЕ ставим. По данным (201 файл
+    # 2026-12-30) таких ячеек 626 из 15583 разностей, и у 621 из них даты подачи текущих значений разные: 10-K и следующий за ним 10-Q (350),
+    # два 10-Q (258) -- это штатный вид, а не признак смешения; пометка встала бы почти у каждой такой ячейки и перестала бы что-либо значить.
     elif nofirst:
         # (#1556 п.1) пересчёта нет ни у одного операнда, но о первой подаче хотя бы одного ничего не известно: смешение не доказано, число остаётся,
         # ячейка помечена. Отказа нет.
@@ -1372,7 +1375,13 @@ def _derive_operating_income(facts, cache, e, cells):
     unv = [r_ for _c, r_, _sg in terms if r_.get("basis_unverified")]
     if unv:
         res["basis_unverified"] = True    # (#1556) у слагаемого состав периодов не проверен
-        res["basis_unverified_reason"] = unv[0].get("basis_unverified_reason") or BASIS_UNVERIFIED_REASON
+        # (#1558 п.3) причины ВСЕХ помеченных слагаемых, без повторов, в порядке слагаемых -- не только первого
+        reasons = []
+        for r_ in unv:
+            t_ = r_.get("basis_unverified_reason") or BASIS_UNVERIFIED_REASON
+            if t_ not in reasons:
+                reasons.append(t_)
+        res["basis_unverified_reason"] = "; ".join(reasons)
     return res
 
 
