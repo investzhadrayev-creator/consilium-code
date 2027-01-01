@@ -337,6 +337,11 @@ def _flow_value(ser, tag, field, end, first_sers=None):
     if no_first and ("restated" in ys or "restated" in ps):
         raise Refuse("%s (%s)" % (BASIS_MISMATCH_REFUSAL, "; ".join(sorted({t for _k, t in no_first}))), name="basis_mismatch_no_first_value")
     if ("restated" in ys) != ("restated" in ps):
+        # (#1543) value берётся как первое значение только у операнда, про который ИЗВЕСТНО, что он не пересчитывался:
+        # есть first_filed, нет restated, нет отказов (те ловятся выше). Нет сведений о первой подаче -- отказ, не подстановка.
+        unknown = [s_ for s_ in (ys, ps) if "restated" not in s_ and "first_filed" not in s_]
+        if unknown:
+            raise Refuse("%s (%s)" % (BASIS_MISMATCH_REFUSAL, "нет сведений о первой подаче"), name="basis_mismatch_no_first_value")
         # пересчитан только один операнд: разность смешала бы два состава компании (отделение/продажа бизнеса).
         # Квартал берётся из ПЕРВЫХ опубликованных значений обоих операндов.
         out["mixed_value"] = out["value"]

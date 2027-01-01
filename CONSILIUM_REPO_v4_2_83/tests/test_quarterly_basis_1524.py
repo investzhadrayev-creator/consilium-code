@@ -110,6 +110,40 @@ class TestBasisMismatch(unittest.TestCase):
         v = T.qby(T.run(T.base_facts(NetCashProvidedByUsedInOperatingActivities=("USD", rows), ), as_of="2026-12-30"), T.Q2E)["fields"]["ocf"]
         self.assertEqual((v["method"], v["value"], v["basis_mismatch"], v["mixed_value"]), ("ytd_diff", 15, True, 10))
 
+class TestNoFirstFilingInfo1543(unittest.TestCase):
+    """(#1543) Значение берётся как первое только у операнда, про который известно, что он не пересчитывался.
+    Нет сведений о первой подаче (операнд вне групп first_sers) -- именованный отказ, не подстановка текущего значения."""
+    Q = T.Q
+
+    def _flow(self, rows, first_rows, bare=None):
+        """bare -- ключ (start, end), у факта которого нет ни собственной _first, ни группы в first_sers."""
+        ser = self.Q._Series(rows, False)
+        if bare:
+            ser.by[bare] = {k: v for k, v in ser.by[bare].items() if k != "_first"}
+        return self.Q._flow_value(ser, REV, "revenue", Q4E, [self.Q._Series(first_rows, False)])
+
+    base = T.flow_rows(100, 110, 120, 460, 330)
+
+    def test_nine_months_recast_and_year_has_no_first_filing_info_is_a_named_refusal(self):
+        rows = self.base + [nine_recast(300)]
+        first = [r for r in rows if (r.get("start"), r["end"]) == (Q1S, Q3E)]       # групп первых подач года нет
+        with self.assertRaises(self.Q.Refuse) as cm:
+            self._flow(rows, first, bare=(Q1S, Q4E))
+        self.assertEqual(cm.exception.name, "basis_mismatch_no_first_value")
+        self.assertIn("нет сведений о первой подаче", str(cm.exception))
+
+    def test_year_recast_and_nine_months_have_no_first_filing_info_is_a_named_refusal(self):
+        rows = self.base + [year_recast(440)]
+        first = [r for r in rows if (r.get("start"), r["end"]) == (Q1S, Q4E)]
+        with self.assertRaises(self.Q.Refuse) as cm:
+            self._flow(rows, first, bare=(Q1S, Q3E))
+        self.assertEqual(cm.exception.name, "basis_mismatch_no_first_value")
+
+    def test_control_both_first_filings_known_gives_first_published_quarter(self):
+        rows = self.base + [nine_recast(300)]
+        out, _ = self._flow(rows, rows)
+        self.assertEqual((out["value"], out["mixed_value"]), (130, 160))
+
 
 if __name__ == "__main__":
     unittest.main()
