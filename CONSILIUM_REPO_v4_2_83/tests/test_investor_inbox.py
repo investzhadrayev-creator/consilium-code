@@ -586,7 +586,9 @@ class TestNoSilentExit(unittest.TestCase):
     def test_notify_text_is_in_the_log_even_if_technical_channel_is_down(self):
         # «добавь» -> просьба инвестора уходит только в тех. канал; если он не принял — текст остаётся в журнале
         out = _io.StringIO()
+        # база отчётов подменена пустой: тест не зависит от того, какие компании лежат в Reports/base
         with mock.patch.dict(os.environ, ENV, clear=True), mock.patch.object(L, "notify", lambda t, lv=L.INFO: False), \
+                mock.patch.object(II, "scan_reports", lambda *a, **k: {}), \
                 contextlib.redirect_stdout(out):
             II.main(["--once"], now=NOW, get_updates=getter([mm(1, "добавь Palantir")]), send=lambda t: True)
         self.assertIn("добавить компанию: Palantir", out.getvalue())
